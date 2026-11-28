@@ -1,5 +1,9 @@
-import React, { useState } from 'react';
-import { getReciterInitials, getReciterPortraitUrl } from '../services/reciterPortraits';
+import React, { useEffect, useState } from 'react';
+import {
+  getReciterInitials,
+  getReciterPortraitUrl,
+  RECITER_PORTRAITS_UPDATED_EVENT,
+} from '../services/reciterPortraits';
 
 interface ReciterAvatarProps {
   name: string;
@@ -25,8 +29,20 @@ export const ReciterAvatar: React.FC<ReciterAvatarProps> = ({
   className = '',
 }) => {
   const [imgFailed, setImgFailed] = useState(false);
+  const [, setSyncTick] = useState(0);
+
+  useEffect(() => {
+    const onUpdated = () => setSyncTick((t) => t + 1);
+    window.addEventListener(RECITER_PORTRAITS_UPDATED_EVENT, onUpdated);
+    return () => window.removeEventListener(RECITER_PORTRAITS_UPDATED_EVENT, onUpdated);
+  }, []);
+
   const src = getReciterPortraitUrl(name, reciterId);
   const initials = getReciterInitials(name);
+
+  useEffect(() => {
+    setImgFailed(false);
+  }, [src]);
 
   return (
     <span

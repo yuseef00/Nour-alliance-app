@@ -2,18 +2,20 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bookmark,
   BookOpen,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
   Compass,
   Download,
   HardDrive,
   Headphones,
   Heart,
-  Loader2,
-  MapPin,
-  Navigation,
+  Mic,
   Pause,
   Play,
   Radio,
   Search,
+  Sparkles,
   Star,
   Target,
   Trash2,
@@ -49,19 +51,10 @@ import {
   OfflineTrackMeta,
   removeOfflineAudio,
 } from '../services/mp3QuranApi';
-import {
-  calculatePrayerSchedule,
-  CITY_PRESETS,
-  CITY_REGION_LABELS,
-  CityRegionKey,
-  detectHighAccuracyGps,
-  loadSavedLocation,
-  LOCATION_UPDATED_EVENT,
-  reverseGeocodeCoords,
-  SavedLocation,
-  saveUserLocation,
-} from '../services/worshipService';
 import { ReciterAvatar } from './ReciterAvatar';
+import type { WorshipSectionTab } from './WorshipView';
+
+type LibrarySubTab = 'overview' | 'saved' | 'offline';
 
 interface LibraryViewProps {
   lang: Language;
@@ -77,6 +70,7 @@ interface LibraryViewProps {
   onTogglePlayPause: () => void;
   onOpenMushafPage: (page: number) => void;
   onNavigateTab: (tab: AppTab, targetPath?: string) => void;
+  onOpenWorshipSection?: (section: WorshipSectionTab) => void;
   onRemoveBookmark?: (verseKey: string) => void;
   onToggleFavoriteRadio?: (radio: RadioStation) => void;
   onToggleFavoriteReciter?: (reciterId: number) => void;
@@ -105,12 +99,14 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   onTogglePlayPause,
   onOpenMushafPage,
   onNavigateTab,
+  onOpenWorshipSection,
   onRemoveBookmark,
   onToggleFavoriteRadio,
   onToggleFavoriteReciter,
   onOpenReciter,
 }) => {
   const copy = t(lang);
+  const [subTab, setSubTab] = useState<LibrarySubTab>('overview');
 
   // Offline Mushaf & Audio state
   const [cachedPagesCount, setCachedPagesCount] = useState(0);
@@ -123,13 +119,6 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   const [resolvedLastVerseText, setResolvedLastVerseText] = useState<string>('');
   const [recitersCatalog, setRecitersCatalog] = useState<Reciter[]>([]);
   const abortRef = useRef<AbortController | null>(null);
-
-  // Qibla Compass State
-  const [location, setLocation] = useState<SavedLocation>(() => loadSavedLocation());
-  const [locating, setLocating] = useState(false);
-  const [locationError, setLocationError] = useState<string | null>(null);
-  const [heading, setHeading] = useState<number>(0);
-  const [compassActive, setCompassActive] = useState(false);
 
   const refreshOfflineState = async () => {
     const pages = await getCachedMushafPagesCount();
@@ -177,78 +166,6 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
       cancelled = true;
     };
   }, [lastListened?.verseKey, lastListened?.verseText]);
-
-  useEffect(() => {
-    const onLocUpdated = () => setLocation(loadSavedLocation());
-    window.addEventListener(LOCATION_UPDATED_EVENT, onLocUpdated);
-    return () => window.removeEventListener(LOCATION_UPDATED_EVENT, onLocUpdated);
-  }, []);
-
-  useEffect(() => {
-    const onOrientation = (e: DeviceOrientationEvent) => {
-      const iosHeading = (e as unknown as { webkitCompassHeading?: number }).webkitCompassHeading;
-      if (typeof iosHeading === 'number' && Number.isFinite(iosHeading)) {
-        setHeading(iosHeading);
-        setCompassActive(true);
-      } else if (typeof e.alpha === 'number') {
-        setHeading((360 - e.alpha + 360) % 360);
-        setCompassActive(true);
-      }
-    };
-    window.addEventListener('deviceorientation', onOrientation);
-    return () => window.removeEventListener('deviceorientation', onOrientation);
-  }, []);
-
-  const enableCompass = async () => {
-    const DOE = DeviceOrientationEvent as unknown as {
-      requestPermission?: () => Promise<'granted' | 'denied'>;
-    };
-    if (typeof DOE?.requestPermission === 'function') {
-      try {
-        const perm = await DOE.requestPermission();
-        if (perm === 'granted') setCompassActive(true);
-      } catch {
-        // ignore permission failure
-      }
-    } else {
-      setCompassActive(true);
-    }
-  };
-
-  const handleRequestGps = async () => {
-    setLocating(true);
-    setLocationError(null);
-    try {
-      const fix = await detectHighAccuracyGps();
-      const geo = await reverseGeocodeCoords(fix.lat, fix.lng, lang);
-      const next: SavedLocation = {
-        labelAr: geo.labelAr,
-        labelEn: geo.labelEn,
-        lat: fix.lat,
-        lng: fix.lng,
-        method: geo.method,
-        source: 'gps',
-        accuracyMeters: fix.accuracy,
-        updatedAt: new Date().toISOString(),
-      };
-      saveUserLocation(next);
-      setLocation(next);
-    } catch {
-      setLocationError(
-        lang === 'ar'
-          ? 'تعذر قراءة الموقع عبر GPS حاليًا. اختر المدينة من القائمة.'
-          : 'Unable to acquire GPS signal. Select a city below.'
-      );
-    } finally {
-      setLocating(false);
-    }
-  };
-
-  const qiblaSchedule = useMemo(
-    () => calculatePrayerSchedule(location.lat, location.lng, location.method, new Date()),
-    [location]
-  );
-  const qiblaRelative = (qiblaSchedule.qiblaBearing - heading + 360) % 360;
 
   const handleDownloadPack = async (pack: 'full' | 'juz30') => {
     if (downloadingPack) return;
@@ -309,6 +226,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   );
 
   const mushafPct = Math.min(100, Math.round((cachedPagesCount / 604) * 100));
+  const savedTotal = favoriteRecitersList.length + favoriteRadios.length + bookmarks.length + memorizationItems.length;
 
   const playOfflineItem = (tr: OfflineTrackMeta) => {
     const kind = tr.kind || (tr.verseKey ? 'ayah' : 'surah');
@@ -333,861 +251,836 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   };
 
   return (
-    <div className="space-y-6">
-      {/* Header Banner */}
-      <div className="flex flex-wrap items-center justify-between gap-3 px-1">
-        <div className="flex items-center gap-3">
-          <span className="w-12 h-12 rounded-full bg-[#fdfaf3] border border-[#c9a44c]/55 p-2 flex items-center justify-center shrink-0 shadow-xs">
-            <img src="/assets/aistudio/music_02d469b8.png" alt="" className="w-full h-full object-contain" />
-          </span>
-          <div>
-            <h1 className="text-xl sm:text-2xl font-bold text-[#0f6b4f] dark:text-[#c9a44c]">
-              {lang === 'ar' ? 'المكتبة والتنزيلات' : 'Library & Offline Vault'}
-            </h1>
-            <p className="text-xs text-[#5c6862] dark:text-[#98a69f]">
-              {lang === 'ar'
-                ? 'آخر استماع، المفضلة، العلامات والملاحظات، الحفظ، والتنزيلات بدون إنترنت وبوصلة القبلة'
-                : 'Last listened, favorites, bookmarks & notes, memorization, offline audio & Qibla compass'}
-            </p>
+    <div className="space-y-5">
+      {/* Header + Clean Unboxed Stats */}
+      <div className="flex flex-col gap-3 px-1">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <span className="w-11 h-11 rounded-full bg-[#fdfaf3] border border-[#c9a44c]/55 p-2 flex items-center justify-center shrink-0 shadow-xs">
+              <img src="/assets/aistudio/music_02d469b8.png" alt="" className="w-full h-full object-contain" />
+            </span>
+            <div className="min-w-0">
+              <h1 className="text-xl sm:text-2xl font-bold text-[#0f6b4f] dark:text-[#c9a44c] truncate">
+                {lang === 'ar' ? 'المكتبة والتنزيلات' : 'Library & Offline Vault'}
+              </h1>
+              <p className="text-xs text-[#5c6862] dark:text-[#98a69f] tabular-nums">
+                {formatNumber(cachedPagesCount, lang)} / {formatNumber(604, lang)} {copy.page}
+                <span aria-hidden="true" className="mx-1.5">·</span>
+                {formatNumber(offlineTracks.length, lang)} {lang === 'ar' ? 'مقطع محفوظ' : 'offline tracks'}
+                <span aria-hidden="true" className="mx-1.5">·</span>
+                {formatNumber(savedTotal, lang)} {lang === 'ar' ? 'مفضلة وعلامة' : 'saved'}
+              </p>
+            </div>
           </div>
         </div>
 
-        <div className="flex items-center gap-2 text-xs font-bold tabular-nums">
-          <span className="px-3.5 py-2 rounded-full crystal-card border border-[#0f6b4f]/15 text-[#0f6b4f] dark:text-[#c9a44c]">
-            {formatNumber(cachedPagesCount, lang)} / {formatNumber(604, lang)} {copy.page}
-          </span>
-          <span className="px-3.5 py-2 rounded-full crystal-card border border-[#c9a44c]/30 text-[#17211d] dark:text-[#ede7da]">
-            {formatNumber(offlineTracks.length, lang)} {lang === 'ar' ? 'مقطع صوتي' : 'tracks'}
-          </span>
-        </div>
+        {/* Clean 3-Tab Library Navigation */}
+        <nav
+          aria-label={lang === 'ar' ? 'تبويبات المكتبة' : 'Library Tabs'}
+          className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20"
+        >
+          {(
+            [
+              { id: 'overview', label: lang === 'ar' ? 'الأقسام' : 'Overview' },
+              {
+                id: 'saved',
+                label:
+                  lang === 'ar'
+                    ? `المفضلة والعلامات (${formatNumber(savedTotal, lang)})`
+                    : `Saved (${savedTotal})`,
+              },
+              {
+                id: 'offline',
+                label:
+                  lang === 'ar'
+                    ? `التنزيلات (${formatNumber(offlineTracks.length, lang)})`
+                    : `Offline (${offlineTracks.length})`,
+              },
+            ] as const
+          ).map((tab) => {
+            const active = subTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setSubTab(tab.id)}
+                className={`min-h-[42px] px-2.5 py-2 rounded-xl text-xs font-bold transition-colors truncate whitespace-nowrap ${
+                  active
+                    ? 'bg-[#0f6b4f] text-white shadow-xs'
+                    : 'text-[#5c6862] dark:text-[#98a69f] hover:bg-[#0f6b4f]/8'
+                }`}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </nav>
       </div>
 
-      {/* Top Row: Last Listened Verse + Standalone Qibla Compass */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
-        {/* Last Listened Card */}
-        <section className="lg:col-span-7 rounded-3xl hero-emerald-surface text-[#f7f3ea] border border-[#c9a44c]/45 p-6 sm:p-7 flex flex-col justify-between gap-5">
-          <div className="flex items-start justify-between gap-4">
-            <div className="space-y-1">
-              <p className="text-xs font-bold text-[#c9a44c] flex items-center gap-2">
-                <Headphones className="w-4 h-4" />
-                <span>
-                  {lastListened?.type === 'ayah'
-                    ? lang === 'ar'
-                      ? 'آخر آية مستمع لها'
-                      : 'Last Listened Verse'
-                    : lang === 'ar'
-                    ? 'آخر تلاوة مستمع لها'
-                    : 'Last Listened Recitation'}
-                </span>
-              </p>
-              <h2 className="text-xl sm:text-2xl font-bold">
-                {lastListened ? lastListened.title : lang === 'ar' ? 'ابدأ الاستماع للقرآن الكريم' : 'Start Listening'}
-              </h2>
-            </div>
-
-            {lastListened && (
-              <ReciterAvatar
-                name={lastListened.reciterName || lastListened.subtitle}
-                reciterId={lastListened.reciterId}
-                size="lg"
-                active
-              />
-            )}
-          </div>
-
-          {lastListened ? (
-            <>
-              <div className="rounded-2xl bg-black/18 border border-white/12 p-4 space-y-2">
-                {resolvedLastVerseText ? (
-                  <p className="font-quran text-xl sm:text-2xl leading-[2.1] text-[#fdfaf3]" dir="rtl">
-                    {resolvedLastVerseText}
-                  </p>
-                ) : (
-                  <p className="text-sm text-[#f7f3ea]/85">
-                    {lang === 'ar'
-                      ? `القارئ: ${lastListened.reciterName || lastListened.subtitle}`
-                      : `Reciter: ${lastListened.reciterName || lastListened.subtitle}`}
-                  </p>
-                )}
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#f7f3ea]/80 pt-1 border-t border-white/10">
-                  <span>{lastListened.reciterName || lastListened.subtitle}</span>
-                  <span className="tabular-nums">
-                    {lastListened.verseKey ? `${lastListened.verseKey}` : ''}
-                    {lastListened.pageNumber ? ` · ${copy.page} ${formatNumber(lastListened.pageNumber, lang)}` : ''}
-                  </span>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2.5">
+      {/* TAB 1: OVERVIEW (Clean Grouped Menu + Last Listened) */}
+      {subTab === 'overview' && (
+        <div className="space-y-5">
+          <nav
+            aria-label={lang === 'ar' ? 'أقسام المكتبة' : 'Library Sections'}
+            className="rounded-3xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 divide-y divide-[#0f6b4f]/10 dark:divide-[#c9a44c]/12 overflow-hidden"
+          >
+            {[
+              {
+                id: 'reciters',
+                label: lang === 'ar' ? 'القراء والإذاعات المفضلة' : 'Favorite Reciters & Radios',
+                count: favoriteRecitersList.length + favoriteRadios.length,
+                Icon: Mic,
+                action: () => setSubTab('saved'),
+              },
+              {
+                id: 'bookmarks',
+                label: lang === 'ar' ? 'العلامات والملاحظات والحفظ' : 'Bookmarks, Notes & Memorization',
+                count: bookmarks.length + memorizationItems.length,
+                Icon: Bookmark,
+                action: () => setSubTab('saved'),
+              },
+              {
+                id: 'downloads',
+                label: lang === 'ar' ? 'التنزيلات الصوتية (بدون إنترنت)' : 'Offline Audio Downloads',
+                count: offlineTracks.length,
+                Icon: Download,
+                action: () => setSubTab('offline'),
+              },
+              {
+                id: 'mushaf_offline',
+                label: lang === 'ar' ? 'المصحف الشريف بدون إنترنت' : 'Offline Quran Mushaf',
+                count: cachedPagesCount,
+                Icon: BookOpen,
+                action: () => setSubTab('offline'),
+              },
+              {
+                id: 'adhkar',
+                label: lang === 'ar' ? 'الأذكار والرقية والسبحة' : 'Adhkar, Ruqyah & Tasbih',
+                Icon: Sparkles,
+                action: () =>
+                  onOpenWorshipSection ? onOpenWorshipSection('adhkar') : onNavigateTab('worship', '/adhkar'),
+              },
+              {
+                id: 'prayer',
+                label: lang === 'ar' ? 'مواقيت الصلاة والأذان' : 'Prayer Times & Athan',
+                Icon: Clock,
+                action: () =>
+                  onOpenWorshipSection ? onOpenWorshipSection('prayer') : onNavigateTab('worship', '/prayer-times'),
+              },
+              {
+                id: 'qibla',
+                label: lang === 'ar' ? 'اتجاه القبلة' : 'Qibla Direction',
+                Icon: Compass,
+                action: () =>
+                  onOpenWorshipSection ? onOpenWorshipSection('qibla') : onNavigateTab('worship', '/prayer-times'),
+              },
+            ].map((row) => {
+              const RowIcon = row.Icon;
+              return (
                 <button
+                  key={row.id}
                   type="button"
-                  onClick={() => {
-                    if (activeTrack?.url === lastListened.url) {
-                      onTogglePlayPause();
-                    } else {
-                      onPlayTrack({
-                        id: lastListened.trackId,
-                        type: lastListened.type,
-                        title: lastListened.title,
-                        subtitle: lastListened.subtitle,
-                        url: lastListened.url,
-                        reciterId: lastListened.reciterId,
-                        reciterName: lastListened.reciterName,
-                        surahNumber: lastListened.surahNumber,
-                        ayahNumber: lastListened.ayahNumber,
-                        verseKey: lastListened.verseKey,
-                        verseText: resolvedLastVerseText || lastListened.verseText,
-                        pageNumber: lastListened.pageNumber,
-                        moshafServer: lastListened.moshafServer,
-                      });
-                    }
-                  }}
-                  className="min-h-[44px] px-5 rounded-full bg-[#c9a44c] text-[#17211d] text-xs font-bold flex items-center gap-2 hover:brightness-105 shadow-md whitespace-nowrap"
+                  onClick={row.action}
+                  className="w-full min-h-[56px] px-4 sm:px-5 py-3 flex items-center justify-between gap-3 text-start hover:bg-[#0f6b4f]/6 dark:hover:bg-[#c9a44c]/6 transition-colors"
                 >
-                  {activeTrack?.url === lastListened.url && isPlaying ? (
-                    <Pause className="w-4 h-4" />
-                  ) : (
-                    <Play className="w-4 h-4 fill-current" />
-                  )}
-                  <span>
-                    {activeTrack?.url === lastListened.url && isPlaying
-                      ? lang === 'ar'
-                        ? 'إيقاف مؤقت'
-                        : 'Pause'
-                      : lang === 'ar'
-                      ? 'استئناف الاستماع'
-                      : 'Resume Listening'}
+                  <span className="flex items-center gap-3 min-w-0">
+                    <span className="w-9 h-9 rounded-full bg-[#0f6b4f]/10 dark:bg-[#c9a44c]/14 text-[#0f6b4f] dark:text-[#c9a44c] flex items-center justify-center shrink-0">
+                      <RowIcon className="w-4 h-4" />
+                    </span>
+                    <span className="text-sm font-bold truncate">{row.label}</span>
+                  </span>
+                  <span className="flex items-center gap-2 shrink-0 text-xs text-[#5c6862] dark:text-[#98a69f]">
+                    {typeof row.count === 'number' && row.count > 0 && (
+                      <span className="font-bold text-[#0f6b4f] dark:text-[#c9a44c] tabular-nums">
+                        {formatNumber(row.count, lang)}
+                      </span>
+                    )}
+                    {lang === 'ar' ? (
+                      <ChevronLeft className="w-4 h-4 opacity-60" />
+                    ) : (
+                      <ChevronRight className="w-4 h-4 opacity-60" />
+                    )}
                   </span>
                 </button>
+              );
+            })}
+          </nav>
 
-                {(lastListened.pageNumber || lastListened.surahNumber) && (
+          {/* Last Listened Card */}
+          <section className="rounded-3xl hero-emerald-surface text-[#f7f3ea] border border-[#c9a44c]/45 p-5 sm:p-7 flex flex-col justify-between gap-4">
+            <div className="flex items-start justify-between gap-4">
+              <div className="space-y-1">
+                <p className="text-xs font-bold text-[#c9a44c] flex items-center gap-2">
+                  <Headphones className="w-4 h-4" />
+                  <span>
+                    {lastListened?.type === 'ayah'
+                      ? lang === 'ar'
+                        ? 'آخر آية مستمع لها'
+                        : 'Last Listened Verse'
+                      : lang === 'ar'
+                      ? 'آخر تلاوة مستمع لها'
+                      : 'Last Listened Recitation'}
+                  </span>
+                </p>
+                <h2 className="text-lg sm:text-xl font-bold">
+                  {lastListened ? lastListened.title : lang === 'ar' ? 'ابدأ الاستماع للقرآن الكريم' : 'Start Listening'}
+                </h2>
+              </div>
+
+              {lastListened && (
+                <ReciterAvatar
+                  name={lastListened.reciterName || lastListened.subtitle}
+                  reciterId={lastListened.reciterId}
+                  size="lg"
+                  active
+                />
+              )}
+            </div>
+
+            {lastListened ? (
+              <>
+                <div className="rounded-2xl bg-black/18 border border-white/12 p-4 space-y-2">
+                  {resolvedLastVerseText ? (
+                    <p className="font-quran text-xl sm:text-2xl leading-[2.1] text-[#fdfaf3]" dir="rtl">
+                      {resolvedLastVerseText}
+                    </p>
+                  ) : (
+                    <p className="text-sm text-[#f7f3ea]/85">
+                      {lang === 'ar'
+                        ? `القارئ: ${lastListened.reciterName || lastListened.subtitle}`
+                        : `Reciter: ${lastListened.reciterName || lastListened.subtitle}`}
+                    </p>
+                  )}
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#f7f3ea]/80 pt-1 border-t border-white/10">
+                    <span>{lastListened.reciterName || lastListened.subtitle}</span>
+                    <span className="tabular-nums">
+                      {lastListened.verseKey ? `${lastListened.verseKey}` : ''}
+                      {lastListened.pageNumber ? ` · ${copy.page} ${formatNumber(lastListened.pageNumber, lang)}` : ''}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2.5">
                   <button
                     type="button"
                     onClick={() => {
-                      const targetPage =
-                        lastListened.pageNumber ||
-                        chapters.find((c) => c.id === lastListened.surahNumber)?.pages[0] ||
-                        1;
-                      onOpenMushafPage(targetPage);
+                      if (activeTrack?.url === lastListened.url) {
+                        onTogglePlayPause();
+                      } else {
+                        onPlayTrack({
+                          id: lastListened.trackId,
+                          type: lastListened.type,
+                          title: lastListened.title,
+                          subtitle: lastListened.subtitle,
+                          url: lastListened.url,
+                          reciterId: lastListened.reciterId,
+                          reciterName: lastListened.reciterName,
+                          surahNumber: lastListened.surahNumber,
+                          ayahNumber: lastListened.ayahNumber,
+                          verseKey: lastListened.verseKey,
+                          verseText: resolvedLastVerseText || lastListened.verseText,
+                          pageNumber: lastListened.pageNumber,
+                          moshafServer: lastListened.moshafServer,
+                        });
+                      }
                     }}
-                    className="min-h-[44px] px-4 rounded-full bg-white/12 hover:bg-white/20 text-[#f7f3ea] text-xs font-semibold flex items-center gap-2 transition-colors whitespace-nowrap"
+                    className="min-h-[44px] px-5 rounded-full bg-[#c9a44c] text-[#17211d] text-xs font-bold flex items-center gap-2 hover:brightness-105 shadow-md whitespace-nowrap"
                   >
-                    <BookOpen className="w-4 h-4 text-[#c9a44c]" />
-                    <span>{lang === 'ar' ? 'فتح في المصحف' : 'Open in Mushaf'}</span>
+                    {activeTrack?.url === lastListened.url && isPlaying ? (
+                      <Pause className="w-4 h-4" />
+                    ) : (
+                      <Play className="w-4 h-4 fill-current" />
+                    )}
+                    <span>
+                      {activeTrack?.url === lastListened.url && isPlaying
+                        ? lang === 'ar'
+                          ? 'إيقاف مؤقت'
+                          : 'Pause'
+                        : lang === 'ar'
+                        ? 'استئناف الاستماع'
+                        : 'Resume Listening'}
+                    </span>
                   </button>
-                )}
+
+                  {(lastListened.pageNumber || lastListened.surahNumber) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const targetPage =
+                          lastListened.pageNumber ||
+                          chapters.find((c) => c.id === lastListened.surahNumber)?.pages[0] ||
+                          1;
+                        onOpenMushafPage(targetPage);
+                      }}
+                      className="min-h-[44px] px-4 rounded-full bg-white/12 hover:bg-white/20 text-[#f7f3ea] text-xs font-semibold flex items-center gap-2 transition-colors whitespace-nowrap"
+                    >
+                      <BookOpen className="w-4 h-4 text-[#c9a44c]" />
+                      <span>{lang === 'ar' ? 'فتح في المصحف' : 'Open in Mushaf'}</span>
+                    </button>
+                  )}
+                </div>
+              </>
+            ) : (
+              <div className="rounded-2xl bg-black/15 border border-white/12 p-5 space-y-3">
+                <p className="text-xs sm:text-sm text-[#f7f3ea]/85 leading-relaxed">
+                  {lang === 'ar'
+                    ? 'لا توجد تلاوات مستمع لها بعد. اختر قارئًا أو شغّل أي آية من المصحف وسنحفظ موضع استماعك هنا تلقائيًا.'
+                    : 'No playback history yet. Play any Ayah or Surah and it will appear here automatically.'}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('listen', '/recitations')}
+                  className="min-h-[44px] px-5 rounded-full bg-[#c9a44c] text-[#17211d] text-xs font-bold inline-flex items-center gap-2 whitespace-nowrap"
+                >
+                  <Headphones className="w-4 h-4" />
+                  <span>{lang === 'ar' ? 'تصفح القراء والتلاوات' : 'Browse Reciters'}</span>
+                </button>
               </div>
-            </>
-          ) : (
-            <div className="rounded-2xl bg-black/15 border border-white/12 p-5 space-y-3">
-              <p className="text-xs sm:text-sm text-[#f7f3ea]/85 leading-relaxed">
-                {lang === 'ar'
-                  ? 'لا توجد تلاوات مستمع لها بعد. اختر قارئًا أو شغّل أي آية من المصحف وسنحفظ موضع استماعك هنا تلقائيًا.'
-                  : 'No playback history yet. Play any Ayah or Surah and it will appear here automatically.'}
-              </p>
+            )}
+          </section>
+        </div>
+      )}
+
+      {/* TAB 2: SAVED & FAVORITES */}
+      {subTab === 'saved' && (
+        <div className="space-y-5">
+          {/* Favorites Section: Favorite Reciters & Favorite Live Radios */}
+          <section className="rounded-3xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-5 sm:p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <span className="w-9 h-9 rounded-full bg-[#c9a44c]/18 flex items-center justify-center shrink-0">
+                  <Star className="w-4 h-4 text-[#c9a44c]" />
+                </span>
+                <div>
+                  <h2 className="text-base font-bold">{copy.favorites}</h2>
+                  <p className="text-xs text-[#5c6862] dark:text-[#98a69f]">
+                    {lang === 'ar' ? 'القراء والإذاعات المفضلة لديك' : 'Your favorite reciters and live radio stations'}
+                  </p>
+                </div>
+              </div>
               <button
                 type="button"
                 onClick={() => onNavigateTab('listen', '/recitations')}
-                className="min-h-[44px] px-5 rounded-full bg-[#c9a44c] text-[#17211d] text-xs font-bold inline-flex items-center gap-2 whitespace-nowrap"
+                className="min-h-[40px] px-4 rounded-full border border-[#0f6b4f]/25 text-xs font-semibold hover:bg-[#0f6b4f]/10 whitespace-nowrap"
               >
-                <Headphones className="w-4 h-4" />
-                <span>{lang === 'ar' ? 'تصفح القراء والتلاوات' : 'Browse Reciters'}</span>
+                {lang === 'ar' ? 'تصفح القراء' : 'Browse Reciters'}
               </button>
             </div>
-          )}
-        </section>
 
-        {/* Qibla Compass inside Library */}
-        <section
-          id="qibla-compass-section"
-          className="lg:col-span-5 rounded-3xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/25 p-6 flex flex-col items-center justify-between gap-4"
-        >
-          <div className="w-full flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5">
-              <span className="w-9 h-9 rounded-full bg-[#0f6b4f]/12 flex items-center justify-center">
-                <Compass className="w-5 h-5 text-[#0f6b4f] dark:text-[#c9a44c]" />
-              </span>
-              <div>
-                <h2 className="text-base font-bold">{copy.qiblaCompass}</h2>
-                <p className="text-xs text-[#5c6862] dark:text-[#98a69f]">
-                  {lang === 'ar' ? location.labelAr : location.labelEn}
+            {favoriteRecitersList.length === 0 && favoriteRadios.length === 0 ? (
+              <div className="rounded-2xl bg-[#f7f3ea]/75 dark:bg-[#0b1411]/75 border border-[#0f6b4f]/10 p-6 text-center space-y-3">
+                <p className="text-xs sm:text-sm text-[#5c6862] dark:text-[#98a69f]">
+                  {lang === 'ar'
+                    ? 'أضف سورة أو قارئًا إلى المفضلة ليظهر هنا'
+                    : 'Add a reciter or radio station to favorites so it appears here.'}
                 </p>
               </div>
-            </div>
-            <div className="text-end tabular-nums">
-              <p className="text-lg font-extrabold text-[#0f6b4f] dark:text-[#c9a44c]">
-                {qiblaSchedule.qiblaBearing.toFixed(1)}°
-              </p>
-              <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f]">
-                {lang === 'ar' ? 'زاوية القبلة' : 'Qibla Bearing'}
-              </p>
-            </div>
-          </div>
-
-          <div className="relative w-56 h-56 flex items-center justify-center my-1">
-            <svg viewBox="0 0 240 240" className="w-full h-full drop-shadow-sm" aria-hidden="true">
-              <defs>
-                <radialGradient id="compassFace" cx="50%" cy="50%" r="50%">
-                  <stop offset="0%" stopColor="#fdfaf3" stopOpacity="0.98" />
-                  <stop offset="82%" stopColor="#f3ebd8" stopOpacity="0.95" />
-                  <stop offset="100%" stopColor="#e5d8bc" stopOpacity="0.95" />
-                </radialGradient>
-                <linearGradient id="kaabaGold" x1="0" y1="0" x2="1" y2="1">
-                  <stop offset="0%" stopColor="#d8b55f" />
-                  <stop offset="100%" stopColor="#a77d28" />
-                </linearGradient>
-              </defs>
-
-              <circle cx="120" cy="120" r="114" fill="url(#compassFace)" stroke="#c9a44c" strokeWidth="3.5" />
-              <circle cx="120" cy="120" r="102" fill="none" stroke="#0f6b4f" strokeOpacity="0.18" strokeWidth="1.5" />
-              <circle cx="120" cy="120" r="76" fill="none" stroke="#0f6b4f" strokeOpacity="0.12" strokeDasharray="3 4" />
-
-              {Array.from({ length: 36 }).map((_, idx) => {
-                const deg = idx * 10;
-                const major = idx % 3 === 0;
-                return (
-                  <line
-                    key={deg}
-                    x1="120"
-                    y1={major ? 14 : 18}
-                    x2="120"
-                    y2={major ? 25 : 23}
-                    stroke={major ? '#0f6b4f' : '#5c6862'}
-                    strokeOpacity={major ? 0.7 : 0.35}
-                    strokeWidth={major ? 2 : 1.2}
-                    transform={`rotate(${deg} 120 120)`}
-                  />
-                );
-              })}
-
-              <text x="120" y="40" textAnchor="middle" fill="#b91c1c" fontSize="12" fontWeight="800">N</text>
-              <text x="120" y="208" textAnchor="middle" fill="#5c6862" fontSize="11" fontWeight="700">S</text>
-              <text x="204" y="124" textAnchor="middle" fill="#5c6862" fontSize="11" fontWeight="700">E</text>
-              <text x="36" y="124" textAnchor="middle" fill="#5c6862" fontSize="11" fontWeight="700">W</text>
-
-              <g
-                style={{
-                  transform: `rotate(${qiblaRelative}deg)`,
-                  transformOrigin: '120px 120px',
-                  transition: 'transform 280ms ease-out',
-                }}
-              >
-                <polygon points="114,120 126,120 120,182" fill="#5c6862" fillOpacity="0.32" />
-                <polygon points="111,120 129,120 120,42" fill="#0f6b4f" />
-                <rect x="112" y="34" width="16" height="16" rx="3" fill="#17211d" stroke="url(#kaabaGold)" strokeWidth="2" />
-                <line x1="113" y1="39" x2="127" y2="39" stroke="#d8b55f" strokeWidth="1.8" />
-                <circle cx="120" cy="120" r="10" fill="url(#kaabaGold)" stroke="#ffffff" strokeWidth="2.5" />
-                <circle cx="120" cy="120" r="3.5" fill="#0f6b4f" />
-              </g>
-            </svg>
-          </div>
-
-          {locationError && (
-            <div className="w-full rounded-xl bg-amber-500/12 border border-amber-500/30 px-3 py-2 flex items-center justify-between gap-2 text-xs text-amber-800 dark:text-amber-300">
-              <span>{locationError}</span>
-              <button
-                type="button"
-                onClick={() => void handleRequestGps()}
-                className="font-bold underline shrink-0"
-              >
-                {lang === 'ar' ? 'إعادة المحاولة' : 'Retry'}
-              </button>
-            </div>
-          )}
-
-          <div className="w-full flex flex-wrap items-center justify-center gap-2">
-            <select
-              value={
-                location.source === 'preset'
-                  ? CITY_PRESETS.find(
-                      (c) => Math.abs(c.lat - location.lat) < 0.01 && Math.abs(c.lng - location.lng) < 0.01
-                    )?.id || 'custom'
-                  : 'custom'
-              }
-              aria-label={lang === 'ar' ? 'اختر المدينة للقبلة' : 'Select city for Qibla'}
-              onChange={(e) => {
-                const found = CITY_PRESETS.find((c) => c.id === e.target.value);
-                if (found) {
-                  const next: SavedLocation = {
-                    labelAr: `${found.nameAr}، ${found.countryAr}`,
-                    labelEn: `${found.nameEn}, ${found.countryEn}`,
-                    lat: found.lat,
-                    lng: found.lng,
-                    method: found.method,
-                    source: 'preset',
-                    updatedAt: new Date().toISOString(),
-                  };
-                  saveUserLocation(next);
-                  setLocation(next);
-                }
-              }}
-              className="min-h-[42px] max-w-[220px] px-3 rounded-full bg-[#f7f3ea] dark:bg-[#0b1411] border border-[#0f6b4f]/20 text-xs font-semibold"
-            >
-              {location.source !== 'preset' && (
-                <option value="custom">{lang === 'ar' ? location.labelAr : location.labelEn}</option>
-              )}
-              {(Object.keys(CITY_REGION_LABELS) as CityRegionKey[]).map((regionKey) => (
-                <optgroup
-                  key={regionKey}
-                  label={lang === 'ar' ? CITY_REGION_LABELS[regionKey].ar : CITY_REGION_LABELS[regionKey].en}
-                >
-                  {CITY_PRESETS.filter((c) => c.region === regionKey).map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {lang === 'ar' ? `${c.countryAr} — ${c.nameAr}` : `${c.countryEn} — ${c.nameEn}`}
-                    </option>
-                  ))}
-                </optgroup>
-              ))}
-            </select>
-
-            <button
-              type="button"
-              disabled={locating}
-              onClick={() => void handleRequestGps()}
-              className="min-h-[42px] px-4 rounded-full bg-[#0f6b4f] text-white text-xs font-semibold flex items-center gap-1.5 hover:bg-[#0a4e39] whitespace-nowrap"
-            >
-              {locating ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <MapPin className="w-3.5 h-3.5" />}
-              <span>{lang === 'ar' ? 'تحديد GPS' : 'GPS'}</span>
-            </button>
-
-            {!compassActive && (
-              <button
-                type="button"
-                onClick={enableCompass}
-                className="min-h-[42px] px-4 rounded-full border border-[#0f6b4f]/25 text-xs font-semibold flex items-center gap-1.5 hover:bg-[#0f6b4f]/10 whitespace-nowrap"
-              >
-                <Navigation className="w-3.5 h-3.5 text-[#0f6b4f] dark:text-[#c9a44c]" />
-                <span>{lang === 'ar' ? 'معايرة حية' : 'Calibrate'}</span>
-              </button>
-            )}
-          </div>
-        </section>
-      </div>
-
-      {/* Favorites Section: Favorite Reciters & Favorite Live Radios */}
-      <section className="rounded-3xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-5 sm:p-6 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5">
-            <span className="w-9 h-9 rounded-full bg-[#c9a44c]/18 flex items-center justify-center shrink-0">
-              <Star className="w-4 h-4 text-[#c9a44c]" />
-            </span>
-            <div>
-              <h2 className="text-base font-bold">{copy.favorites}</h2>
-              <p className="text-xs text-[#5c6862] dark:text-[#98a69f]">
-                {lang === 'ar' ? 'القراء والإذاعات المفضلة لديك' : 'Your favorite reciters and live radio stations'}
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={() => onNavigateTab('listen', '/recitations')}
-            className="min-h-[40px] px-4 rounded-full border border-[#0f6b4f]/25 text-xs font-semibold hover:bg-[#0f6b4f]/10 whitespace-nowrap"
-          >
-            {lang === 'ar' ? 'تصفح القراء' : 'Browse Reciters'}
-          </button>
-        </div>
-
-        {favoriteRecitersList.length === 0 && favoriteRadios.length === 0 ? (
-          <div className="rounded-2xl bg-[#f7f3ea]/75 dark:bg-[#0b1411]/75 border border-[#0f6b4f]/10 p-6 text-center space-y-3">
-            <p className="text-xs sm:text-sm text-[#5c6862] dark:text-[#98a69f]">
-              {lang === 'ar'
-                ? 'أضف سورة أو قارئًا إلى المفضلة ليظهر هنا'
-                : 'Add a reciter or radio station to favorites so it appears here.'}
-            </p>
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            {favoriteRecitersList.map((rec) => (
-              <div
-                key={`fav_rec_${rec.id}`}
-                className="rounded-2xl border border-[#0f6b4f]/15 bg-[#f7f3ea]/75 dark:bg-[#0b1411]/75 p-3.5 flex items-center justify-between gap-3"
-              >
-                <button
-                  type="button"
-                  onClick={() => (onOpenReciter ? onOpenReciter(rec.id) : onNavigateTab('listen', '/recitations'))}
-                  className="flex items-center gap-3 min-w-0 flex-1 text-start"
-                >
-                  <ReciterAvatar name={rec.name} reciterId={rec.id} size="md" />
-                  <div className="min-w-0">
-                    <p className="text-sm font-bold truncate">{rec.name}</p>
-                    <p className="text-xs text-[#5c6862] dark:text-[#98a69f] truncate">
-                      {rec.riwaya || (lang === 'ar' ? 'قارئ مفضل' : 'Favorite Reciter')}
-                    </p>
-                  </div>
-                </button>
-                {onToggleFavoriteReciter && (
-                  <button
-                    type="button"
-                    onClick={() => onToggleFavoriteReciter(rec.id)}
-                    aria-label={lang === 'ar' ? 'إزالة من المفضلة' : 'Remove favorite reciter'}
-                    className="w-11 h-11 rounded-full flex items-center justify-center hover:bg-[#0f6b4f]/10"
-                  >
-                    <Star className="w-4 h-4 fill-[#c9a44c] text-[#c9a44c]" />
-                  </button>
-                )}
-              </div>
-            ))}
-
-            {favoriteRadios.map((rad) => {
-              const isThis = activeTrack?.url === rad.url;
-              return (
-                <div
-                  key={rad.id}
-                  className={`rounded-2xl border p-3.5 flex items-center justify-between gap-3 ${
-                    isThis
-                      ? 'border-[#0f6b4f] bg-[#0f6b4f]/10'
-                      : 'border-[#0f6b4f]/15 bg-[#f7f3ea]/75 dark:bg-[#0b1411]/75'
-                  }`}
-                >
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (isThis) onTogglePlayPause();
-                      else
-                        onPlayTrack({
-                          id: `radio_${rad.radioId}`,
-                          type: 'radio',
-                          title: rad.name,
-                          subtitle: copy.radios,
-                          url: rad.url,
-                        });
-                    }}
-                    className="flex items-center gap-3 min-w-0 flex-1 text-start"
-                  >
-                    <span className="w-11 h-11 rounded-full bg-[#0f6b4f]/12 text-[#0f6b4f] dark:text-[#c9a44c] flex items-center justify-center shrink-0">
-                      {isThis && isPlaying ? <Pause className="w-4 h-4" /> : <Radio className="w-4 h-4" />}
-                    </span>
-                    <div className="min-w-0">
-                      <p className="text-sm font-bold truncate">{rad.name}</p>
-                      <p className="text-xs text-[#5c6862] dark:text-[#98a69f]">
-                        {lang === 'ar' ? 'إذاعة مباشرة' : 'Live Radio'}
-                      </p>
-                    </div>
-                  </button>
-                  {onToggleFavoriteRadio && (
-                    <button
-                      type="button"
-                      onClick={() => onToggleFavoriteRadio({ id: rad.radioId, name: rad.name, url: rad.url })}
-                      aria-label={lang === 'ar' ? 'إزالة الإذاعة من المفضلة' : 'Remove favorite radio'}
-                      className="w-11 h-11 rounded-full flex items-center justify-center hover:bg-[#0f6b4f]/10"
-                    >
-                      <Heart className="w-4 h-4 fill-[#c9a44c] text-[#c9a44c]" />
-                    </button>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </section>
-
-      {/* Bookmarks & Notes + Memorization Plan Overview */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
-        <section className="lg:col-span-7 rounded-3xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-5 sm:p-6 space-y-4">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5">
-              <span className="w-9 h-9 rounded-full bg-[#0f6b4f]/12 flex items-center justify-center shrink-0">
-                <Bookmark className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c]" />
-              </span>
-              <div>
-                <h2 className="text-base font-bold">{lang === 'ar' ? 'العلامات والملاحظات' : 'Bookmarks & Notes'}</h2>
-                <p className="text-xs text-[#5c6862] dark:text-[#98a69f]">
-                  {lang === 'ar' ? 'العلامات المرجعية وملاحظاتك على الآيات' : 'Saved verse bookmarks and study notes'}
-                </p>
-              </div>
-            </div>
-            <span className="text-xs font-bold text-[#0f6b4f] dark:text-[#c9a44c] tabular-nums">
-              {formatNumber(bookmarks.length, lang)}
-            </span>
-          </div>
-
-          {bookmarks.length === 0 ? (
-            <div className="rounded-2xl bg-[#f7f3ea]/75 dark:bg-[#0b1411]/75 border border-[#0f6b4f]/10 p-6 text-center space-y-2">
-              <p className="text-xs sm:text-sm text-[#5c6862] dark:text-[#98a69f]">
-                {lang === 'ar' ? 'لا توجد عناصر محفوظة بعد' : 'No saved items yet'}
-              </p>
-              <button
-                type="button"
-                onClick={() => onNavigateTab('quran', '/quran')}
-                className="min-h-[40px] px-4 rounded-full bg-[#0f6b4f] text-white text-xs font-semibold"
-              >
-                {lang === 'ar' ? 'فتح المصحف' : 'Open Mushaf'}
-              </button>
-            </div>
-          ) : (
-            <div className="space-y-2.5 max-h-72 overflow-y-auto">
-              {bookmarks.map((bm) => {
-                const ch = chapters.find((c) => c.id === bm.surahNumber);
-                return (
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {favoriteRecitersList.map((rec) => (
                   <div
-                    key={bm.id}
-                    className="rounded-2xl border border-[#0f6b4f]/15 bg-[#f7f3ea]/75 dark:bg-[#0b1411]/75 p-3.5 flex items-start justify-between gap-3"
+                    key={`fav_rec_${rec.id}`}
+                    className="rounded-2xl border border-[#0f6b4f]/15 bg-[#f7f3ea]/75 dark:bg-[#0b1411]/75 p-3.5 flex items-center justify-between gap-3"
                   >
                     <button
                       type="button"
-                      onClick={() => onOpenMushafPage(bm.pageNumber)}
-                      className="flex-1 min-w-0 text-start space-y-1"
+                      onClick={() => (onOpenReciter ? onOpenReciter(rec.id) : onNavigateTab('listen', '/recitations'))}
+                      className="flex items-center gap-3 min-w-0 flex-1 text-start"
                     >
-                      <p className="text-sm font-bold text-[#0f6b4f] dark:text-[#c9a44c]">
-                        {ch ? (lang === 'ar' ? `سورة ${ch.name_arabic}` : ch.name_simple) : bm.surahNumber} ·{' '}
-                        {copy.ayah} {formatNumber(bm.ayahNumber, lang)} ({copy.page} {formatNumber(bm.pageNumber, lang)})
-                      </p>
-                      {bm.note && <p className="text-xs text-[#5c6862] dark:text-[#98a69f]">{bm.note}</p>}
+                      <ReciterAvatar name={rec.name} reciterId={rec.id} size="md" />
+                      <div className="min-w-0">
+                        <p className="text-sm font-bold truncate">{rec.name}</p>
+                        <p className="text-xs text-[#5c6862] dark:text-[#98a69f] truncate">
+                          {rec.riwaya || (lang === 'ar' ? 'قارئ مفضل' : 'Favorite Reciter')}
+                        </p>
+                      </div>
                     </button>
-                    {onRemoveBookmark && (
+                    {onToggleFavoriteReciter && (
                       <button
                         type="button"
-                        onClick={() => onRemoveBookmark(bm.verseKey)}
-                        aria-label={lang === 'ar' ? 'حذف العلامة' : 'Delete bookmark'}
-                        className="w-10 h-10 rounded-full flex items-center justify-center text-red-500 hover:bg-red-500/10 shrink-0"
+                        onClick={() => onToggleFavoriteReciter(rec.id)}
+                        aria-label={lang === 'ar' ? 'إزالة من المفضلة' : 'Remove favorite reciter'}
+                        className="w-11 h-11 rounded-full flex items-center justify-center hover:bg-[#0f6b4f]/10"
                       >
-                        <Trash2 className="w-4 h-4" />
+                        <Star className="w-4 h-4 fill-[#c9a44c] text-[#c9a44c]" />
                       </button>
                     )}
                   </div>
-                );
-              })}
-            </div>
-          )}
-        </section>
+                ))}
 
-        <section className="lg:col-span-5 rounded-3xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-5 sm:p-6 space-y-4">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5">
-              <span className="w-9 h-9 rounded-full bg-[#c9a44c]/18 flex items-center justify-center shrink-0">
-                <Target className="w-4 h-4 text-[#c9a44c]" />
-              </span>
-              <div>
-                <h2 className="text-base font-bold">{copy.memorization}</h2>
-                <p className="text-xs text-[#5c6862] dark:text-[#98a69f]">
-                  {lang === 'ar' ? 'مقاطع الحفظ المجدولة للمراجعة' : 'Scheduled memorization ranges'}
-                </p>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => onNavigateTab('home', '/')}
-              className="text-xs font-bold text-[#0f6b4f] dark:text-[#c9a44c] hover:underline"
-            >
-              {lang === 'ar' ? 'إدارة' : 'Manage'}
-            </button>
-          </div>
-
-          {memorizationItems.length === 0 ? (
-            <div className="rounded-2xl bg-[#f7f3ea]/75 dark:bg-[#0b1411]/75 border border-[#0f6b4f]/10 p-6 text-center space-y-2">
-              <p className="text-xs sm:text-sm text-[#5c6862] dark:text-[#98a69f]">
-                {lang === 'ar' ? 'لا توجد عناصر محفوظة بعد' : 'No saved items yet'}
-              </p>
-              <button
-                type="button"
-                onClick={() => onNavigateTab('home', '/')}
-                className="min-h-[40px] px-4 rounded-full border border-[#0f6b4f]/25 text-xs font-semibold"
-              >
-                {copy.addMemorization}
-              </button>
-            </div>
-          ) : (
-            <div className="space-y-2.5 max-h-72 overflow-y-auto">
-              {memorizationItems.map((item) => {
-                const ch = chapters.find((c) => c.id === item.surahNumber);
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => onOpenMushafPage(ch?.pages[0] || 1)}
-                    className="w-full rounded-2xl border border-[#0f6b4f]/15 bg-[#f7f3ea]/75 dark:bg-[#0b1411]/75 p-3.5 text-start flex items-center justify-between gap-2 hover:border-[#0f6b4f]"
-                  >
-                    <div>
-                      <p className="text-sm font-bold">
-                        {ch ? (lang === 'ar' ? `سورة ${ch.name_arabic}` : ch.name_simple) : item.surahNumber}
-                      </p>
-                      <p className="text-xs text-[#5c6862] dark:text-[#98a69f] tabular-nums">
-                        {copy.ayah} {formatNumber(item.startAyah, lang)}–{formatNumber(item.endAyah, lang)}
-                      </p>
+                {favoriteRadios.map((rad) => {
+                  const isThis = activeTrack?.url === rad.url;
+                  return (
+                    <div
+                      key={rad.id}
+                      className={`rounded-2xl border p-3.5 flex items-center justify-between gap-3 ${
+                        isThis
+                          ? 'border-[#0f6b4f] bg-[#0f6b4f]/10'
+                          : 'border-[#0f6b4f]/15 bg-[#f7f3ea]/75 dark:bg-[#0b1411]/75'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (isThis) onTogglePlayPause();
+                          else
+                            onPlayTrack({
+                              id: `radio_${rad.radioId}`,
+                              type: 'radio',
+                              title: rad.name,
+                              subtitle: copy.radios,
+                              url: rad.url,
+                            });
+                        }}
+                        className="flex items-center gap-3 min-w-0 flex-1 text-start"
+                      >
+                        <span className="w-11 h-11 rounded-full bg-[#0f6b4f]/12 text-[#0f6b4f] dark:text-[#c9a44c] flex items-center justify-center shrink-0">
+                          {isThis && isPlaying ? <Pause className="w-4 h-4" /> : <Radio className="w-4 h-4" />}
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-sm font-bold truncate">{rad.name}</p>
+                          <p className="text-xs text-[#5c6862] dark:text-[#98a69f]">
+                            {lang === 'ar' ? 'إذاعة مباشرة' : 'Live Radio'}
+                          </p>
+                        </div>
+                      </button>
+                      {onToggleFavoriteRadio && (
+                        <button
+                          type="button"
+                          onClick={() => onToggleFavoriteRadio({ id: rad.radioId, name: rad.name, url: rad.url })}
+                          aria-label={lang === 'ar' ? 'إزالة الإذاعة من المفضلة' : 'Remove favorite radio'}
+                          className="w-11 h-11 rounded-full flex items-center justify-center hover:bg-[#0f6b4f]/10"
+                        >
+                          <Heart className="w-4 h-4 fill-[#c9a44c] text-[#c9a44c]" />
+                        </button>
+                      )}
                     </div>
-                    <span className="text-xs font-semibold text-[#0f6b4f] dark:text-[#c9a44c] tabular-nums">
-                      {item.nextReviewDate}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </section>
-      </div>
-
-      {/* Offline Mushaf Section */}
-      <section className="rounded-3xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-5 sm:p-6 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <span className="w-10 h-10 rounded-full bg-[#0f6b4f]/12 flex items-center justify-center shrink-0">
-              <BookOpen className="w-5 h-5 text-[#0f6b4f] dark:text-[#c9a44c]" />
-            </span>
-            <div>
-              <h2 className="text-base font-bold">
-                {lang === 'ar' ? 'المصحف الشريف بدون إنترنت' : 'Offline Quran Mushaf'}
-              </h2>
-              <p className="text-xs text-[#5c6862] dark:text-[#98a69f]">
-                {lang === 'ar'
-                  ? 'احفظ صفحات مصحف المدينة بالكامل أو جزء عمّ على جهازك للقراءة في أي وقت.'
-                  : 'Cache full 604 Mushaf pages or Juz 30 locally for offline reading.'}
-              </p>
-            </div>
-          </div>
-
-          <span className="text-sm font-extrabold text-[#0f6b4f] dark:text-[#c9a44c] tabular-nums">
-            {formatNumber(cachedPagesCount, lang)} / {formatNumber(604, lang)} {copy.page} ({formatNumber(mushafPct, lang)}%)
-          </span>
-        </div>
-
-        <div className="h-2.5 rounded-full bg-[#0f6b4f]/12 overflow-hidden">
-          <div
-            className="h-full rounded-full bg-gradient-to-l from-[#0f6b4f] to-[#c9a44c] transition-all duration-300"
-            style={{ width: `${mushafPct}%` }}
-          />
-        </div>
-
-        {downloadingPack ? (
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <span className="text-xs font-semibold text-[#0f6b4f] dark:text-[#c9a44c] tabular-nums">
-              {lang === 'ar'
-                ? `جارٍ التنزيل: ${formatNumber(downloadProgress.done, lang)} / ${formatNumber(downloadProgress.total, lang)} صفحة...`
-                : `Downloading ${downloadProgress.done} / ${downloadProgress.total} pages...`}
-            </span>
-            <button
-              type="button"
-              onClick={() => {
-                abortRef.current?.abort();
-                setDownloadingPack(null);
-              }}
-              className="min-h-[42px] px-4 rounded-full border border-red-500/30 text-red-600 dark:text-red-400 text-xs font-semibold flex items-center gap-1.5"
-            >
-              <X className="w-3.5 h-3.5" />
-              <span>{lang === 'ar' ? 'إيقاف' : 'Cancel'}</span>
-            </button>
-          </div>
-        ) : (
-          <div className="flex flex-wrap items-center gap-2.5">
-            <button
-              type="button"
-              onClick={() => onNavigateTab('quran', '/quran')}
-              className="min-h-[44px] px-5 rounded-full bg-[#c9a44c] text-[#17211d] text-xs font-bold flex items-center gap-2 hover:brightness-105 whitespace-nowrap"
-            >
-              <BookOpen className="w-4 h-4" />
-              <span>{lang === 'ar' ? 'فتح المصحف' : 'Open Mushaf'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => void handleDownloadPack('juz30')}
-              className="min-h-[44px] px-4 rounded-full border border-[#0f6b4f]/25 text-xs font-semibold flex items-center gap-2 hover:bg-[#0f6b4f]/10 whitespace-nowrap"
-            >
-              <Download className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c]" />
-              <span>{lang === 'ar' ? 'تحميل جزء عمّ (٢٣ صفحة)' : 'Download Juz 30'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => void handleDownloadPack('full')}
-              className="min-h-[44px] px-5 rounded-full bg-[#0f6b4f] text-white text-xs font-semibold flex items-center gap-2 hover:bg-[#0a4e39] whitespace-nowrap"
-            >
-              <HardDrive className="w-4 h-4" />
-              <span>{lang === 'ar' ? 'تحميل المصحف كاملاً (٦٠٤ صفحة)' : 'Download Full Quran (604 pages)'}</span>
-            </button>
-            {cachedPagesCount > 0 && (
-              <button
-                type="button"
-                onClick={async () => {
-                  await clearCachedMushafPages();
-                  await refreshOfflineState();
-                }}
-                className="min-h-[44px] px-4 rounded-full border border-red-500/25 text-red-600 dark:text-red-400 text-xs font-semibold hover:bg-red-500/10 whitespace-nowrap"
-              >
-                {lang === 'ar' ? 'مسح صفحات المصحف' : 'Clear Pages'}
-              </button>
+                  );
+                })}
+              </div>
             )}
-          </div>
-        )}
-      </section>
+          </section>
 
-      {/* All Downloaded Surahs & Ayahs Hub ("التلاوات المحفوظة بدون إنترنت") */}
-      <section className="rounded-3xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-5 sm:p-6 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <span className="w-10 h-10 rounded-full bg-[#c9a44c]/18 flex items-center justify-center shrink-0">
-              <WifiOff className="w-5 h-5 text-[#c9a44c]" />
-            </span>
-            <div>
-              <h2 className="text-base font-bold">
-                {lang === 'ar' ? 'التلاوات المحفوظة بدون إنترنت' : 'Downloaded Surahs & Ayahs'}
-              </h2>
-              <p className="text-xs text-[#5c6862] dark:text-[#98a69f] tabular-nums">
-                {formatNumber(surahCount, lang)} {copy.surah} · {formatNumber(ayahCount, lang)} {copy.ayah}
-                {totalBytes > 0 ? ` · ${formatBytes(totalBytes, lang)}` : ''}
-              </p>
-            </div>
-          </div>
+          {/* Bookmarks & Memorization */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+            <section
+              id="library-bookmarks-section"
+              className="lg:col-span-7 rounded-3xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-5 sm:p-6 space-y-4"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5">
+                  <span className="w-9 h-9 rounded-full bg-[#0f6b4f]/12 flex items-center justify-center shrink-0">
+                    <Bookmark className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c]" />
+                  </span>
+                  <div>
+                    <h2 className="text-base font-bold">{lang === 'ar' ? 'العلامات والملاحظات' : 'Bookmarks & Notes'}</h2>
+                    <p className="text-xs text-[#5c6862] dark:text-[#98a69f]">
+                      {lang === 'ar' ? 'العلامات المرجعية وملاحظاتك على الآيات' : 'Saved verse bookmarks and study notes'}
+                    </p>
+                  </div>
+                </div>
+                <span className="text-xs font-bold text-[#0f6b4f] dark:text-[#c9a44c] tabular-nums">
+                  {formatNumber(bookmarks.length, lang)}
+                </span>
+              </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="flex p-1 rounded-full bg-[#f7f3ea] dark:bg-[#0b1411] border border-[#0f6b4f]/10">
-              {(
-                [
-                  { id: 'all', label: lang === 'ar' ? `الكل (${formatNumber(offlineTracks.length, lang)})` : `All (${offlineTracks.length})` },
-                  { id: 'surah', label: lang === 'ar' ? `السور (${formatNumber(surahCount, lang)})` : `Surahs (${surahCount})` },
-                  { id: 'ayah', label: lang === 'ar' ? `الآيات (${formatNumber(ayahCount, lang)})` : `Ayahs (${ayahCount})` },
-                ] as const
-              ).map((tab) => (
+              {bookmarks.length === 0 ? (
+                <div className="rounded-2xl bg-[#f7f3ea]/75 dark:bg-[#0b1411]/75 border border-[#0f6b4f]/10 p-6 text-center space-y-2">
+                  <p className="text-xs sm:text-sm text-[#5c6862] dark:text-[#98a69f]">
+                    {lang === 'ar' ? 'لا توجد عناصر محفوظة بعد' : 'No saved items yet'}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => onNavigateTab('quran', '/quran')}
+                    className="min-h-[40px] px-4 rounded-full bg-[#0f6b4f] text-white text-xs font-semibold"
+                  >
+                    {lang === 'ar' ? 'فتح المصحف' : 'Open Mushaf'}
+                  </button>
+                </div>
+              ) : (
+                <div className="space-y-2.5 max-h-72 overflow-y-auto">
+                  {bookmarks.map((bm) => {
+                    const ch = chapters.find((c) => c.id === bm.surahNumber);
+                    return (
+                      <div
+                        key={bm.id}
+                        className="rounded-2xl border border-[#0f6b4f]/15 bg-[#f7f3ea]/75 dark:bg-[#0b1411]/75 p-3.5 flex items-start justify-between gap-3"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => onOpenMushafPage(bm.pageNumber)}
+                          className="flex-1 min-w-0 text-start space-y-1"
+                        >
+                          <p className="text-sm font-bold text-[#0f6b4f] dark:text-[#c9a44c]">
+                            {ch ? (lang === 'ar' ? `سورة ${ch.name_arabic}` : ch.name_simple) : bm.surahNumber} ·{' '}
+                            {copy.ayah} {formatNumber(bm.ayahNumber, lang)} ({copy.page} {formatNumber(bm.pageNumber, lang)})
+                          </p>
+                          {bm.note && <p className="text-xs text-[#5c6862] dark:text-[#98a69f]">{bm.note}</p>}
+                        </button>
+                        {onRemoveBookmark && (
+                          <button
+                            type="button"
+                            onClick={() => onRemoveBookmark(bm.verseKey)}
+                            aria-label={lang === 'ar' ? 'حذف العلامة' : 'Delete bookmark'}
+                            className="w-10 h-10 rounded-full flex items-center justify-center text-red-500 hover:bg-red-500/10 shrink-0"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+
+            <section className="lg:col-span-5 rounded-3xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-5 sm:p-6 space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5">
+                  <span className="w-9 h-9 rounded-full bg-[#c9a44c]/18 flex items-center justify-center shrink-0">
+                    <Target className="w-4 h-4 text-[#c9a44c]" />
+                  </span>
+                  <div>
+                    <h2 className="text-base font-bold">{copy.memorization}</h2>
+                    <p className="text-xs text-[#5c6862] dark:text-[#98a69f]">
+                      {lang === 'ar' ? 'مقاطع الحفظ المجدولة للمراجعة' : 'Scheduled memorization ranges'}
+                    </p>
+                  </div>
+                </div>
                 <button
-                  key={tab.id}
                   type="button"
-                  onClick={() => setAudioFilter(tab.id)}
-                  className={`min-h-[36px] px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors whitespace-nowrap ${
-                    audioFilter === tab.id ? 'bg-[#0f6b4f] text-white' : 'text-[#5c6862] dark:text-[#98a69f]'
-                  }`}
+                  onClick={() => onNavigateTab('home', '/')}
+                  className="text-xs font-bold text-[#0f6b4f] dark:text-[#c9a44c] hover:underline"
                 >
-                  {tab.label}
+                  {lang === 'ar' ? 'إدارة' : 'Manage'}
                 </button>
-              ))}
+              </div>
+
+              {memorizationItems.length === 0 ? (
+                <div className="rounded-2xl bg-[#f7f3ea]/75 dark:bg-[#0b1411]/75 border border-[#0f6b4f]/10 p-6 text-center space-y-2">
+                  <p className="text-xs sm:text-sm text-[#5c6862] dark:text-[#98a69f]">
+                    {lang === 'ar' ? 'لا توجد عناصر محفوظة بعد' : 'No saved items yet'}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => onNavigateTab('home', '/')}
+                    className="min-h-[40px] px-4 rounded-full border border-[#0f6b4f]/25 text-xs font-semibold"
+                  >
+                    {copy.addMemorization}
+                  </button>
+                </div>
+              ) : (
+                <div className="space-y-2.5 max-h-72 overflow-y-auto">
+                  {memorizationItems.map((item) => {
+                    const ch = chapters.find((c) => c.id === item.surahNumber);
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => onOpenMushafPage(ch?.pages[0] || 1)}
+                        className="w-full rounded-2xl border border-[#0f6b4f]/15 bg-[#f7f3ea]/75 dark:bg-[#0b1411]/75 p-3.5 text-start flex items-center justify-between gap-2 hover:border-[#0f6b4f]"
+                      >
+                        <div>
+                          <p className="text-sm font-bold">
+                            {ch ? (lang === 'ar' ? `سورة ${ch.name_arabic}` : ch.name_simple) : item.surahNumber}
+                          </p>
+                          <p className="text-xs text-[#5c6862] dark:text-[#98a69f] tabular-nums">
+                            {copy.ayah} {formatNumber(item.startAyah, lang)}–{formatNumber(item.endAyah, lang)}
+                          </p>
+                        </div>
+                        <span className="text-xs font-semibold text-[#0f6b4f] dark:text-[#c9a44c] tabular-nums">
+                          {item.nextReviewDate}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 3: OFFLINE VAULT */}
+      {subTab === 'offline' && (
+        <div className="space-y-5">
+          {/* Offline Mushaf Section */}
+          <section className="rounded-3xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-5 sm:p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <span className="w-10 h-10 rounded-full bg-[#0f6b4f]/12 flex items-center justify-center shrink-0">
+                  <BookOpen className="w-5 h-5 text-[#0f6b4f] dark:text-[#c9a44c]" />
+                </span>
+                <div>
+                  <h2 className="text-base font-bold">
+                    {lang === 'ar' ? 'المصحف الشريف بدون إنترنت' : 'Offline Quran Mushaf'}
+                  </h2>
+                  <p className="text-xs text-[#5c6862] dark:text-[#98a69f]">
+                    {lang === 'ar'
+                      ? 'احفظ صفحات مصحف المدينة بالكامل أو جزء عمّ على جهازك للقراءة في أي وقت.'
+                      : 'Cache full 604 Mushaf pages or Juz 30 locally for offline reading.'}
+                  </p>
+                </div>
+              </div>
+
+              <span className="text-sm font-extrabold text-[#0f6b4f] dark:text-[#c9a44c] tabular-nums">
+                {formatNumber(cachedPagesCount, lang)} / {formatNumber(604, lang)} {copy.page} ({formatNumber(mushafPct, lang)}%)
+              </span>
+            </div>
+
+            <div className="h-2.5 rounded-full bg-[#0f6b4f]/12 overflow-hidden">
+              <div
+                className="h-full rounded-full bg-gradient-to-l from-[#0f6b4f] to-[#c9a44c] transition-all duration-300"
+                style={{ width: `${mushafPct}%` }}
+              />
+            </div>
+
+            {downloadingPack ? (
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <span className="text-xs font-semibold text-[#0f6b4f] dark:text-[#c9a44c] tabular-nums">
+                  {lang === 'ar'
+                    ? `جارٍ التنزيل: ${formatNumber(downloadProgress.done, lang)} / ${formatNumber(downloadProgress.total, lang)} صفحة...`
+                    : `Downloading ${downloadProgress.done} / ${downloadProgress.total} pages...`}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    abortRef.current?.abort();
+                    setDownloadingPack(null);
+                  }}
+                  className="min-h-[42px] px-4 rounded-full border border-red-500/30 text-red-600 dark:text-red-400 text-xs font-semibold flex items-center gap-1.5"
+                >
+                  <X className="w-3.5 h-3.5" />
+                  <span>{lang === 'ar' ? 'إيقاف' : 'Cancel'}</span>
+                </button>
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('quran', '/quran')}
+                  className="min-h-[44px] px-5 rounded-full bg-[#c9a44c] text-[#17211d] text-xs font-bold flex items-center gap-2 hover:brightness-105 whitespace-nowrap"
+                >
+                  <BookOpen className="w-4 h-4" />
+                  <span>{lang === 'ar' ? 'فتح المصحف' : 'Open Mushaf'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleDownloadPack('juz30')}
+                  className="min-h-[44px] px-4 rounded-full border border-[#0f6b4f]/25 text-xs font-semibold flex items-center gap-2 hover:bg-[#0f6b4f]/10 whitespace-nowrap"
+                >
+                  <Download className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c]" />
+                  <span>{lang === 'ar' ? 'تحميل جزء عمّ (٢٣ صفحة)' : 'Download Juz 30'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleDownloadPack('full')}
+                  className="min-h-[44px] px-5 rounded-full bg-[#0f6b4f] text-white text-xs font-semibold flex items-center gap-2 hover:bg-[#0a4e39] whitespace-nowrap"
+                >
+                  <HardDrive className="w-4 h-4" />
+                  <span>{lang === 'ar' ? 'تحميل المصحف كاملاً (٦٠٤ صفحة)' : 'Download Full Quran (604 pages)'}</span>
+                </button>
+                {cachedPagesCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await clearCachedMushafPages();
+                      await refreshOfflineState();
+                    }}
+                    className="min-h-[44px] px-4 rounded-full border border-red-500/25 text-red-600 dark:text-red-400 text-xs font-semibold hover:bg-red-500/10 whitespace-nowrap"
+                  >
+                    {lang === 'ar' ? 'مسح صفحات المصحف' : 'Clear Pages'}
+                  </button>
+                )}
+              </div>
+            )}
+          </section>
+
+          {/* Downloaded Surahs & Ayahs Vault */}
+          <section
+            id="offline-audio-vault"
+            className="rounded-3xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-5 sm:p-6 space-y-4"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <span className="w-10 h-10 rounded-full bg-[#c9a44c]/18 flex items-center justify-center shrink-0">
+                  <WifiOff className="w-5 h-5 text-[#c9a44c]" />
+                </span>
+                <div>
+                  <h2 className="text-base font-bold">
+                    {lang === 'ar' ? 'التلاوات المحفوظة بدون إنترنت' : 'Downloaded Surahs & Ayahs'}
+                  </h2>
+                  <p className="text-xs text-[#5c6862] dark:text-[#98a69f] tabular-nums">
+                    {formatNumber(surahCount, lang)} {copy.surah} · {formatNumber(ayahCount, lang)} {copy.ayah}
+                    {totalBytes > 0 ? ` · ${formatBytes(totalBytes, lang)}` : ''}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="flex p-1 rounded-full bg-[#f7f3ea] dark:bg-[#0b1411] border border-[#0f6b4f]/10">
+                  {(
+                    [
+                      { id: 'all', label: lang === 'ar' ? `الكل (${formatNumber(offlineTracks.length, lang)})` : `All (${offlineTracks.length})` },
+                      { id: 'surah', label: lang === 'ar' ? `السور (${formatNumber(surahCount, lang)})` : `Surahs (${surahCount})` },
+                      { id: 'ayah', label: lang === 'ar' ? `الآيات (${formatNumber(ayahCount, lang)})` : `Ayahs (${ayahCount})` },
+                    ] as const
+                  ).map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setAudioFilter(tab.id)}
+                      className={`min-h-[36px] px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors whitespace-nowrap ${
+                        audioFilter === tab.id ? 'bg-[#0f6b4f] text-white' : 'text-[#5c6862] dark:text-[#98a69f]'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+
+                {offlineTracks.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => void clearAllOfflineAudio()}
+                    className="min-h-[42px] px-3.5 rounded-full border border-red-500/25 text-red-600 dark:text-red-400 text-xs font-semibold hover:bg-red-500/10 whitespace-nowrap"
+                  >
+                    {lang === 'ar' ? 'مسح الصوتيات' : 'Clear Audio'}
+                  </button>
+                )}
+              </div>
             </div>
 
             {offlineTracks.length > 0 && (
-              <button
-                type="button"
-                onClick={() => void clearAllOfflineAudio()}
-                className="min-h-[42px] px-3.5 rounded-full border border-red-500/25 text-red-600 dark:text-red-400 text-xs font-semibold hover:bg-red-500/10 whitespace-nowrap"
-              >
-                {lang === 'ar' ? 'مسح الصوتيات' : 'Clear Audio'}
-              </button>
+              <div className="relative max-w-md">
+                <Search className="w-4 h-4 text-[#5c6862] absolute top-1/2 -translate-y-1/2 start-3.5 pointer-events-none" />
+                <input
+                  type="text"
+                  value={audioSearch}
+                  onChange={(e) => setAudioSearch(e.target.value)}
+                  placeholder={
+                    lang === 'ar' ? 'ابحث في التنزيلات بالآية أو السورة أو القارئ...' : 'Search downloaded Surahs or Ayahs...'
+                  }
+                  className="w-full min-h-[44px] ps-10 pe-4 rounded-full bg-[#f7f3ea]/85 dark:bg-[#0b1411]/85 border border-[#0f6b4f]/20 text-xs focus:outline-none focus:border-[#0f6b4f]"
+                />
+              </div>
             )}
-          </div>
-        </div>
 
-        {offlineTracks.length > 0 && (
-          <div className="relative max-w-md">
-            <Search className="w-4 h-4 text-[#5c6862] absolute top-1/2 -translate-y-1/2 start-3.5 pointer-events-none" />
-            <input
-              type="text"
-              value={audioSearch}
-              onChange={(e) => setAudioSearch(e.target.value)}
-              placeholder={
-                lang === 'ar' ? 'ابحث في التنزيلات بالآية أو السورة أو القارئ...' : 'Search downloaded Surahs or Ayahs...'
-              }
-              className="w-full min-h-[44px] ps-10 pe-4 rounded-full bg-[#f7f3ea]/85 dark:bg-[#0b1411]/85 border border-[#0f6b4f]/20 text-xs focus:outline-none focus:border-[#0f6b4f]"
-            />
-          </div>
-        )}
-
-        {filteredAudio.length === 0 ? (
-          <div className="rounded-2xl bg-[#f7f3ea]/70 dark:bg-[#0b1411]/70 border border-[#0f6b4f]/10 p-8 text-center space-y-3">
-            <p className="text-xs sm:text-sm text-[#5c6862] dark:text-[#98a69f]">
-              {offlineTracks.length === 0
-                ? lang === 'ar'
-                  ? 'لا توجد عناصر محفوظة بعد. يمكنك تنزيل أي سورة أو آية من قسم «استماع» لتشغيلها دون إنترنت.'
-                  : 'No saved items yet. Download any Surah or Ayah from Recitations to play offline.'
-                : lang === 'ar'
-                ? 'لا توجد نتائج مطابقة في التنزيلات.'
-                : 'No downloaded items match your filter.'}
-            </p>
-            <div className="flex flex-wrap justify-center gap-2">
-              <button
-                type="button"
-                onClick={() => onNavigateTab('listen', '/recitations')}
-                className="min-h-[44px] px-5 rounded-full bg-[#0f6b4f] text-white text-xs font-semibold whitespace-nowrap"
-              >
-                {lang === 'ar' ? 'الذهاب إلى التلاوات' : 'Go to Recitations'}
-              </button>
-              <button
-                type="button"
-                onClick={() => onNavigateTab('quran', '/quran')}
-                className="min-h-[44px] px-5 rounded-full border border-[#0f6b4f]/25 text-xs font-semibold whitespace-nowrap"
-              >
-                {lang === 'ar' ? 'الذهاب إلى المصحف' : 'Go to Mushaf'}
-              </button>
-            </div>
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            {filteredAudio.map((item) => {
-              const kind = item.kind || (item.verseKey ? 'ayah' : 'surah');
-              const active = activeTrack?.url === item.url;
-              return (
-                <div
-                  key={item.url}
-                  className={`rounded-2xl border p-4 flex flex-col justify-between gap-3 transition-colors ${
-                    active
-                      ? 'border-[#0f6b4f] bg-[#0f6b4f]/10'
-                      : 'border-[#0f6b4f]/12 bg-[#f7f3ea]/75 dark:bg-[#0b1411]/75'
-                  }`}
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="flex items-center gap-3 min-w-0 flex-1">
-                      <ReciterAvatar
-                        name={item.reciterName || item.subtitle}
-                        reciterId={item.reciterId}
-                        size="md"
-                        active={active}
-                      />
-                      <div className="min-w-0">
-                        <p className="text-sm font-bold truncate">{item.title}</p>
-                        <p className="text-xs text-[#5c6862] dark:text-[#98a69f] truncate">
-                          {item.reciterName || item.subtitle} · {kind === 'ayah' ? copy.ayah : copy.surah}
-                          {item.sizeBytes ? ` · ${formatBytes(item.sizeBytes, lang)}` : ''}
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => playOfflineItem(item)}
-                        aria-label={active && isPlaying ? (lang === 'ar' ? 'إيقاف مؤقت' : 'Pause') : lang === 'ar' ? 'تشغيل' : 'Play'}
-                        className="w-11 h-11 rounded-full bg-[#0f6b4f] text-white flex items-center justify-center hover:bg-[#0a4e39]"
-                      >
-                        {active && isPlaying ? (
-                          <Pause className="w-4 h-4" />
-                        ) : (
-                          <Play className="w-4 h-4 fill-current" />
-                        )}
-                      </button>
-                      {(item.pageNumber || item.surahNumber) && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const targetPage =
-                              item.pageNumber ||
-                              chapters.find((c) => c.id === item.surahNumber)?.pages[0] ||
-                              1;
-                            onOpenMushafPage(targetPage);
-                          }}
-                          aria-label={lang === 'ar' ? 'فتح في المصحف' : 'Open in Mushaf'}
-                          className="w-11 h-11 rounded-full border border-[#0f6b4f]/20 flex items-center justify-center hover:bg-[#0f6b4f]/10 text-[#0f6b4f] dark:text-[#c9a44c]"
-                        >
-                          <BookOpen className="w-4 h-4" />
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => void removeOfflineAudio(item.url)}
-                        aria-label={lang === 'ar' ? 'حذف من المكتبة' : 'Delete from library'}
-                        className="w-11 h-11 rounded-full flex items-center justify-center text-red-500 hover:bg-red-500/10"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </div>
-                  </div>
-
-                  {item.verseText && (
-                    <p
-                      className="font-quran text-lg leading-[1.95] px-3 py-2 rounded-xl bg-white/70 dark:bg-[#121f1a]/80 border border-[#0f6b4f]/10"
-                      dir="rtl"
-                    >
-                      {item.verseText}
-                    </p>
-                  )}
+            {filteredAudio.length === 0 ? (
+              <div className="rounded-2xl bg-[#f7f3ea]/70 dark:bg-[#0b1411]/70 border border-[#0f6b4f]/10 p-8 text-center space-y-3">
+                <p className="text-xs sm:text-sm text-[#5c6862] dark:text-[#98a69f]">
+                  {offlineTracks.length === 0
+                    ? lang === 'ar'
+                      ? 'لا توجد عناصر محفوظة بعد. يمكنك تنزيل أي سورة أو آية من قسم «استماع» لتشغيلها دون إنترنت.'
+                      : 'No saved items yet. Download any Surah or Ayah from Recitations to play offline.'
+                    : lang === 'ar'
+                    ? 'لا توجد نتائج مطابقة في التنزيلات.'
+                    : 'No downloaded items match your filter.'}
+                </p>
+                <div className="flex flex-wrap justify-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onNavigateTab('listen', '/recitations')}
+                    className="min-h-[44px] px-5 rounded-full bg-[#0f6b4f] text-white text-xs font-semibold whitespace-nowrap"
+                  >
+                    {lang === 'ar' ? 'الذهاب إلى التلاوات' : 'Go to Recitations'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onNavigateTab('quran', '/quran')}
+                    className="min-h-[44px] px-5 rounded-full border border-[#0f6b4f]/25 text-xs font-semibold whitespace-nowrap"
+                  >
+                    {lang === 'ar' ? 'الذهاب إلى المصحف' : 'Go to Mushaf'}
+                  </button>
                 </div>
-              );
-            })}
-          </div>
-        )}
-      </section>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {filteredAudio.map((item) => {
+                  const kind = item.kind || (item.verseKey ? 'ayah' : 'surah');
+                  const active = activeTrack?.url === item.url;
+                  return (
+                    <div
+                      key={item.url}
+                      className={`rounded-2xl border p-4 flex flex-col justify-between gap-3 transition-colors ${
+                        active
+                          ? 'border-[#0f6b4f] bg-[#0f6b4f]/10'
+                          : 'border-[#0f6b4f]/12 bg-[#f7f3ea]/75 dark:bg-[#0b1411]/75'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="flex items-center gap-3 min-w-0 flex-1">
+                          <ReciterAvatar
+                            name={item.reciterName || item.subtitle}
+                            reciterId={item.reciterId}
+                            size="md"
+                            active={active}
+                          />
+                          <div className="min-w-0">
+                            <p className="text-sm font-bold truncate">{item.title}</p>
+                            <p className="text-xs text-[#5c6862] dark:text-[#98a69f] truncate">
+                              {item.reciterName || item.subtitle} · {kind === 'ayah' ? copy.ayah : copy.surah}
+                              {item.sizeBytes ? ` · ${formatBytes(item.sizeBytes, lang)}` : ''}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => playOfflineItem(item)}
+                            aria-label={active && isPlaying ? (lang === 'ar' ? 'إيقاف مؤقت' : 'Pause') : lang === 'ar' ? 'تشغيل' : 'Play'}
+                            className="w-11 h-11 rounded-full bg-[#0f6b4f] text-white flex items-center justify-center hover:bg-[#0a4e39]"
+                          >
+                            {active && isPlaying ? (
+                              <Pause className="w-4 h-4" />
+                            ) : (
+                              <Play className="w-4 h-4 fill-current" />
+                            )}
+                          </button>
+                          {(item.pageNumber || item.surahNumber) && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const targetPage =
+                                  item.pageNumber ||
+                                  chapters.find((c) => c.id === item.surahNumber)?.pages[0] ||
+                                  1;
+                                onOpenMushafPage(targetPage);
+                              }}
+                              aria-label={lang === 'ar' ? 'فتح في المصحف' : 'Open in Mushaf'}
+                              className="w-11 h-11 rounded-full border border-[#0f6b4f]/20 flex items-center justify-center hover:bg-[#0f6b4f]/10 text-[#0f6b4f] dark:text-[#c9a44c]"
+                            >
+                              <BookOpen className="w-4 h-4" />
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => void removeOfflineAudio(item.url)}
+                            aria-label={lang === 'ar' ? 'حذف من المكتبة' : 'Delete from library'}
+                            className="w-11 h-11 rounded-full flex items-center justify-center text-red-500 hover:bg-red-500/10"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+
+                      {item.verseText && (
+                        <p
+                          className="font-quran text-lg leading-[1.95] px-3 py-2 rounded-xl bg-white/70 dark:bg-[#121f1a]/80 border border-[#0f6b4f]/10"
+                          dir="rtl"
+                        >
+                          {item.verseText}
+                        </p>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        </div>
+      )}
     </div>
   );
 };

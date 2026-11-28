@@ -6,6 +6,8 @@ import {
   ChevronRight,
   Compass,
   Headphones,
+  LayoutGrid,
+  List,
   Loader2,
   LocateFixed,
   Minus,
@@ -14,6 +16,7 @@ import {
   Plus,
   RefreshCw,
   RotateCcw,
+  Shuffle,
   SlidersHorizontal,
   Sparkles,
   Sun,
@@ -114,6 +117,9 @@ export const MushafView: React.FC<MushafViewProps> = ({
   const [controlsOpen, setControlsOpen] = useState(false);
   const [jumpTab, setJumpTab] = useState<'surah' | 'juz' | 'page'>('surah');
   const [surahFilter, setSurahFilter] = useState('');
+  const [surahCategoryFilter, setSurahCategoryFilter] = useState<'all' | 'makkah' | 'madinah' | 'long' | 'short' | 'bookmarked'>('all');
+  const [surahSortMode, setSurahSortMode] = useState<'mushaf' | 'alpha' | 'longest' | 'shortest'>('mushaf');
+  const [surahIndexLayout, setSurahIndexLayout] = useState<'list' | 'cards'>('list');
   const [selectedVerse, setSelectedVerse] = useState<Verse | null>(null);
   const [pageInput, setPageInput] = useState(String(currentPage));
   const [warmPaper, setWarmPaper] = useState(true);
@@ -344,16 +350,44 @@ export const MushafView: React.FC<MushafViewProps> = ({
   const mushafProgressPct = Math.min(100, Math.max(1, Math.round((currentPage / 604) * 100)));
   const isFirstVerseBookmarked = Boolean(verses[0] && bookmarkMap.has(verses[0].verse_key));
 
+  const bookmarkedSurahIds = useMemo(() => {
+    const ids = new Set<number>();
+    bookmarks.forEach((b) => ids.add(b.surahNumber));
+    return ids;
+  }, [bookmarks]);
+
   const filteredChapters = useMemo(() => {
     const q = surahFilter.trim().toLowerCase();
-    if (!q) return chapters;
-    return chapters.filter(
-      (c) =>
+    const list = chapters.filter((c) => {
+      if (surahCategoryFilter === 'makkah' && c.revelation_place !== 'makkah') return false;
+      if (surahCategoryFilter === 'madinah' && c.revelation_place !== 'madinah') return false;
+      if (surahCategoryFilter === 'long' && c.verses_count < 100) return false;
+      if (surahCategoryFilter === 'short' && c.id < 93) return false;
+      if (surahCategoryFilter === 'bookmarked' && !bookmarkedSurahIds.has(c.id)) return false;
+      if (!q) return true;
+      return (
         c.name_arabic.includes(q) ||
         c.name_simple.toLowerCase().includes(q) ||
         String(c.id) === q
-    );
-  }, [chapters, surahFilter]);
+      );
+    });
+
+    if (surahSortMode === 'alpha') {
+      return [...list].sort((a, b) =>
+        (lang === 'ar' ? a.name_arabic : a.name_simple).localeCompare(
+          lang === 'ar' ? b.name_arabic : b.name_simple,
+          lang
+        )
+      );
+    }
+    if (surahSortMode === 'longest') {
+      return [...list].sort((a, b) => b.verses_count - a.verses_count);
+    }
+    if (surahSortMode === 'shortest') {
+      return [...list].sort((a, b) => a.verses_count - b.verses_count);
+    }
+    return list;
+  }, [chapters, surahFilter, surahCategoryFilter, surahSortMode, bookmarkedSurahIds, lang]);
 
   const renderVerseContent = (v: Verse) => {
     if (tajweed && v.text_uthmani_tajweed) {
@@ -504,64 +538,56 @@ export const MushafView: React.FC<MushafViewProps> = ({
             </div>
           </div>
 
-          {/* Calm Verse-by-Verse Reading Tracker Strip (Always Starts at First Verse) */}
+          {/* Compact Single-Line Verse Tracker Strip */}
           {!loading && !error && verses.length > 0 && activeTrackedVerse && (
-            <div className="rounded-2xl bg-[#f7f3ea]/90 dark:bg-[#0b1411]/85 border border-[#0f6b4f]/15 dark:border-[#c9a44c]/25 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
+            <div className="rounded-2xl bg-[#f7f3ea]/85 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/12 dark:border-[#c9a44c]/20 px-3 py-2 flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
-                <span className="w-8 h-8 rounded-full bg-[#0f6b4f]/12 text-[#0f6b4f] dark:text-[#c9a44c] flex items-center justify-center shrink-0">
-                  <LocateFixed className="w-4 h-4" />
-                </span>
-                <div className="min-w-0">
-                  <p className="text-[11px] font-bold text-[#0f6b4f] dark:text-[#c9a44c] truncate">
-                    {activePlayingVerseKey
-                      ? lang === 'ar'
-                        ? 'تتبع صوتي نشط'
-                        : 'Audio Verse Tracking'
-                      : lang === 'ar'
-                      ? 'مؤشر تتبع الآية'
-                      : 'Verse Reading Tracker'}
-                  </p>
-                  <p className="text-xs font-semibold text-[#17211d] dark:text-[#ede7da] tabular-nums truncate">
-                    {activeTrackedSurah
-                      ? lang === 'ar'
-                        ? `سورة ${activeTrackedSurah.name_arabic}`
-                        : activeTrackedSurah.name_simple
-                      : ''}
-                    {' · '}
-                    {copy.ayah} {formatNumber(activeTrackedVerse.verse_number, lang)}
-                  </p>
-                </div>
+                <LocateFixed className="w-3.5 h-3.5 text-[#0f6b4f] dark:text-[#c9a44c] shrink-0" />
+                <p className="text-xs font-semibold text-[#17211d] dark:text-[#ede7da] tabular-nums truncate">
+                  {activeTrackedSurah
+                    ? lang === 'ar'
+                      ? `سورة ${activeTrackedSurah.name_arabic}`
+                      : activeTrackedSurah.name_simple
+                    : ''}
+                  {' · '}
+                  {copy.ayah} {formatNumber(activeTrackedVerse.verse_number, lang)}
+                  {activePlayingVerseKey ? (
+                    <span className="text-[11px] font-bold text-[#0f6b4f] dark:text-[#c9a44c]">
+                      {' · '}
+                      {lang === 'ar' ? 'تلاوة' : 'Audio'}
+                    </span>
+                  ) : null}
+                </p>
               </div>
 
-              <div className="flex flex-wrap items-center gap-1.5">
+              <div className="flex items-center gap-1 shrink-0">
                 <button
                   type="button"
                   onClick={() => handleStepTrackedVerse(-1)}
                   disabled={currentPage <= 1 && trackedVerseIndex <= 0}
                   aria-label={lang === 'ar' ? 'الآية السابقة' : 'Previous verse'}
-                  className="w-9 h-9 rounded-full border border-[#0f6b4f]/20 flex items-center justify-center hover:bg-[#0f6b4f]/10 disabled:opacity-35"
+                  className="w-8 h-8 rounded-full border border-[#0f6b4f]/20 flex items-center justify-center hover:bg-[#0f6b4f]/10 disabled:opacity-35"
                 >
-                  {lang === 'ar' ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
+                  {lang === 'ar' ? <ChevronRight className="w-3.5 h-3.5" /> : <ChevronLeft className="w-3.5 h-3.5" />}
                 </button>
                 <button
                   type="button"
                   onClick={() => handleStepTrackedVerse(1)}
                   disabled={currentPage >= 604 && trackedVerseIndex >= verses.length - 1}
                   aria-label={lang === 'ar' ? 'الآية التالية' : 'Next verse'}
-                  className="w-9 h-9 rounded-full border border-[#0f6b4f]/20 flex items-center justify-center hover:bg-[#0f6b4f]/10 disabled:opacity-35"
+                  className="w-8 h-8 rounded-full border border-[#0f6b4f]/20 flex items-center justify-center hover:bg-[#0f6b4f]/10 disabled:opacity-35"
                 >
-                  {lang === 'ar' ? <ChevronLeft className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
+                  {lang === 'ar' ? <ChevronLeft className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
                 </button>
-
                 <button
                   type="button"
                   onClick={handleRestartFromFirstVerse}
-                  className="min-h-[36px] px-3 rounded-full border border-[#c9a44c]/55 bg-[#c9a44c]/12 text-[#7c5c16] dark:text-[#e5c16a] text-[11px] font-bold flex items-center gap-1.5 hover:bg-[#c9a44c]/25 whitespace-nowrap"
+                  title={lang === 'ar' ? 'من أول الآية' : 'First Verse'}
+                  aria-label={lang === 'ar' ? 'من أول الآية' : 'First Verse'}
+                  className="w-8 h-8 rounded-full border border-[#c9a44c]/50 bg-[#c9a44c]/12 text-[#7c5c16] dark:text-[#e5c16a] flex items-center justify-center hover:bg-[#c9a44c]/25"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
-                  <span>{lang === 'ar' ? 'من أول الآية' : 'First Verse'}</span>
                 </button>
-
                 <button
                   type="button"
                   onClick={() => {
@@ -571,23 +597,24 @@ export const MushafView: React.FC<MushafViewProps> = ({
                       onPlayFromVerse(startVerse);
                     }
                   }}
-                  className="min-h-[36px] px-3.5 rounded-full bg-[#0f6b4f] text-white text-[11px] font-bold flex items-center gap-1.5 hover:bg-[#0a4e39] whitespace-nowrap"
+                  aria-label={lang === 'ar' ? 'تتبع صوتي من الأول' : 'Play From First'}
+                  className="min-h-[32px] px-2.5 rounded-full bg-[#0f6b4f] text-white text-[11px] font-bold flex items-center gap-1 hover:bg-[#0a4e39] whitespace-nowrap"
                 >
-                  <Play className="w-3.5 h-3.5 fill-current" />
-                  <span>{lang === 'ar' ? 'تتبع صوتي من الأول' : 'Play From First'}</span>
+                  <Play className="w-3 h-3 fill-current" />
+                  <span className="hidden sm:inline">{lang === 'ar' ? 'استماع' : 'Listen'}</span>
                 </button>
-
                 <button
                   type="button"
                   onClick={() => setAutoScrollTrack((prev) => !prev)}
                   aria-pressed={autoScrollTrack}
-                  className={`min-h-[36px] px-3 rounded-full border text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                  title={lang === 'ar' ? 'تتبع تلقائي' : 'Auto Track'}
+                  className={`min-h-[32px] px-2.5 rounded-full border text-[11px] font-semibold transition-colors whitespace-nowrap ${
                     autoScrollTrack
                       ? 'border-[#0f6b4f] bg-[#0f6b4f]/12 text-[#0f6b4f] dark:text-[#c9a44c]'
                       : 'border-[#0f6b4f]/20 text-[#5c6862] dark:text-[#98a69f]'
                   }`}
                 >
-                  {lang === 'ar' ? 'تتبع تلقائي' : 'Auto Track'}
+                  {lang === 'ar' ? 'تلقائي' : 'Auto'}
                 </button>
               </div>
             </div>
@@ -796,54 +823,52 @@ export const MushafView: React.FC<MushafViewProps> = ({
         </div>
       </article>
 
-      {/* Mushaf Action Bar */}
-      <div className="rounded-2xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-3 flex flex-wrap items-center justify-between gap-2.5">
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setJumpOpen(true)}
-            className="min-h-[42px] px-4 rounded-full bg-[#0f6b4f] text-white text-xs font-semibold flex items-center gap-2 hover:bg-[#0a4e39]"
-          >
-            <Compass className="w-4 h-4" />
-            <span>{copy.jumpTo}</span>
-          </button>
+      {/* Tidy 4-Action Mushaf Dock */}
+      <div className="rounded-2xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-2 grid grid-cols-4 gap-1.5">
+        <button
+          type="button"
+          onClick={() => setJumpOpen(true)}
+          className="min-h-[42px] px-2 rounded-xl bg-[#0f6b4f] text-white text-xs font-semibold flex items-center justify-center gap-1.5 hover:bg-[#0a4e39] truncate"
+        >
+          <Compass className="w-4 h-4 shrink-0" />
+          <span className="truncate">{lang === 'ar' ? 'الفهرس' : 'Index'}</span>
+        </button>
 
-          <button
-            type="button"
-            onClick={() => setTafsirOpen((v) => !v)}
-            aria-expanded={tafsirOpen}
-            className={`min-h-[42px] px-4 rounded-full border text-xs font-semibold flex items-center gap-2 transition-colors ${
-              tafsirOpen
-                ? 'bg-[#0f6b4f] border-[#0f6b4f] text-white'
-                : 'border-[#0f6b4f]/25 hover:border-[#0f6b4f] text-[#0f6b4f] dark:text-[#c9a44c]'
-            }`}
-          >
-            <img src="/assets/aistudio/quran_01fb2fd7.png" alt="" className="w-5 h-5 object-contain shrink-0" />
-            <span>{copy.tafsir}</span>
-          </button>
+        <button
+          type="button"
+          onClick={() => setTafsirOpen((v) => !v)}
+          aria-expanded={tafsirOpen}
+          className={`min-h-[42px] px-2 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors truncate ${
+            tafsirOpen
+              ? 'bg-[#0f6b4f] border-[#0f6b4f] text-white'
+              : 'border-[#0f6b4f]/20 hover:border-[#0f6b4f] text-[#0f6b4f] dark:text-[#c9a44c]'
+          }`}
+        >
+          <BookOpen className="w-4 h-4 shrink-0" />
+          <span className="truncate">{copy.tafsir}</span>
+        </button>
 
-          <button
-            type="button"
-            onClick={() => onPlaySurahFromMushaf(primarySurahId)}
-            className="min-h-[42px] px-4 rounded-full border border-[#c9a44c]/55 bg-[#c9a44c]/12 text-[#17211d] dark:text-[#ede7da] text-xs font-semibold flex items-center gap-2 hover:bg-[#c9a44c]/25"
-          >
-            <Headphones className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c]" />
-            <span>{lang === 'ar' ? 'استماع للسورة' : 'Listen Surah'}</span>
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={() => onPlaySurahFromMushaf(primarySurahId)}
+          className="min-h-[42px] px-2 rounded-xl border border-[#c9a44c]/55 bg-[#c9a44c]/12 text-[#17211d] dark:text-[#ede7da] text-xs font-semibold flex items-center justify-center gap-1.5 hover:bg-[#c9a44c]/25 truncate"
+        >
+          <Headphones className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c] shrink-0" />
+          <span className="truncate">{lang === 'ar' ? 'استماع' : 'Listen'}</span>
+        </button>
 
         <button
           type="button"
           onClick={() => setControlsOpen((o) => !o)}
           aria-expanded={controlsOpen}
-          className={`min-h-[42px] px-4 rounded-full border text-xs font-semibold flex items-center gap-2 transition-colors ${
+          className={`min-h-[42px] px-2 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors truncate ${
             controlsOpen
               ? 'bg-[#0f6b4f]/12 border-[#0f6b4f] text-[#0f6b4f] dark:text-[#c9a44c]'
               : 'border-[#0f6b4f]/20 hover:border-[#0f6b4f]'
           }`}
         >
-          <SlidersHorizontal className="w-4 h-4" />
-          <span>{lang === 'ar' ? 'تخصيص الخط والعرض' : 'Display & Font'}</span>
+          <SlidersHorizontal className="w-4 h-4 shrink-0" />
+          <span className="truncate">{lang === 'ar' ? 'العرض' : 'Display'}</span>
         </button>
       </div>
 
@@ -1141,36 +1166,156 @@ export const MushafView: React.FC<MushafViewProps> = ({
 
             {jumpTab === 'surah' && (
               <>
-                <input
-                  type="text"
-                  value={surahFilter}
-                  onChange={(e) => setSurahFilter(e.target.value)}
-                  placeholder={lang === 'ar' ? 'ابحث باسم السورة أو رقمها...' : 'Filter by surah name or number...'}
-                  className="w-full min-h-[42px] px-3 rounded-xl bg-[#f7f3ea] dark:bg-[#0b1411] border border-[#0f6b4f]/20 text-xs"
-                />
-                <div className="overflow-y-auto divide-y divide-[#0f6b4f]/10 max-h-[50vh]">
-                  {filteredChapters.map((c) => (
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    type="text"
+                    value={surahFilter}
+                    onChange={(e) => setSurahFilter(e.target.value)}
+                    placeholder={lang === 'ar' ? 'ابحث باسم السورة أو رقمها...' : 'Filter by surah name or number...'}
+                    className="flex-1 min-w-[160px] min-h-[42px] px-3.5 rounded-xl bg-[#f7f3ea] dark:bg-[#0b1411] border border-[#0f6b4f]/20 text-xs"
+                  />
+                  <select
+                    value={surahSortMode}
+                    onChange={(e) =>
+                      setSurahSortMode(e.target.value as 'mushaf' | 'alpha' | 'longest' | 'shortest')
+                    }
+                    aria-label={lang === 'ar' ? 'ترتيب السور' : 'Sort surahs'}
+                    className="min-h-[42px] px-3 rounded-xl bg-[#f7f3ea] dark:bg-[#0b1411] border border-[#0f6b4f]/20 text-xs font-semibold"
+                  >
+                    <option value="mushaf">{lang === 'ar' ? 'ترتيب المصحف (١–١١٤)' : 'Mushaf Order (1–114)'}</option>
+                    <option value="alpha">{lang === 'ar' ? 'أبجدي (أ–ي)' : 'Alphabetical'}</option>
+                    <option value="longest">{lang === 'ar' ? 'الأطول أولاً' : 'Longest First'}</option>
+                    <option value="shortest">{lang === 'ar' ? 'الأقصر أولاً' : 'Shortest First'}</option>
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => setSurahIndexLayout((m) => (m === 'list' ? 'cards' : 'list'))}
+                    aria-label={lang === 'ar' ? 'تبديل طريقة العرض' : 'Toggle layout'}
+                    className="w-10 h-10 rounded-xl border border-[#0f6b4f]/20 bg-[#f7f3ea] dark:bg-[#0b1411] flex items-center justify-center text-[#0f6b4f] dark:text-[#c9a44c]"
+                  >
+                    {surahIndexLayout === 'list' ? (
+                      <LayoutGrid className="w-4 h-4" />
+                    ) : (
+                      <List className="w-4 h-4" />
+                    )}
+                  </button>
+                </div>
+
+                {/* Filter Chips matching Revelation & Length */}
+                <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+                  {(
+                    [
+                      { id: 'all', ar: `الكل (${formatNumber(chapters.length, 'ar')})`, en: `All (${chapters.length})` },
+                      { id: 'makkah', ar: 'مكية', en: 'Makki' },
+                      { id: 'madinah', ar: 'مدنية', en: 'Madani' },
+                      { id: 'long', ar: 'السور الطوال', en: 'Long Surahs' },
+                      { id: 'short', ar: 'قصار المفصل', en: 'Short Surahs' },
+                      { id: 'bookmarked', ar: `المحفوظة (${formatNumber(bookmarkedSurahIds.size, 'ar')})`, en: `Bookmarked (${bookmarkedSurahIds.size})` },
+                    ] as const
+                  ).map((chip) => (
                     <button
-                      key={c.id}
+                      key={chip.id}
                       type="button"
-                      onClick={() => {
-                        onChangePage(c.pages[0], c.id, 1);
-                        setJumpOpen(false);
-                      }}
-                      className="w-full py-3 px-2 flex items-center justify-between text-start hover:bg-[#0f6b4f]/8 rounded-lg"
+                      onClick={() => setSurahCategoryFilter(chip.id)}
+                      className={`min-h-[34px] px-3 rounded-full text-[11px] font-bold shrink-0 transition-colors whitespace-nowrap ${
+                        surahCategoryFilter === chip.id
+                          ? 'bg-[#0f6b4f] text-white'
+                          : 'bg-[#f7f3ea] dark:bg-[#0b1411] border border-[#0f6b4f]/15 text-[#5c6862] dark:text-[#98a69f]'
+                      }`}
                     >
-                      <div>
-                        <p className="font-bold text-sm">
-                          {c.id}. {lang === 'ar' ? c.name_arabic : c.name_simple}
-                        </p>
-                        <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f]">
-                          {c.verses_count} {copy.ayah} · {copy.page} {c.pages[0]}
-                        </p>
-                      </div>
-                      <span className="font-quran text-lg text-[#0f6b4f] dark:text-[#c9a44c]">{c.name_arabic}</span>
+                      {lang === 'ar' ? chip.ar : chip.en}
                     </button>
                   ))}
                 </div>
+
+                <div
+                  className={
+                    surahIndexLayout === 'cards'
+                      ? 'overflow-y-auto grid grid-cols-2 gap-2.5 max-h-[40vh] pe-1'
+                      : 'overflow-y-auto divide-y divide-[#0f6b4f]/10 max-h-[40vh]'
+                  }
+                >
+                  {filteredChapters.map((c) =>
+                    surahIndexLayout === 'cards' ? (
+                      <button
+                        key={c.id}
+                        type="button"
+                        onClick={() => {
+                          onChangePage(c.pages[0], c.id, 1);
+                          setJumpOpen(false);
+                        }}
+                        className="rounded-2xl border border-[#0f6b4f]/15 bg-[#f7f3ea] dark:bg-[#0b1411] p-3 text-start hover:border-[#c9a44c] transition-colors space-y-1.5"
+                      >
+                        <div className="flex items-center justify-between text-[11px] text-[#5c6862] dark:text-[#98a69f] tabular-nums">
+                          <span className="font-bold text-[#0f6b4f] dark:text-[#c9a44c]">
+                            {formatNumber(c.id, lang)}
+                          </span>
+                          <span>
+                            {c.revelation_place === 'makkah'
+                              ? lang === 'ar'
+                                ? 'مكية'
+                                : 'Makki'
+                              : lang === 'ar'
+                              ? 'مدنية'
+                              : 'Madani'}
+                          </span>
+                        </div>
+                        <p className="font-quran text-xl font-bold text-[#17211d] dark:text-[#ede7da] truncate">
+                          {lang === 'ar' ? c.name_arabic : c.name_simple}
+                        </p>
+                        <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f] tabular-nums">
+                          {formatNumber(c.verses_count, lang)} {copy.ayah} · {copy.page} {formatNumber(c.pages[0], lang)}
+                        </p>
+                      </button>
+                    ) : (
+                      <button
+                        key={c.id}
+                        type="button"
+                        onClick={() => {
+                          onChangePage(c.pages[0], c.id, 1);
+                          setJumpOpen(false);
+                        }}
+                        className="w-full py-3 px-2 flex items-center justify-between text-start hover:bg-[#0f6b4f]/8 rounded-lg"
+                      >
+                        <div>
+                          <p className="font-bold text-sm">
+                            {formatNumber(c.id, lang)}. {lang === 'ar' ? c.name_arabic : c.name_simple}
+                          </p>
+                          <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f] tabular-nums">
+                            {c.revelation_place === 'makkah'
+                              ? lang === 'ar'
+                                ? 'مكية'
+                                : 'Makki'
+                              : lang === 'ar'
+                              ? 'مدنية'
+                              : 'Madani'}{' '}
+                            · {formatNumber(c.verses_count, lang)} {copy.ayah} · {copy.page} {formatNumber(c.pages[0], lang)}
+                          </p>
+                        </div>
+                        <span className="font-quran text-lg text-[#0f6b4f] dark:text-[#c9a44c]">{c.name_arabic}</span>
+                      </button>
+                    )
+                  )}
+                </div>
+
+                {chapters.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const pool = filteredChapters.length > 0 ? filteredChapters : chapters;
+                      const picked = pool[Math.floor(Math.random() * pool.length)];
+                      if (picked) {
+                        onChangePage(picked.pages[0], picked.id, 1);
+                        onPlaySurahFromMushaf(picked.id);
+                        setJumpOpen(false);
+                      }
+                    }}
+                    className="w-full min-h-[44px] rounded-2xl bg-[#c9a44c] text-[#17211d] text-xs font-bold flex items-center justify-center gap-2 hover:brightness-105 transition-all"
+                  >
+                    <Shuffle className="w-4 h-4" />
+                    <span>{lang === 'ar' ? 'تشغيل عشوائي لكامل المصحف' : 'Shuffle Play Entire Quran'}</span>
+                  </button>
+                )}
               </>
             )}
 

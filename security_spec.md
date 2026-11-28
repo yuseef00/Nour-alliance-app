@@ -8,6 +8,7 @@
 5. No shadow/ghost fields allowed (`keys().hasOnly(...)` on create, `affectedKeys().hasOnly(...)` on update).
 6. `/appConfig/appearance` is publicly readable (`get` only) so every visitor sees the active wallpaper, while `create`/`update` require verified Admin (`email_verified == true` and root admin email or `/admins/{uid}`).
 7. `/visits/{visitId}` permits anonymous `create` with strict field schema, zero PII, and `createdAt == request.time`, while `get`/`list`/`delete` are restricted strictly to verified Admin.
+8. `/reciterPortraits/{reciterId}` contains non-PII public reciter portrait references (`reciterId`, `photoUrl`), publicly readable so all listeners see reciter portraits, while `create`/`update`/`delete` are restricted strictly to verified Admin with strict URL/image format and size bounds (`<= 180000` chars).
 
 ## Dirty Dozen Attack Payloads (Expected: PERMISSION_DENIED)
 1. Unauthenticated read on `/users/user1`.
@@ -20,6 +21,6 @@
 8. Oversized `note` (> 1000 chars) on `/users/user1/bookmarks/1_1`.
 9. Invalid `highlightColor: "neon_pink"` outside allowed enum.
 10. Backdated `createdAt` or `updatedAt` timestamp not equal to `request.time`.
-11. Unprivileged user attempting to update `/appConfig/appearance` or read/list `/visits`.
-12. Spoofed admin token (`email == "ywsfkrt300@gmail.com"` with `email_verified == false`) attempting admin read/write.
+11. Unprivileged user attempting to update `/appConfig/appearance`, `/reciterPortraits/7`, or read/list `/visits`.
+12. Spoofed admin token (`email == "ywsfkrt300@gmail.com"` with `email_verified == false`) attempting admin read/write, or XSS `javascript:` / SVG data URL injection into `photoUrl`.
 

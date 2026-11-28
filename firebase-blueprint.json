@@ -288,6 +288,31 @@
         }
       },
       "required": ["uid", "email", "addedBy", "createdAt"]
+    },
+    "ReciterPortrait": {
+      "title": "ReciterPortrait",
+      "description": "Custom portrait URL or compressed avatar image assigned to a Quran reciter by Admin.",
+      "type": "object",
+      "properties": {
+        "reciterId": {
+          "type": "number"
+        },
+        "photoUrl": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 180000
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["reciterId", "photoUrl", "updatedBy", "updatedAt"]
     }
   },
   "firestore": {
@@ -310,6 +335,10 @@
     "/appConfig/{configId}": {
       "schema": { "$ref": "#/entities/AppAppearance" },
       "description": "Publicly readable app appearance document (e.g. appearance), editable only by verified Admin."
+    },
+    "/reciterPortraits/{reciterId}": {
+      "schema": { "$ref": "#/entities/ReciterPortrait" },
+      "description": "Publicly readable custom portraits for Quran reciters, managed exclusively by verified Admin."
     },
     "/visits/{visitId}": {
       "schema": { "$ref": "#/entities/VisitRecord" },

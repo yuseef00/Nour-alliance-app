@@ -2,9 +2,12 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   Bell,
   BellOff,
+  Clock,
   Compass,
+  HeartHandshake,
   Loader2,
   MapPin,
+  Navigation,
   RotateCcw,
   Search,
   Sparkles,
@@ -50,10 +53,15 @@ import {
 } from '../services/worshipService';
 import { readUserScoped, writeUserScoped } from '../utils/userStorage';
 
+export type WorshipSectionTab = 'prayer' | 'adhkar' | 'tasbih' | 'qibla';
+
 interface WorshipViewProps {
   uid: string;
   lang: Language;
-  onOpenLibraryQibla?: () => void;
+  initialSection?: WorshipSectionTab | null;
+  onClearInitialSection?: () => void;
+  initialAdhkarTab?: 'morning' | 'evening' | 'ruqyah' | null;
+  onClearInitialAdhkarTab?: () => void;
 }
 
 const TASBIH_PHRASES = [
@@ -71,8 +79,18 @@ interface TasbihPersisted {
   phraseIdx: number;
 }
 
-export const WorshipView: React.FC<WorshipViewProps> = ({ uid, lang, onOpenLibraryQibla }) => {
+export const WorshipView: React.FC<WorshipViewProps> = ({
+  uid,
+  lang,
+  initialSection = null,
+  onClearInitialSection,
+  initialAdhkarTab = null,
+  onClearInitialAdhkarTab,
+}) => {
   const copy = t(lang);
+  const [activeSection, setActiveSection] = useState<WorshipSectionTab>(
+    initialSection || (initialAdhkarTab ? 'adhkar' : 'prayer')
+  );
   const [location, setLocation] = useState<SavedLocation>(() => loadSavedLocation());
   const [locating, setLocating] = useState(false);
   const [locationError, setLocationError] = useState<string | null>(null);
@@ -80,8 +98,12 @@ export const WorshipView: React.FC<WorshipViewProps> = ({ uid, lang, onOpenLibra
   const [placeQuery, setPlaceQuery] = useState('');
   const [searchingPlace, setSearchingPlace] = useState(false);
   const [placeResults, setPlaceResults] = useState<GeocodedPlace[]>([]);
-  const [adhkarTab, setAdhkarTab] = useState<'morning' | 'evening'>('morning');
+  const [adhkarTab, setAdhkarTab] = useState<'morning' | 'evening' | 'ruqyah'>(
+    initialAdhkarTab || 'morning'
+  );
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [heading, setHeading] = useState<number>(0);
+  const [compassActive, setCompassActive] = useState(false);
 
   const [counts, setCounts] = useState<Record<string, number>>(() =>
     readUserScoped<Record<string, number>>(uid, 'adhkar_counts', {})
@@ -96,6 +118,52 @@ export const WorshipView: React.FC<WorshipViewProps> = ({ uid, lang, onOpenLibra
   const [audioPlaying, setAudioPlaying] = useState(() => isPrayerAudioPlaying());
   const [keepAliveOn, setKeepAliveOn] = useState(() => isBackgroundKeepAliveEnabled());
   const [bgInfo, setBgInfo] = useState(() => getPrayerBackgroundSupportInfo());
+
+  useEffect(() => {
+    if (initialSection) {
+      setActiveSection(initialSection);
+      onClearInitialSection?.();
+    }
+  }, [initialSection, onClearInitialSection]);
+
+  useEffect(() => {
+    if (initialAdhkarTab) {
+      setActiveSection('adhkar');
+      setAdhkarTab(initialAdhkarTab);
+      onClearInitialAdhkarTab?.();
+    }
+  }, [initialAdhkarTab, onClearInitialAdhkarTab]);
+
+  useEffect(() => {
+    const onOrientation = (e: DeviceOrientationEvent) => {
+      const iosHeading = (e as unknown as { webkitCompassHeading?: number }).webkitCompassHeading;
+      if (typeof iosHeading === 'number' && Number.isFinite(iosHeading)) {
+        setHeading(iosHeading);
+        setCompassActive(true);
+      } else if (typeof e.alpha === 'number') {
+        setHeading((360 - e.alpha + 360) % 360);
+        setCompassActive(true);
+      }
+    };
+    window.addEventListener('deviceorientation', onOrientation);
+    return () => window.removeEventListener('deviceorientation', onOrientation);
+  }, []);
+
+  const enableCompass = async () => {
+    const DOE = DeviceOrientationEvent as unknown as {
+      requestPermission?: () => Promise<'granted' | 'denied'>;
+    };
+    if (typeof DOE?.requestPermission === 'function') {
+      try {
+        const perm = await DOE.requestPermission();
+        if (perm === 'granted') setCompassActive(true);
+      } catch {
+        // ignore permission failure
+      }
+    } else {
+      setCompassActive(true);
+    }
+  };
 
   // Sync per-account worship counters cleanly on account switch
   useEffect(() => {
@@ -265,35 +333,57 @@ export const WorshipView: React.FC<WorshipViewProps> = ({ uid, lang, onOpenLibra
   const tasbihRounds = Math.floor(tasbihState.count / tasbihState.goal);
   const activeBeads = Math.round(((tasbihCycleCount === 0 && tasbihState.count > 0 ? tasbihState.goal : tasbihCycleCount) / tasbihState.goal) * 33);
 
+  const qiblaRelative = (schedule.qiblaBearing - heading + 360) % 360;
+
   return (
-    <div className="space-y-6">
-      {/* Page Title & Quick Library Qibla Jump */}
-      <div className="flex flex-wrap items-center justify-between gap-3 px-1">
+    <div className="space-y-5">
+      {/* Page Title & Clean 4-Tab Segmented Navigation */}
+      <div className="flex flex-col gap-3 px-1">
         <div>
           <h1 className="text-xl sm:text-2xl font-bold text-[#0f6b4f] dark:text-[#c9a44c]">
-            {lang === 'ar' ? 'العبادات ومواقيت الصلاة' : 'Worship, Prayer Times & Adhkar'}
+            {lang === 'ar' ? 'العبادات ومواقيت الصلاة' : 'Worship, Prayer & Adhkar'}
           </h1>
           <p className="text-xs text-[#5c6862] dark:text-[#98a69f]">
-            {hijriDate || (lang === 'ar' ? 'أوقات الصلاة الدقيقة والسبحة والأذكار اليومية' : 'Prayer schedule, digital tasbih & daily adhkar')}
+            {hijriDate || (lang === 'ar' ? 'أوقات الصلاة والأذكار والمسبحة والقبلة في مكان واحد' : 'Prayer schedule, adhkar, tasbih & qibla')}
           </p>
         </div>
 
-        {onOpenLibraryQibla && (
-          <button
-            type="button"
-            onClick={onOpenLibraryQibla}
-            className="min-h-[40px] px-4 rounded-full crystal-card border border-[#c9a44c]/45 text-xs font-bold flex items-center gap-2 text-[#0f6b4f] dark:text-[#c9a44c] hover:border-[#0f6b4f] transition-colors"
-          >
-            <Compass className="w-4 h-4" />
-            <span>{lang === 'ar' ? 'بوصلة القبلة في المكتبة' : 'Qibla Compass in Library'}</span>
-          </button>
-        )}
+        <nav
+          aria-label={lang === 'ar' ? 'أقسام العبادات' : 'Worship Sections'}
+          className="grid grid-cols-4 gap-1.5 p-1 rounded-2xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20"
+        >
+          {(
+            [
+              { id: 'prayer', label: lang === 'ar' ? 'الصلاة' : 'Prayer', Icon: Clock },
+              { id: 'adhkar', label: lang === 'ar' ? 'الأذكار' : 'Adhkar', Icon: HeartHandshake },
+              { id: 'tasbih', label: lang === 'ar' ? 'المسبحة' : 'Tasbih', Icon: Sparkles },
+              { id: 'qibla', label: lang === 'ar' ? 'القبلة' : 'Qibla', Icon: Compass },
+            ] as const
+          ).map((tab) => {
+            const TabIcon = tab.Icon;
+            const active = activeSection === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveSection(tab.id)}
+                className={`min-h-[44px] px-2 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap ${
+                  active
+                    ? 'bg-[#0f6b4f] text-white shadow-xs'
+                    : 'text-[#5c6862] dark:text-[#98a69f] hover:bg-[#0f6b4f]/8'
+                }`}
+              >
+                <TabIcon className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">{tab.label}</span>
+              </button>
+            );
+          })}
+        </nav>
       </div>
 
-      {/* Primary Row: Prayer Times Schedule + Redesigned Bead-Ring Digital Tasbih */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
-        {/* Prayer Times Card */}
-        <section className="lg:col-span-6 rounded-3xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-5 sm:p-6 space-y-4 flex flex-col justify-between">
+      {/* 1. Prayer Times Tab */}
+      {activeSection === 'prayer' && (
+        <section className="rounded-3xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-5 sm:p-6 space-y-4">
           <div className="space-y-4">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="space-y-1">
@@ -637,9 +727,11 @@ export const WorshipView: React.FC<WorshipViewProps> = ({ uid, lang, onOpenLibra
             })}
           </div>
         </section>
+      )}
 
-        {/* Redesigned Tactile 33-Bead Digital Tasbih Card */}
-        <section className="lg:col-span-6 rounded-3xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/25 p-5 sm:p-6 flex flex-col justify-between gap-5">
+      {/* 3. Digital Tasbih Tab */}
+      {activeSection === 'tasbih' && (
+        <section className="rounded-3xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/25 p-5 sm:p-6 flex flex-col justify-between gap-5 max-w-2xl mx-auto">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
               <span className="w-9 h-9 rounded-full bg-[#c9a44c]/20 flex items-center justify-center">
@@ -760,13 +852,14 @@ export const WorshipView: React.FC<WorshipViewProps> = ({ uid, lang, onOpenLibra
             ))}
           </div>
         </section>
-      </div>
+      )}
 
-      {/* Daily Adhkar Section */}
-      <section
-        id="adhkar-section"
-        className="rounded-3xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-5 sm:p-6 space-y-4"
-      >
+      {/* 2. Daily Adhkar & Ruqyah Tab */}
+      {activeSection === 'adhkar' && (
+        <section
+          id="adhkar-section"
+          className="rounded-3xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-5 sm:p-6 space-y-4"
+        >
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-lg font-bold">{copy.adhkar}</h2>
@@ -776,13 +869,13 @@ export const WorshipView: React.FC<WorshipViewProps> = ({ uid, lang, onOpenLibra
                 : `Completed ${completedAdhkarCount} of ${visibleAdhkar.length}`}
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <div className="flex p-1 rounded-full bg-[#f7f3ea] dark:bg-[#0b1411]">
               <button
                 type="button"
                 onClick={() => setAdhkarTab('morning')}
-                className={`px-3.5 py-1.5 rounded-full text-xs font-semibold ${
-                  adhkarTab === 'morning' ? 'bg-[#0f6b4f] text-white' : 'text-[#5c6862]'
+                className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors whitespace-nowrap ${
+                  adhkarTab === 'morning' ? 'bg-[#0f6b4f] text-white' : 'text-[#5c6862] dark:text-[#98a69f]'
                 }`}
               >
                 {copy.morningAdhkar}
@@ -790,11 +883,20 @@ export const WorshipView: React.FC<WorshipViewProps> = ({ uid, lang, onOpenLibra
               <button
                 type="button"
                 onClick={() => setAdhkarTab('evening')}
-                className={`px-3.5 py-1.5 rounded-full text-xs font-semibold ${
-                  adhkarTab === 'evening' ? 'bg-[#0f6b4f] text-white' : 'text-[#5c6862]'
+                className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors whitespace-nowrap ${
+                  adhkarTab === 'evening' ? 'bg-[#0f6b4f] text-white' : 'text-[#5c6862] dark:text-[#98a69f]'
                 }`}
               >
                 {copy.eveningAdhkar}
+              </button>
+              <button
+                type="button"
+                onClick={() => setAdhkarTab('ruqyah')}
+                className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors whitespace-nowrap ${
+                  adhkarTab === 'ruqyah' ? 'bg-[#0f6b4f] text-white' : 'text-[#5c6862] dark:text-[#98a69f]'
+                }`}
+              >
+                {lang === 'ar' ? 'الرقية الشرعية' : 'Ruqyah'}
               </button>
             </div>
             <button
@@ -863,7 +965,174 @@ export const WorshipView: React.FC<WorshipViewProps> = ({ uid, lang, onOpenLibra
             );
           })}
         </div>
-      </section>
+        </section>
+      )}
+
+      {/* 4. Qibla Compass Tab */}
+      {activeSection === 'qibla' && (
+        <section
+          id="qibla-compass-section"
+          className="rounded-3xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/25 p-5 sm:p-7 flex flex-col items-center justify-between gap-5 max-w-2xl mx-auto"
+        >
+          <div className="w-full flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <span className="w-9 h-9 rounded-full bg-[#0f6b4f]/12 flex items-center justify-center">
+                <Compass className="w-5 h-5 text-[#0f6b4f] dark:text-[#c9a44c]" />
+              </span>
+              <div>
+                <h2 className="text-base font-bold">{copy.qiblaCompass}</h2>
+                <p className="text-xs text-[#5c6862] dark:text-[#98a69f]">
+                  {lang === 'ar' ? location.labelAr : location.labelEn}
+                </p>
+              </div>
+            </div>
+            <div className="text-end tabular-nums">
+              <p className="text-lg font-extrabold text-[#0f6b4f] dark:text-[#c9a44c]">
+                {schedule.qiblaBearing.toFixed(1)}°
+              </p>
+              <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f]">
+                {lang === 'ar' ? 'زاوية القبلة' : 'Qibla Bearing'}
+              </p>
+            </div>
+          </div>
+
+          <div className="relative w-60 h-60 flex items-center justify-center my-1">
+            <svg viewBox="0 0 240 240" className="w-full h-full drop-shadow-sm" aria-hidden="true">
+              <defs>
+                <radialGradient id="compassFaceWorship" cx="50%" cy="50%" r="50%">
+                  <stop offset="0%" stopColor="#fdfaf3" stopOpacity="0.98" />
+                  <stop offset="82%" stopColor="#f3ebd8" stopOpacity="0.95" />
+                  <stop offset="100%" stopColor="#e5d8bc" stopOpacity="0.95" />
+                </radialGradient>
+                <linearGradient id="kaabaGoldWorship" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" stopColor="#d8b55f" />
+                  <stop offset="100%" stopColor="#a77d28" />
+                </linearGradient>
+              </defs>
+
+              <circle cx="120" cy="120" r="114" fill="url(#compassFaceWorship)" stroke="#c9a44c" strokeWidth="3.5" />
+              <circle cx="120" cy="120" r="102" fill="none" stroke="#0f6b4f" strokeOpacity="0.18" strokeWidth="1.5" />
+              <circle cx="120" cy="120" r="76" fill="none" stroke="#0f6b4f" strokeOpacity="0.12" strokeDasharray="3 4" />
+
+              {Array.from({ length: 36 }).map((_, idx) => {
+                const deg = idx * 10;
+                const major = idx % 3 === 0;
+                return (
+                  <line
+                    key={deg}
+                    x1="120"
+                    y1={major ? 14 : 18}
+                    x2="120"
+                    y2={major ? 25 : 23}
+                    stroke={major ? '#0f6b4f' : '#5c6862'}
+                    strokeOpacity={major ? 0.7 : 0.35}
+                    strokeWidth={major ? 2 : 1.2}
+                    transform={`rotate(${deg} 120 120)`}
+                  />
+                );
+              })}
+
+              <text x="120" y="40" textAnchor="middle" fill="#b91c1c" fontSize="12" fontWeight="800">N</text>
+              <text x="120" y="208" textAnchor="middle" fill="#5c6862" fontSize="11" fontWeight="700">S</text>
+              <text x="204" y="124" textAnchor="middle" fill="#5c6862" fontSize="11" fontWeight="700">E</text>
+              <text x="36" y="124" textAnchor="middle" fill="#5c6862" fontSize="11" fontWeight="700">W</text>
+
+              <g
+                style={{
+                  transform: `rotate(${qiblaRelative}deg)`,
+                  transformOrigin: '120px 120px',
+                  transition: 'transform 280ms ease-out',
+                }}
+              >
+                <polygon points="114,120 126,120 120,182" fill="#5c6862" fillOpacity="0.32" />
+                <polygon points="111,120 129,120 120,42" fill="#0f6b4f" />
+                <rect x="112" y="34" width="16" height="16" rx="3" fill="#17211d" stroke="url(#kaabaGoldWorship)" strokeWidth="2" />
+                <line x1="113" y1="39" x2="127" y2="39" stroke="#d8b55f" strokeWidth="1.8" />
+                <circle cx="120" cy="120" r="10" fill="url(#kaabaGoldWorship)" stroke="#ffffff" strokeWidth="2.5" />
+                <circle cx="120" cy="120" r="3.5" fill="#0f6b4f" />
+              </g>
+            </svg>
+          </div>
+
+          {locationError && (
+            <div className="w-full rounded-xl bg-amber-500/12 border border-amber-500/30 px-3 py-2 flex items-center justify-between gap-2 text-xs text-amber-800 dark:text-amber-300">
+              <span>{locationError}</span>
+              <button
+                type="button"
+                onClick={() => void requestLocation()}
+                className="font-bold underline shrink-0"
+              >
+                {lang === 'ar' ? 'إعادة المحاولة' : 'Retry'}
+              </button>
+            </div>
+          )}
+
+          <div className="w-full flex flex-wrap items-center justify-center gap-2">
+            <select
+              value={
+                location.source === 'preset'
+                  ? CITY_PRESETS.find(
+                      (c) => Math.abs(c.lat - location.lat) < 0.01 && Math.abs(c.lng - location.lng) < 0.01
+                    )?.id || 'custom'
+                  : 'custom'
+              }
+              aria-label={lang === 'ar' ? 'اختر المدينة للقبلة' : 'Select city for Qibla'}
+              onChange={(e) => {
+                const found = CITY_PRESETS.find((c) => c.id === e.target.value);
+                if (found) {
+                  applyLocation({
+                    labelAr: `${found.nameAr}، ${found.countryAr}`,
+                    labelEn: `${found.nameEn}, ${found.countryEn}`,
+                    lat: found.lat,
+                    lng: found.lng,
+                    method: found.method,
+                    source: 'preset',
+                    updatedAt: new Date().toISOString(),
+                  });
+                }
+              }}
+              className="min-h-[42px] max-w-[220px] px-3 rounded-full bg-[#f7f3ea] dark:bg-[#0b1411] border border-[#0f6b4f]/20 text-xs font-semibold"
+            >
+              {location.source !== 'preset' && (
+                <option value="custom">{lang === 'ar' ? location.labelAr : location.labelEn}</option>
+              )}
+              {(Object.keys(CITY_REGION_LABELS) as CityRegionKey[]).map((regionKey) => (
+                <optgroup
+                  key={regionKey}
+                  label={lang === 'ar' ? CITY_REGION_LABELS[regionKey].ar : CITY_REGION_LABELS[regionKey].en}
+                >
+                  {CITY_PRESETS.filter((c) => c.region === regionKey).map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {lang === 'ar' ? `${c.countryAr} — ${c.nameAr}` : `${c.countryEn} — ${c.nameEn}`}
+                    </option>
+                  ))}
+                </optgroup>
+              ))}
+            </select>
+
+            <button
+              type="button"
+              disabled={locating}
+              onClick={() => void requestLocation()}
+              className="min-h-[42px] px-4 rounded-full bg-[#0f6b4f] text-white text-xs font-semibold flex items-center gap-1.5 hover:bg-[#0a4e39] whitespace-nowrap"
+            >
+              {locating ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <MapPin className="w-3.5 h-3.5" />}
+              <span>{lang === 'ar' ? 'تحديد GPS' : 'GPS'}</span>
+            </button>
+
+            {!compassActive && (
+              <button
+                type="button"
+                onClick={enableCompass}
+                className="min-h-[42px] px-4 rounded-full border border-[#0f6b4f]/25 text-xs font-semibold flex items-center gap-1.5 hover:bg-[#0f6b4f]/10 whitespace-nowrap"
+              >
+                <Navigation className="w-3.5 h-3.5 text-[#0f6b4f] dark:text-[#c9a44c]" />
+                <span>{lang === 'ar' ? 'معايرة حية' : 'Calibrate'}</span>
+              </button>
+            )}
+          </div>
+        </section>
+      )}
     </div>
   );
 };

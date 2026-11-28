@@ -5,22 +5,33 @@ import {
   ArrowRight,
   BookOpen,
   Calendar,
+  Clock,
+  Compass,
   Eye,
   EyeOff,
   Flame,
-  Headphones,
   Loader2,
   MapPin,
   Play,
   Plus,
+  Radio,
   RefreshCw,
   Repeat,
   Search,
-  Share2,
   Sparkles,
   X,
 } from 'lucide-react';
-import { AppTab, Chapter, Language, LastListenedInfo, MemorizationItem, UserProfile, Verse } from '../types/nour';
+import {
+  AppTab,
+  Chapter,
+  Language,
+  LastListenedInfo,
+  MemorizationItem,
+  Reciter,
+  UserProfile,
+  Verse,
+} from '../types/nour';
+import { fetchReciters } from '../services/mp3QuranApi';
 import { formatNumber, t } from '../i18n/translations';
 import {
   fetchVerseOfTheDay,
@@ -40,7 +51,6 @@ import {
 import { formatFullCountdown } from '../services/prayerNotificationService';
 import { readUserScoped, writeUserScoped } from '../utils/userStorage';
 import { ReciterAvatar } from './ReciterAvatar';
-import { shareNourApp } from '../utils/shareApp';
 
 interface HomeViewProps {
   lang: Language;
@@ -54,6 +64,10 @@ interface HomeViewProps {
   onAddMemorization: (surahNumber: number, startAyah: number, endAyah: number) => void;
   onReviewMemorization: (item: MemorizationItem, rating: 'hard' | 'good' | 'easy') => void;
   onResumeLastListened: (info: LastListenedInfo) => void;
+  onOpenReciter?: (reciterId: number) => void;
+  onOpenRadios?: () => void;
+  onOpenWorshipSection?: (section: 'prayer' | 'adhkar' | 'ruqyah') => void;
+  onOpenQibla?: () => void;
 }
 
 const WELCOME_DISMISSED_KEY = 'nour_welcome_dismissed_v1';
@@ -70,9 +84,15 @@ export const HomeView: React.FC<HomeViewProps> = ({
   onAddMemorization,
   onReviewMemorization,
   onResumeLastListened,
+  onOpenReciter,
+  onOpenRadios,
+  onOpenWorshipSection,
+  onOpenQibla,
 }) => {
   const copy = t(lang);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [featuredReciters, setFeaturedReciters] = useState<Reciter[]>([]);
+  const [trackerTab, setTrackerTab] = useState<'khatma' | 'memorization' | 'weekly'>('khatma');
   const [welcomeDismissed, setWelcomeDismissed] = useState<boolean>(() => {
     try {
       return localStorage.getItem(WELCOME_DISMISSED_KEY) === '1';
@@ -87,6 +107,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
     surahNumber: number;
   } | null>(null);
   const [searchText, setSearchText] = useState('');
+  const [searchFocused, setSearchFocused] = useState(false);
   const [searchResults, setSearchResults] = useState<SearchHit[]>([]);
   const [searching, setSearching] = useState(false);
   const [searchHistory, setSearchHistory] = useState<string[]>(() =>
@@ -129,6 +150,60 @@ export const HomeView: React.FC<HomeViewProps> = ({
       .then(setVotd)
       .catch(() => {});
   }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchReciters(lang)
+      .then((list) => {
+        if (cancelled) return;
+        const priorityKeys = [
+          'المعيقلي',
+          'العفاسي',
+          'عبدالباسط',
+          'عبد الباسط',
+          'المنشاوي',
+          'الحصري',
+          'السديس',
+          'الدوسري',
+          'الغامدي',
+          'فارس عباد',
+          'العجمي',
+          'Muaiqly',
+          'Alafasy',
+          'Basit',
+          'Minshawi',
+          'Husary',
+          'Sudais',
+          'Dosari',
+          'Ghamdi',
+          'Abbad',
+        ];
+        const picks: Reciter[] = [];
+        const seen = new Set<number>();
+        for (const kw of priorityKeys) {
+          const found = list.find(
+            (r) => !seen.has(r.id) && r.name.toLowerCase().includes(kw.toLowerCase())
+          );
+          if (found) {
+            seen.add(found.id);
+            picks.push(found);
+          }
+          if (picks.length >= 10) break;
+        }
+        for (const r of list) {
+          if (picks.length >= 10) break;
+          if (!seen.has(r.id)) {
+            seen.add(r.id);
+            picks.push(r);
+          }
+        }
+        setFeaturedReciters(picks);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [lang]);
 
   useEffect(() => {
     if (!memOpen) return;
@@ -253,54 +328,200 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const isPrayerDue = Boolean(prayerInfo.activePrayerNowName);
   const activePrayerCountdown = isPrayerDue
     ? lang === 'ar'
-      ? `حان وقت صلاة ${prayerLabelMap[prayerInfo.activePrayerNowName!]}`
-      : `${prayerLabelMap[prayerInfo.activePrayerNowName!]} time now`
+      ? `حان وقت ${prayerLabelMap[prayerInfo.activePrayerNowName!]}`
+      : `${prayerLabelMap[prayerInfo.activePrayerNowName!]} now`
     : formatFullCountdown(prayerInfo.nextPrayerTime, nowMs, lang, false);
 
+  const nextPrayerTimeLabel = prayerInfo.nextPrayerTime.toLocaleTimeString(
+    lang === 'ar' ? 'ar-SA' : 'en-US',
+    { hour: '2-digit', minute: '2-digit' }
+  );
+
+  const quickDestinations = [
+    {
+      id: 'tafsir',
+      title: lang === 'ar' ? 'التفسير الميسر' : 'Quran Tafsir',
+      meta: lang === 'ar' ? 'السعدي والميسر' : 'Verse Explanations',
+      Icon: BookOpen,
+      action: () => onNavigateTab('quran', '/tafsir'),
+    },
+    {
+      id: 'radios',
+      title: lang === 'ar' ? 'إذاعات القرآن' : 'Live Radios',
+      meta: lang === 'ar' ? 'بث حي ٢٤/٧' : '24/7 Live Streams',
+      Icon: Radio,
+      action: () => (onOpenRadios ? onOpenRadios() : onNavigateTab('listen', '/recitations')),
+    },
+    {
+      id: 'ruqyah',
+      title: lang === 'ar' ? 'الرقية والأذكار' : 'Adhkar & Ruqyah',
+      meta: lang === 'ar' ? 'حصن المسلم' : 'Daily Fortress',
+      Icon: Sparkles,
+      action: () =>
+        onOpenWorshipSection ? onOpenWorshipSection('ruqyah') : onNavigateTab('worship', '/adhkar'),
+    },
+    {
+      id: 'qibla',
+      title: lang === 'ar' ? 'اتجاه القبلة' : 'Qibla Compass',
+      meta: lang === 'ar' ? 'بوصلة ذكية' : 'Live Direction',
+      Icon: Compass,
+      action: () => (onOpenQibla ? onOpenQibla() : onNavigateTab('worship', '/prayer-times')),
+    },
+    {
+      id: 'baqarah',
+      title: lang === 'ar' ? 'سورة البقرة' : 'Al-Baqarah',
+      meta: lang === 'ar' ? 'صفحة ٢' : 'Page 2',
+      Icon: BookOpen,
+      action: () => onOpenMushafPage(2),
+    },
+    {
+      id: 'kahf',
+      title: lang === 'ar' ? 'سورة الكهف' : 'Al-Kahf',
+      meta: lang === 'ar' ? 'صفحة ٢٩٣' : 'Page 293',
+      Icon: BookOpen,
+      action: () => onOpenMushafPage(293),
+    },
+    {
+      id: 'yasin',
+      title: lang === 'ar' ? 'سورة يس' : 'Surah Yasin',
+      meta: lang === 'ar' ? 'صفحة ٤٤٠' : 'Page 440',
+      Icon: BookOpen,
+      action: () => onOpenMushafPage(440),
+    },
+    {
+      id: 'mulk',
+      title: lang === 'ar' ? 'سورة الملك' : 'Al-Mulk',
+      meta: lang === 'ar' ? 'صفحة ٥٦٢' : 'Page 562',
+      Icon: BookOpen,
+      action: () => onOpenMushafPage(562),
+    },
+  ];
+
   return (
-    <div className="space-y-6">
-      {/* 1. Calm Greeting Header & Single H1 */}
-      <header className="flex flex-wrap items-end justify-between gap-3 px-1">
-        <div className="space-y-1">
-          <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-[#0f6b4f] dark:text-[#c9a44c]">
-            <span>
+    <div className="space-y-5">
+      {/* 1. Compact Header & Clean Search Bar */}
+      <header className="space-y-3 px-1">
+        <div className="flex items-center justify-between gap-3">
+          <div className="space-y-0.5 min-w-0">
+            <p className="text-xs font-semibold text-[#0f6b4f] dark:text-[#c9a44c] truncate">
               {greeting}، {profile.displayName}
+              {hijriToday ? ` · ${hijriToday}` : ''}
+            </p>
+            <h1 className="text-xl sm:text-2xl font-bold text-[#17211d] dark:text-[#ede7da] truncate">
+              {lang === 'ar' ? 'الرئيسية' : 'Home'}
+            </h1>
+          </div>
+
+          <div className="flex items-center gap-3 text-xs text-[#5c6862] dark:text-[#98a69f] shrink-0">
+            <span className="inline-flex items-center gap-1 font-bold text-[#17211d] dark:text-[#ede7da] tabular-nums">
+              <Flame className="w-4 h-4 text-[#c9a44c]" />
+              <span>
+                {formatNumber(profile.streakDays, lang)} {copy.streakDays}
+              </span>
             </span>
-            {hijriToday && (
-              <>
-                <span aria-hidden="true" className="text-[#5c6862]">
-                  ·
-                </span>
-                <span className="text-[#5c6862] dark:text-[#98a69f] font-normal">{hijriToday}</span>
-              </>
+          </div>
+        </div>
+
+        {/* Clean Top Quran Search */}
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void runSearch(searchText);
+          }}
+          className="flex items-center gap-2"
+        >
+          <div className="relative flex-1">
+            <Search className="w-4 h-4 text-[#5c6862] absolute top-1/2 -translate-y-1/2 start-3.5 pointer-events-none" />
+            <input
+              type="text"
+              value={searchText}
+              onFocus={() => setSearchFocused(true)}
+              onBlur={() => window.setTimeout(() => setSearchFocused(false), 180)}
+              onChange={(e) => {
+                const v = e.target.value;
+                setSearchText(v);
+                if (!v.trim()) setSearchResults([]);
+              }}
+              placeholder={copy.searchPlaceholder}
+              className="w-full min-h-[44px] ps-10 pe-10 rounded-2xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 text-sm focus:outline-none focus:border-[#0f6b4f]"
+            />
+            {searchText && (
+              <button
+                type="button"
+                aria-label={lang === 'ar' ? 'مسح البحث' : 'Clear search'}
+                onClick={() => {
+                  setSearchText('');
+                  setSearchResults([]);
+                }}
+                className="w-8 h-8 rounded-full flex items-center justify-center absolute top-1/2 -translate-y-1/2 end-1.5 text-[#5c6862] hover:bg-[#0f6b4f]/10"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
             )}
           </div>
-          <h1 className="text-xl sm:text-2xl font-bold text-[#17211d] dark:text-[#ede7da]">
-            {lang === 'ar' ? 'نور — رفيق القرآن الكريم' : 'Nour — Quran Companion'}
-          </h1>
-        </div>
+          <button
+            type="submit"
+            disabled={searching}
+            className="min-h-[44px] px-4 rounded-2xl bg-[#0f6b4f] text-white text-xs font-bold hover:bg-[#0a4e39] whitespace-nowrap shrink-0"
+          >
+            {searching ? <RefreshCw className="w-4 h-4 animate-spin" /> : lang === 'ar' ? 'بحث' : 'Search'}
+          </button>
+        </form>
 
-        <div className="flex items-center gap-2 text-xs text-[#5c6862] dark:text-[#98a69f]">
-          <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full crystal-card border border-[#0f6b4f]/15 tabular-nums font-semibold">
-            <Flame className="w-3.5 h-3.5 text-[#c9a44c]" />
-            <span>
-              {formatNumber(profile.streakDays, lang)} {copy.streakDays}
-            </span>
-          </span>
-        </div>
+        {searchFocused && searchResults.length === 0 && searchHistory.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2 text-xs text-[#5c6862] dark:text-[#98a69f] px-1">
+            <span>{copy.recentSearches}:</span>
+            {searchHistory.map((h) => (
+              <button
+                key={h}
+                type="button"
+                onClick={() => {
+                  setSearchText(h);
+                  void runSearch(h);
+                }}
+                className="underline hover:text-[#0f6b4f] dark:hover:text-[#c9a44c]"
+              >
+                {h}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {searchResults.length > 0 && (
+          <div className="rounded-2xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-3 max-h-64 overflow-y-auto divide-y divide-[#0f6b4f]/10">
+            {searchResults.map((hit) => {
+              const surahId = Number(hit.verse_key.split(':')[0]);
+              const ch = chapters.find((c) => c.id === surahId);
+              return (
+                <button
+                  key={hit.verse_key}
+                  type="button"
+                  onClick={() => {
+                    if (ch) onOpenMushafPage(ch.pages[0]);
+                  }}
+                  className="w-full py-2.5 px-2 text-start hover:bg-[#0f6b4f]/8 rounded-xl flex items-start justify-between gap-3"
+                >
+                  <p className="font-quran text-lg leading-relaxed">{hit.text}</p>
+                  <span className="text-xs font-semibold text-[#0f6b4f] dark:text-[#c9a44c] shrink-0 tabular-nums">
+                    {ch?.name_arabic || surahId} · {hit.verse_key}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
       </header>
 
-      {/* 2. Dismissible Welcome Card for New Users */}
+      {/* Dismissible Welcome Card for First-Time Users */}
       {showNewUserWelcome && (
-        <section className="rounded-3xl crystal-card border border-[#c9a44c]/45 p-5 sm:p-6 flex flex-wrap items-center justify-between gap-4">
-          <div className="space-y-1.5 max-w-xl">
-            <p className="text-xs font-bold text-[#0f6b4f] dark:text-[#c9a44c] flex items-center gap-1.5">
-              <Sparkles className="w-4 h-4 text-[#c9a44c]" />
-              <span>{lang === 'ar' ? 'مرحبًا بك في نور' : 'Welcome to Nour'}</span>
+        <section className="rounded-3xl crystal-card border border-[#c9a44c]/45 p-5 flex flex-wrap items-center justify-between gap-4">
+          <div className="space-y-1 max-w-xl">
+            <p className="text-xs font-bold text-[#0f6b4f] dark:text-[#c9a44c]">
+              {lang === 'ar' ? 'مرحبًا بك في نور' : 'Welcome to Nour'}
             </p>
-            <p className="text-sm sm:text-base font-semibold leading-relaxed">
+            <p className="text-sm font-semibold leading-relaxed">
               {lang === 'ar'
-                ? 'اقرأ القرآن، استمع للتلاوات، وتابع عبادتك في مكان واحد'
+                ? 'اقرأ القرآن، استمع للتلاوات، وتابع عبادتك في مكان واحد هادئ ومنظّم.'
                 : 'Read the Quran, listen to recitations, and follow your worship in one serene place.'}
             </p>
           </div>
@@ -311,15 +532,15 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 dismissWelcome();
                 onOpenMushafPage(1);
               }}
-              className="min-h-[44px] px-5 rounded-full bg-[#0f6b4f] text-white text-xs sm:text-sm font-bold whitespace-nowrap hover:bg-[#0a4e39] transition-colors"
+              className="min-h-[44px] px-5 rounded-full bg-[#0f6b4f] text-white text-xs font-bold whitespace-nowrap hover:bg-[#0a4e39] transition-colors"
             >
-              {lang === 'ar' ? 'ابدأ الآن' : 'Get Started'}
+              {lang === 'ar' ? 'ابدأ القراءة' : 'Start Reading'}
             </button>
             <button
               type="button"
               onClick={dismissWelcome}
-              aria-label={lang === 'ar' ? 'إغلاق رسالة الترحيب' : 'Dismiss welcome card'}
-              className="w-11 h-11 rounded-full border border-[#0f6b4f]/20 flex items-center justify-center text-[#5c6862] hover:bg-[#0f6b4f]/10"
+              aria-label={lang === 'ar' ? 'إغلاق' : 'Dismiss'}
+              className="w-10 h-10 rounded-full border border-[#0f6b4f]/20 flex items-center justify-center text-[#5c6862] hover:bg-[#0f6b4f]/10"
             >
               <X className="w-4 h-4" />
             </button>
@@ -327,14 +548,68 @@ export const HomeView: React.FC<HomeViewProps> = ({
         </section>
       )}
 
-      {/* 3. Primary Fold: Continue Reading Card (Primary CTA: ابدأ القراءة / Secondary CTA: متابعة القراءة) + Prayer Times */}
-      <section className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
-        <div className="lg:col-span-7 rounded-3xl hero-emerald-surface text-[#f7f3ea] border border-[#c9a44c]/40 p-6 sm:p-8 flex flex-col justify-between gap-6">
+      {/* 2. Slim Next Prayer Strip */}
+      <section className="rounded-2xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+        <button
+          type="button"
+          onClick={() =>
+            onOpenWorshipSection ? onOpenWorshipSection('prayer') : onNavigateTab('worship', '/prayer-times')
+          }
+          className="flex items-center gap-2.5 text-start min-w-0 flex-1 hover:opacity-85 transition-opacity"
+        >
+          <Clock className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c] shrink-0" />
+          <span className="text-xs sm:text-sm font-bold truncate">
+            {lang === 'ar'
+              ? `صلاة ${prayerLabelMap[prayerInfo.nextPrayerName]} ${nextPrayerTimeLabel}`
+              : `${prayerLabelMap[prayerInfo.nextPrayerName]} ${nextPrayerTimeLabel}`}
+          </span>
+          <span className="text-xs font-mono font-bold text-[#0f6b4f] dark:text-[#c9a44c] tabular-nums shrink-0">
+            · {activePrayerCountdown}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => void handleQuickDetectLocation()}
+          disabled={locatingHome}
+          className="min-h-[34px] px-2.5 rounded-xl text-[11px] font-semibold text-[#5c6862] dark:text-[#98a69f] hover:text-[#0f6b4f] dark:hover:text-[#c9a44c] flex items-center gap-1 shrink-0"
+        >
+          {locatingHome ? (
+            <Loader2 className="w-3.5 h-3.5 animate-spin text-[#0f6b4f]" />
+          ) : (
+            <MapPin className="w-3.5 h-3.5 text-[#0f6b4f] dark:text-[#c9a44c]" />
+          )}
+          <span className="max-w-[130px] truncate">
+            {lang === 'ar' ? savedLocation.labelAr : savedLocation.labelEn}
+          </span>
+        </button>
+      </section>
+
+      {locationError && (
+        <div
+          role="alert"
+          className="rounded-xl bg-amber-500/12 border border-amber-500/30 px-3 py-2 flex items-center justify-between gap-2 text-[11px]"
+        >
+          <span className="flex items-center gap-1.5 text-amber-800 dark:text-amber-300">
+            <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+            <span>{locationError}</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => void handleQuickDetectLocation()}
+            className="font-bold text-[#0f6b4f] dark:text-[#c9a44c] underline shrink-0 whitespace-nowrap"
+          >
+            {lang === 'ar' ? 'إعادة المحاولة' : 'Retry'}
+          </button>
+        </div>
+      )}
+
+      {/* 3. Primary Fold: Continue Reading Hero + Verse of the Day & Last Listened */}
+      <section className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+        <div className="lg:col-span-7 rounded-3xl hero-emerald-surface text-[#f7f3ea] border border-[#c9a44c]/40 p-5 sm:p-7 flex flex-col justify-between gap-5">
           <div className="flex items-start justify-between gap-4">
-            <div className="space-y-2 min-w-0">
-              <p className="text-xs font-semibold text-[#c9a44c]">
-                {copy.continueReading}
-              </p>
+            <div className="space-y-1.5 min-w-0">
+              <p className="text-xs font-semibold text-[#c9a44c]">{copy.continueReading}</p>
               <h2 className="text-2xl sm:text-3xl font-bold text-balance leading-snug">
                 {currentChapter
                   ? lang === 'ar'
@@ -353,17 +628,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
               </p>
             </div>
 
-            {/* Radial Khatma Progress Ring */}
-            <div className="relative w-16 h-16 shrink-0 flex items-center justify-center">
-              <svg className="w-16 h-16 -rotate-90" viewBox="0 0 64 64" aria-hidden="true">
-                <circle
-                  cx="32"
-                  cy="32"
-                  r="26"
-                  fill="none"
-                  stroke="rgba(247,243,234,0.16)"
-                  strokeWidth="5"
-                />
+            <div className="relative w-15 h-15 shrink-0 flex items-center justify-center">
+              <svg className="w-15 h-15 -rotate-90" viewBox="0 0 64 64" aria-hidden="true">
+                <circle cx="32" cy="32" r="26" fill="none" stroke="rgba(247,243,234,0.16)" strokeWidth="5" />
                 <circle
                   cx="32"
                   cy="32"
@@ -382,13 +649,12 @@ export const HomeView: React.FC<HomeViewProps> = ({
             </div>
           </div>
 
-          {/* One Clear Primary CTA + One Secondary CTA */}
           <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-white/15">
-            <div className="flex flex-wrap items-center gap-3">
+            <div className="flex flex-wrap items-center gap-2.5">
               <button
                 type="button"
                 onClick={() => onOpenMushafPage(profile.lastReadPage)}
-                className="min-h-[48px] px-6 rounded-full bg-[#c9a44c] text-[#17211d] text-sm font-bold flex items-center gap-2 hover:brightness-105 active:scale-[0.98] transition-all shadow-md whitespace-nowrap"
+                className="min-h-[46px] px-5 rounded-full bg-[#c9a44c] text-[#17211d] text-xs sm:text-sm font-bold flex items-center gap-2 hover:brightness-105 transition-all shadow-md whitespace-nowrap"
               >
                 <BookOpen className="w-4 h-4" />
                 <span>{lang === 'ar' ? 'ابدأ القراءة' : 'Start Reading'}</span>
@@ -398,135 +664,52 @@ export const HomeView: React.FC<HomeViewProps> = ({
               <button
                 type="button"
                 onClick={() => onOpenMushafPage(Math.max(1, profile.khatmaCurrentPage))}
-                className="min-h-[48px] px-5 rounded-full bg-white/14 hover:bg-white/22 text-[#f7f3ea] border border-[#c9a44c]/45 text-xs sm:text-sm font-semibold flex items-center gap-2 transition-colors whitespace-nowrap"
+                className="min-h-[46px] px-4 rounded-full bg-white/12 hover:bg-white/20 text-[#f7f3ea] text-xs font-semibold flex items-center gap-2 transition-colors whitespace-nowrap"
               >
                 <Calendar className="w-4 h-4 text-[#c9a44c]" />
-                <span>{lang === 'ar' ? 'متابعة القراءة' : 'Continue Reading'}</span>
+                <span>
+                  {lang === 'ar'
+                    ? `ورد اليوم (ص ${formatNumber(profile.khatmaCurrentPage, lang)})`
+                    : `Daily Wird (p. ${profile.khatmaCurrentPage})`}
+                </span>
               </button>
             </div>
-
-            <span className="text-xs text-[#f7f3ea]/80 tabular-nums">
-              {lang === 'ar'
-                ? `الورد: ص ${formatNumber(profile.khatmaCurrentPage, lang)}–${formatNumber(khatmaWirdEnd, lang)}`
-                : `Wird: p. ${profile.khatmaCurrentPage}–${khatmaWirdEnd}`}
-            </span>
           </div>
         </div>
 
-        {/* Prayer Times Card with Safe Positive Countdown + Verse of the Day */}
-        <div className="lg:col-span-5 rounded-3xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-6 flex flex-col justify-between gap-4">
-          <div className="space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <p className="text-xs font-bold text-[#0f6b4f] dark:text-[#c9a44c] shrink-0">
-                  {copy.nextPrayer}
-                </p>
-                <span aria-hidden="true" className="text-[#5c6862]">
-                  ·
-                </span>
-                <button
-                  type="button"
-                  onClick={() => void handleQuickDetectLocation()}
-                  disabled={locatingHome}
-                  title={lang === 'ar' ? 'تحديد موقعي بدقة GPS' : 'Detect high-accuracy GPS'}
-                  className="min-h-[36px] text-xs text-[#5c6862] dark:text-[#98a69f] hover:text-[#0f6b4f] dark:hover:text-[#c9a44c] flex items-center gap-1 truncate"
-                >
-                  {locatingHome ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0 text-[#0f6b4f]" />
-                  ) : (
-                    <MapPin className="w-3.5 h-3.5 text-[#0f6b4f] dark:text-[#c9a44c] shrink-0" />
-                  )}
-                  <span className="truncate">
-                    {locatingHome
-                      ? lang === 'ar'
-                        ? 'جارٍ تحديد الموقع...'
-                        : 'Detecting location...'
-                      : lang === 'ar'
-                      ? savedLocation.labelAr
-                      : savedLocation.labelEn}
-                  </span>
-                </button>
+        {/* Paired Secondary Card: Last Listened + Verse of the Day */}
+        <div className="lg:col-span-5 rounded-3xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-5 flex flex-col justify-between gap-4">
+          {lastListened && (
+            <div className="flex items-center justify-between gap-3 pb-3.5 border-b border-[#0f6b4f]/10 dark:border-[#c9a44c]/15">
+              <div className="flex items-center gap-3 min-w-0">
+                <ReciterAvatar
+                  name={lastListened.reciterName || lastListened.subtitle}
+                  reciterId={lastListened.reciterId}
+                  size="md"
+                  active
+                />
+                <div className="min-w-0">
+                  <p className="text-[11px] font-bold text-[#0f6b4f] dark:text-[#c9a44c]">
+                    {lang === 'ar' ? 'آخر استماع' : 'Last Listened'}
+                  </p>
+                  <p className="text-sm font-bold truncate">{lastListened.title}</p>
+                  <p className="text-xs text-[#5c6862] dark:text-[#98a69f] truncate">
+                    {lastListened.reciterName || lastListened.subtitle}
+                  </p>
+                </div>
               </div>
-              <span
-                className={`text-xs font-bold tabular-nums shrink-0 ${
-                  isPrayerDue
-                    ? 'text-emerald-700 dark:text-[#c9a44c]'
-                    : 'font-mono text-[#0f6b4f] dark:text-[#c9a44c]'
-                }`}
-              >
-                {activePrayerCountdown}
-              </span>
-            </div>
-
-            {locationError && (
-              <div
-                role="alert"
-                className="rounded-xl bg-amber-500/12 border border-amber-500/30 px-3 py-2 flex items-center justify-between gap-2 text-[11px]"
-              >
-                <span className="flex items-center gap-1.5 text-amber-800 dark:text-amber-300">
-                  <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                  <span>{locationError}</span>
-                </span>
-                <button
-                  type="button"
-                  onClick={() => void handleQuickDetectLocation()}
-                  className="font-bold text-[#0f6b4f] dark:text-[#c9a44c] underline shrink-0 whitespace-nowrap"
-                >
-                  {lang === 'ar' ? 'إعادة المحاولة' : 'Retry'}
-                </button>
-              </div>
-            )}
-
-            <div className="flex items-baseline justify-between">
               <button
                 type="button"
-                onClick={() => onNavigateTab('worship', '/prayer-times')}
-                className="text-start hover:text-[#0f6b4f] dark:hover:text-[#c9a44c] transition-colors"
+                onClick={() => onResumeLastListened(lastListened)}
+                aria-label={lang === 'ar' ? 'متابعة الاستماع' : 'Resume'}
+                className="w-11 h-11 rounded-full bg-[#0f6b4f] text-white flex items-center justify-center shrink-0 hover:bg-[#0a4e39]"
               >
-                <h2 className="text-2xl font-bold">{prayerLabelMap[prayerInfo.nextPrayerName]}</h2>
+                <Play className="w-4 h-4 fill-current" />
               </button>
-              <span className="font-mono text-2xl font-bold tabular-nums">
-                {prayerInfo.nextPrayerTime.toLocaleTimeString(lang === 'ar' ? 'ar-SA' : 'en-US', {
-                  hour: '2-digit',
-                  minute: '2-digit',
-                })}
-              </span>
             </div>
+          )}
 
-            <div className="grid grid-cols-5 gap-1.5 pt-1 text-center">
-              {(
-                [
-                  { k: 'fajr', t: prayerInfo.fajr },
-                  { k: 'dhuhr', t: prayerInfo.dhuhr },
-                  { k: 'asr', t: prayerInfo.asr },
-                  { k: 'maghrib', t: prayerInfo.maghrib },
-                  { k: 'isha', t: prayerInfo.isha },
-                ] as const
-              ).map((pr) => {
-                const isNext = prayerInfo.nextPrayerName === pr.k;
-                return (
-                  <div
-                    key={pr.k}
-                    className={`rounded-xl py-2 px-1 transition-colors ${
-                      isNext
-                        ? 'bg-[#0f6b4f] text-white'
-                        : 'bg-[#f7f3ea]/85 dark:bg-[#0b1411]/80 text-[#5c6862] dark:text-[#98a69f]'
-                    }`}
-                  >
-                    <p className="text-[11px] font-bold truncate">{prayerLabelMap[pr.k]}</p>
-                    <p className="font-mono text-[11px] tabular-nums mt-0.5">
-                      {pr.t.toLocaleTimeString(lang === 'ar' ? 'ar-SA' : 'en-US', {
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      })}
-                    </p>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-
-          <div className="pt-3.5 border-t border-[#0f6b4f]/10 dark:border-[#c9a44c]/15 space-y-1.5">
+          <div className="space-y-1.5 flex-1 flex flex-col justify-center">
             <p className="text-xs font-bold text-[#0f6b4f] dark:text-[#c9a44c]">{copy.verseOfTheDay}</p>
             {votd ? (
               <button
@@ -542,7 +725,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 </p>
               </button>
             ) : (
-              <div className="flex items-center gap-2.5 text-xs text-[#5c6862] dark:text-[#98a69f]">
+              <div className="flex items-center gap-2 text-xs text-[#5c6862] dark:text-[#98a69f]">
                 <Loader2 className="w-4 h-4 animate-spin text-[#0f6b4f] dark:text-[#c9a44c] shrink-0" />
                 <span>{lang === 'ar' ? 'جارٍ تحميل آية اليوم...' : 'Loading verse of the day...'}</span>
               </div>
@@ -551,499 +734,344 @@ export const HomeView: React.FC<HomeViewProps> = ({
         </div>
       </section>
 
-      {/* 4. Focused 4 Core Shortcuts (القرآن - التفسير - التلاوات - الأذكار) */}
-      <nav aria-label={lang === 'ar' ? 'الاختصارات الرئيسية' : 'Core Shortcuts'} className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <a
-          href="/quran"
-          onClick={(e) => handleLinkNav(e, 'quran', '/quran')}
-          className="min-h-[68px] rounded-2xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 px-4 py-3 flex items-center gap-3 text-start hover:border-[#0f6b4f] hover:-translate-y-0.5 transition-all"
-        >
-          <span className="w-11 h-11 rounded-full bg-[#fdfaf3] border border-[#c9a44c]/45 p-1.5 flex items-center justify-center shrink-0 shadow-xs">
-            <img src="/src/assets/images/icons/book.png" alt="القرآن" className="w-full h-full object-contain" />
-          </span>
-          <div>
-            <span className="text-sm font-bold block">{lang === 'ar' ? 'القرآن' : 'Quran'}</span>
-            <span className="text-[11px] text-[#5c6862] dark:text-[#98a69f]">
-              {lang === 'ar' ? 'مصحف المدينة' : 'Madina Mushaf'}
-            </span>
-          </div>
-        </a>
-
-        <a
-          href="/tafsir"
-          onClick={(e) => handleLinkNav(e, 'quran', '/tafsir')}
-          className="min-h-[68px] rounded-2xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 px-4 py-3 flex items-center gap-3 text-start hover:border-[#0f6b4f] hover:-translate-y-0.5 transition-all"
-        >
-          <span className="w-11 h-11 rounded-full bg-[#fdfaf3] border border-[#c9a44c]/45 p-1.5 flex items-center justify-center shrink-0 shadow-xs">
-            <img src="/assets/aistudio/quran_01fb2fd7.png" alt="التفسير" className="w-full h-full object-contain" />
-          </span>
-          <div>
-            <span className="text-sm font-bold block">{lang === 'ar' ? 'التفسير' : 'Tafsir'}</span>
-            <span className="text-[11px] text-[#5c6862] dark:text-[#98a69f]">
-              {lang === 'ar' ? 'الميسر والسعدي' : 'Muyassar & Saadi'}
-            </span>
-          </div>
-        </a>
-
-        <a
-          href="/recitations"
-          onClick={(e) => handleLinkNav(e, 'listen', '/recitations')}
-          className="min-h-[68px] rounded-2xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 px-4 py-3 flex items-center gap-3 text-start hover:border-[#0f6b4f] hover:-translate-y-0.5 transition-all"
-        >
-          <span className="w-11 h-11 rounded-full bg-[#fdfaf3] border border-[#c9a44c]/45 p-2 flex items-center justify-center shrink-0 shadow-xs">
-            <img
-              src="/src/assets/images/icons/music-headphone.png"
-              alt="التلاوات"
-              className="w-full h-full object-contain"
-            />
-          </span>
-          <div>
-            <span className="text-sm font-bold block">{lang === 'ar' ? 'التلاوات' : 'Recitations'}</span>
-            <span className="text-[11px] text-[#5c6862] dark:text-[#98a69f]">
-              {lang === 'ar' ? 'القراء والإذاعات' : 'Reciters & Radio'}
-            </span>
-          </div>
-        </a>
-
-        <a
-          href="/adhkar"
-          onClick={(e) => handleLinkNav(e, 'worship', '/adhkar')}
-          className="min-h-[68px] rounded-2xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 px-4 py-3 flex items-center gap-3 text-start hover:border-[#0f6b4f] hover:-translate-y-0.5 transition-all"
-        >
-          <span className="w-11 h-11 rounded-full bg-[#fdfaf3] border border-[#c9a44c]/45 p-1.5 flex items-center justify-center shrink-0 shadow-xs">
-            <img src="/src/assets/images/icons/man.png" alt="الأذكار" className="w-full h-full object-contain" />
-          </span>
-          <div>
-            <span className="text-sm font-bold block">{lang === 'ar' ? 'الأذكار' : 'Adhkar'}</span>
-            <span className="text-[11px] text-[#5c6862] dark:text-[#98a69f]">
-              {lang === 'ar' ? 'الصباح والمساء والمسبحة' : 'Morning, Evening & Tasbih'}
-            </span>
-          </div>
-        </a>
-      </nav>
-
-      {/* 5. Khatma Plan & Memorization Plan */}
-      <section className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
-        {/* Khatma Planner */}
-        <div className="lg:col-span-6 rounded-3xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-6 flex flex-col justify-between gap-4">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-base font-bold flex items-center gap-2.5">
-              <span className="w-8 h-8 rounded-full bg-[#0f6b4f]/12 flex items-center justify-center">
-                <Calendar className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c]" />
-              </span>
-              <span>{copy.khatmaPlan}</span>
+      {/* 4. Top Reciters Carousel */}
+      {featuredReciters.length > 0 && (
+        <section className="space-y-2.5">
+          <div className="flex items-center justify-between px-1">
+            <h2 className="text-base font-bold text-[#0f6b4f] dark:text-[#c9a44c]">
+              {lang === 'ar' ? 'أشهر القراء' : 'Top Reciters'}
             </h2>
-            <span className="text-xs font-bold text-[#0f6b4f] dark:text-[#c9a44c] tabular-nums">
-              {formatNumber(khatmaPct, lang)}%
-            </span>
-          </div>
-
-          <div className="h-2.5 rounded-full bg-[#0f6b4f]/15 overflow-hidden">
-            <div className="h-full rounded-full bg-[#0f6b4f] dark:bg-[#c9a44c] transition-all" style={{ width: `${khatmaPct}%` }} />
-          </div>
-
-          <div className="rounded-2xl bg-[#f7f3ea] dark:bg-[#0b1411] border border-[#0f6b4f]/12 p-4 flex flex-wrap items-center justify-between gap-3">
-            <div className="space-y-0.5">
-              <p className="text-xs font-bold text-[#0f6b4f] dark:text-[#c9a44c]">
-                {lang === 'ar' ? 'وردك اليومي المقترح' : "Today's Khatma Wird"}
-              </p>
-              <p className="text-sm font-bold tabular-nums">
-                {lang === 'ar'
-                  ? `من صفحة ${formatNumber(profile.khatmaCurrentPage, lang)} إلى صفحة ${formatNumber(khatmaWirdEnd, lang)}`
-                  : `Pages ${profile.khatmaCurrentPage} – ${khatmaWirdEnd}`}
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => onOpenMushafPage(Math.max(1, profile.khatmaCurrentPage))}
-              className="min-h-[44px] px-4 rounded-full bg-[#0f6b4f] text-white text-xs font-bold flex items-center gap-1.5 hover:bg-[#0a4e39] transition-colors whitespace-nowrap"
+            <a
+              href="/recitations"
+              onClick={(e) => handleLinkNav(e, 'listen', '/recitations')}
+              className="text-xs font-semibold text-[#5c6862] dark:text-[#98a69f] hover:text-[#0f6b4f] dark:hover:text-[#c9a44c]"
             >
-              <BookOpen className="w-3.5 h-3.5" />
-              <span>{lang === 'ar' ? 'اقرأ الورد الآن' : 'Read Wird'}</span>
-            </button>
+              {lang === 'ar' ? 'عرض الكل ←' : 'View All →'}
+            </a>
           </div>
-
-          <div className="grid grid-cols-3 gap-3 text-center py-1">
-            <div>
-              <p className="text-lg font-bold tabular-nums">{formatNumber(dailyPortion, lang)}</p>
-              <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f]">{copy.pagesPerDay}</p>
-            </div>
-            <div className="flex flex-col items-center">
-              <div className="flex items-center gap-2">
+          <div className="flex items-start gap-3.5 overflow-x-auto pb-1 px-1">
+            {featuredReciters.map((rec) => {
+              const shortName = rec.name.replace(/^(الشيخ|القارئ)\s+/, '').trim();
+              return (
                 <button
+                  key={rec.id}
                   type="button"
-                  onClick={() => onUpdateKhatma(profile.khatmaTargetDays, -1)}
-                  disabled={profile.khatmaCurrentPage <= 1}
-                  aria-label={lang === 'ar' ? 'إنقاص صفحة' : 'Previous page'}
-                  className="w-9 h-9 rounded-full border border-[#0f6b4f]/20 text-sm font-bold disabled:opacity-35 hover:bg-[#0f6b4f]/10"
+                  onClick={() =>
+                    onOpenReciter
+                      ? onOpenReciter(rec.id)
+                      : onNavigateTab('listen', '/recitations')
+                  }
+                  className="flex flex-col items-center gap-1.5 w-20 shrink-0 group text-center"
                 >
-                  -
-                </button>
-                <p className="text-lg font-bold tabular-nums">{formatNumber(profile.khatmaCurrentPage, lang)}</p>
-                <button
-                  type="button"
-                  onClick={() => onUpdateKhatma(profile.khatmaTargetDays, 1)}
-                  disabled={profile.khatmaCurrentPage >= 604}
-                  aria-label={lang === 'ar' ? 'زيادة صفحة' : 'Next page'}
-                  className="w-9 h-9 rounded-full border border-[#0f6b4f]/20 text-sm font-bold disabled:opacity-35 hover:bg-[#0f6b4f]/10"
-                >
-                  +
-                </button>
-              </div>
-              <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f]">{copy.page}</p>
-            </div>
-            <div>
-              <p className="text-lg font-bold tabular-nums">{formatNumber(daysRemaining, lang)}</p>
-              <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f]">{copy.daysRemaining}</p>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[#0f6b4f]/10">
-            <div className="flex flex-wrap items-center gap-1.5">
-              {[15, 30, 60, 90].map((d) => (
-                <button
-                  key={d}
-                  type="button"
-                  onClick={() => onUpdateKhatma(d)}
-                  className={`min-h-[36px] px-3 rounded-full text-xs font-semibold transition-colors whitespace-nowrap ${
-                    profile.khatmaTargetDays === d
-                      ? 'bg-[#0f6b4f] text-white'
-                      : 'bg-[#f7f3ea] dark:bg-[#0b1411] text-[#5c6862] dark:text-[#98a69f] hover:bg-[#0f6b4f]/10'
-                  }`}
-                >
-                  {formatNumber(d, lang)} {lang === 'ar' ? 'يوم' : 'd'}
-                </button>
-              ))}
-            </div>
-            <button
-              type="button"
-              onClick={() => onUpdateKhatma(profile.khatmaTargetDays, dailyPortion)}
-              className="min-h-[44px] px-5 rounded-full bg-[#c9a44c] text-[#17211d] text-xs font-bold hover:opacity-90 transition-opacity whitespace-nowrap"
-            >
-              {copy.logTodayPages} (+{formatNumber(dailyPortion, lang)})
-            </button>
-          </div>
-        </div>
-
-        {/* Memorization Mode */}
-        <div className="lg:col-span-6 rounded-3xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-6 flex flex-col justify-between gap-4">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-base font-bold">{copy.memorization}</h2>
-            <button
-              type="button"
-              onClick={() => setMemOpen(!memOpen)}
-              className="min-h-[42px] px-4 rounded-full bg-[#0f6b4f] text-white text-xs font-semibold flex items-center gap-1.5 hover:bg-[#0a4e39] transition-colors whitespace-nowrap"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>{memOpen ? (lang === 'ar' ? 'إخفاء المحرر' : 'Close') : copy.addMemorization}</span>
-            </button>
-          </div>
-
-          {memOpen ? (
-            <div className="space-y-3 p-4 rounded-2xl bg-[#f7f3ea] dark:bg-[#0b1411]">
-              <div className="grid grid-cols-3 gap-2">
-                <select
-                  value={memSurah}
-                  onChange={(e) => setMemSurah(Number(e.target.value))}
-                  aria-label={lang === 'ar' ? 'اختر السورة للحفظ' : 'Select surah for memorization'}
-                  className="col-span-3 sm:col-span-1 min-h-[44px] px-2.5 rounded-xl bg-[#fdfaf3] dark:bg-[#121f1a] border border-[#0f6b4f]/20 text-xs"
-                >
-                  {chapters.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.id}. {lang === 'ar' ? c.name_arabic : c.name_simple}
-                    </option>
-                  ))}
-                </select>
-                <input
-                  type="number"
-                  min={1}
-                  value={memStart}
-                  onChange={(e) => setMemStart(Math.max(1, Number(e.target.value)))}
-                  aria-label={lang === 'ar' ? 'من آية' : 'From Ayah'}
-                  className="min-h-[44px] px-3 rounded-xl bg-[#fdfaf3] dark:bg-[#121f1a] border border-[#0f6b4f]/20 text-xs tabular-nums"
-                />
-                <input
-                  type="number"
-                  min={memStart}
-                  value={memEnd}
-                  onChange={(e) => setMemEnd(Math.max(memStart, Number(e.target.value)))}
-                  aria-label={lang === 'ar' ? 'إلى آية' : 'To Ayah'}
-                  className="min-h-[44px] px-3 rounded-xl bg-[#fdfaf3] dark:bg-[#121f1a] border border-[#0f6b4f]/20 text-xs tabular-nums"
-                />
-              </div>
-
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <button
-                  type="button"
-                  onClick={() => setHideVerses(!hideVerses)}
-                  className="min-h-[40px] px-3 rounded-xl border border-[#0f6b4f]/25 text-xs font-semibold flex items-center gap-1.5"
-                >
-                  {hideVerses ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
-                  <span>{hideVerses ? copy.showVerses : copy.hideVerses}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setRepeatCount((c) => c + 1)}
-                  className="min-h-[40px] px-3 rounded-xl border border-[#c9a44c]/40 text-xs font-semibold flex items-center gap-1.5 tabular-nums"
-                >
-                  <Repeat className="w-3.5 h-3.5 text-[#c9a44c]" />
-                  <span>
-                    {copy.repeat}: {formatNumber(repeatCount, lang)}
+                  <ReciterAvatar
+                    name={rec.name}
+                    reciterId={rec.id}
+                    size="lg"
+                    className="group-hover:scale-105 group-hover:border-[#0f6b4f] dark:group-hover:border-[#c9a44c]"
+                  />
+                  <span className="text-[11px] font-semibold leading-snug line-clamp-2 text-[#17211d] dark:text-[#ede7da] group-hover:text-[#0f6b4f] dark:group-hover:text-[#c9a44c]">
+                    {shortName}
                   </span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onAddMemorization(memSurah, memStart, memEnd);
-                    setMemOpen(false);
-                  }}
-                  className="min-h-[40px] px-4 rounded-xl bg-[#0f6b4f] text-white text-xs font-semibold"
-                >
-                  {lang === 'ar' ? 'حفظ في الجدول' : 'Save Schedule'}
-                </button>
-              </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
-              <div className="space-y-2 max-h-40 overflow-y-auto pt-1" dir="rtl">
-                {memVerses.map((v) => (
-                  <p
-                    key={v.verse_key}
-                    onClick={() => setHideVerses(false)}
-                    className={`font-quran text-lg leading-loose px-2 py-1 rounded-lg transition-all cursor-pointer ${
-                      hideVerses ? 'blur-sm select-none bg-[#0f6b4f]/10' : ''
-                    }`}
-                  >
-                    {v.text_uthmani} ({v.verse_number})
-                  </p>
-                ))}
-              </div>
-            </div>
-          ) : (
-            <div className="space-y-2.5">
-              <p className="text-xs text-[#5c6862] dark:text-[#98a69f]">
-                {copy.reviewDue}: {formatNumber(memorizationItems.length, lang)}
-              </p>
-              {memorizationItems.length === 0 ? (
-                <p className="text-xs text-[#5c6862] dark:text-[#98a69f] py-6 text-center leading-relaxed">
-                  {lang === 'ar'
-                    ? 'أضف نطاق آيات لبدء خطة الحفظ بالتكرار المتباعد.'
-                    : 'Add a verse range to start spaced-repetition memorization.'}
-                </p>
-              ) : (
-                <div className="space-y-2 max-h-48 overflow-y-auto">
-                  {memorizationItems.map((item) => {
-                    const ch = chapters.find((c) => c.id === item.surahNumber);
-                    const isReviewing = activeReview?.id === item.id;
-                    return (
-                      <div
-                        key={item.id}
-                        className="rounded-2xl border border-[#0f6b4f]/15 bg-[#f7f3ea] dark:bg-[#0b1411] p-3 space-y-2"
-                      >
-                        <div className="flex items-center justify-between text-xs">
-                          <span className="font-bold">
-                            {ch ? (lang === 'ar' ? ch.name_arabic : ch.name_simple) : item.surahNumber} ·{' '}
-                            {item.startAyah}-{item.endAyah}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => setActiveReview(isReviewing ? null : item)}
-                            className="text-[#0f6b4f] dark:text-[#c9a44c] font-semibold"
-                          >
-                            {item.nextReviewDate}
-                          </button>
-                        </div>
-                        <div className="flex gap-2">
-                          {(['hard', 'good', 'easy'] as const).map((rating) => (
-                            <button
-                              key={rating}
-                              type="button"
-                              onClick={() => onReviewMemorization(item, rating)}
-                              className="min-h-[36px] flex-1 py-1.5 rounded-lg border border-[#0f6b4f]/20 text-xs font-semibold hover:bg-[#0f6b4f] hover:text-white transition-colors"
-                            >
-                              {copy[rating]}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-      </section>
-
-      {/* 6. Suggested Surahs */}
+      {/* 5. Single Unified Quick Access & Selected Surahs Row */}
       <section className="space-y-2.5">
         <div className="flex items-center justify-between px-1">
           <h2 className="text-base font-bold text-[#0f6b4f] dark:text-[#c9a44c]">
-            {lang === 'ar' ? 'السور المقترحة' : 'Suggested Surahs'}
+            {lang === 'ar' ? 'وصول سريع وسور مختارة' : 'Quick Access & Surahs'}
           </h2>
           <a
             href="/quran"
             onClick={(e) => handleLinkNav(e, 'quran', '/quran')}
             className="text-xs font-semibold text-[#5c6862] dark:text-[#98a69f] hover:text-[#0f6b4f]"
           >
-            {lang === 'ar' ? 'كل السور ←' : 'All Surahs →'}
+            {lang === 'ar' ? 'فهرس السور ←' : 'All Surahs →'}
           </a>
         </div>
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-          {[
-            { id: 18, page: 293, noteAr: 'نور بين الجمعتين', noteEn: 'Friday light' },
-            { id: 36, page: 440, noteAr: 'سورة يس', noteEn: 'Surah Yasin' },
-            { id: 55, page: 531, noteAr: 'فبأي آلاء ربكما تكذبان', noteEn: 'Surah Ar-Rahman' },
-            { id: 67, page: 562, noteAr: 'تُقرأ قبل النوم', noteEn: 'Evening protection' },
-          ].map((item) => {
-            const ch = chapters.find((c) => c.id === item.id);
-            const targetPage = ch?.pages[0] || item.page;
+        <div className="flex items-stretch gap-2.5 overflow-x-auto pb-1 px-1 lg:grid lg:grid-cols-4 lg:overflow-visible">
+          {quickDestinations.map((item) => {
+            const ItemIcon = item.Icon;
             return (
               <button
                 key={item.id}
                 type="button"
-                onClick={() => onOpenMushafPage(targetPage)}
-                className="min-h-[82px] rounded-2xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-4 text-start hover:border-[#c9a44c] hover:-translate-y-0.5 transition-all space-y-1"
+                onClick={item.action}
+                className="min-w-[155px] lg:min-w-0 min-h-[72px] rounded-2xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 px-3.5 py-3 flex items-center gap-3 text-start hover:border-[#0f6b4f] dark:hover:border-[#c9a44c] transition-colors shrink-0"
               >
-                <p className="font-quran text-xl font-bold text-[#0f6b4f] dark:text-[#c9a44c]">
-                  {ch ? (lang === 'ar' ? `سورة ${ch.name_arabic}` : ch.name_simple) : `Surah ${item.id}`}
-                </p>
-                <p className="text-xs text-[#5c6862] dark:text-[#98a69f] tabular-nums">
-                  {lang === 'ar' ? item.noteAr : item.noteEn} · {copy.page} {formatNumber(targetPage, lang)}
-                </p>
+                <span className="w-9 h-9 rounded-full bg-[#0f6b4f]/10 dark:bg-[#c9a44c]/15 text-[#0f6b4f] dark:text-[#c9a44c] flex items-center justify-center shrink-0">
+                  <ItemIcon className="w-4 h-4" />
+                </span>
+                <div className="min-w-0">
+                  <p className="text-xs sm:text-sm font-bold truncate">{item.title}</p>
+                  <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f] truncate">{item.meta}</p>
+                </div>
               </button>
             );
           })}
         </div>
       </section>
 
-      {/* 7. Bottom Tools: Last Listened, Global Quran Search, Weekly Activity & Library */}
-      <section className="space-y-4">
-        {lastListened && (
-          <div className="rounded-3xl crystal-card border border-[#c9a44c]/35 p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
-            <div className="flex items-center gap-3.5 min-w-0 flex-1">
-              <ReciterAvatar
-                name={lastListened.reciterName || lastListened.subtitle}
-                reciterId={lastListened.reciterId}
-                size="lg"
-                active
-              />
-              <div className="min-w-0 flex-1 space-y-1">
-                <p className="text-xs font-bold text-[#0f6b4f] dark:text-[#c9a44c] flex items-center gap-1.5">
-                  <Headphones className="w-3.5 h-3.5 shrink-0" />
-                  <span>{lang === 'ar' ? 'آخر ما استمعت إليه' : 'Last Listened'}</span>
-                </p>
-                <h3 className="text-sm font-bold truncate">{lastListened.title}</h3>
-                <p className="text-xs text-[#5c6862] dark:text-[#98a69f] truncate">
-                  {lastListened.reciterName || lastListened.subtitle}
-                </p>
-                {lastListened.verseText && (
-                  <p className="font-quran text-base text-[#17211d] dark:text-[#ede7da] truncate pt-0.5" dir="rtl">
-                    {lastListened.verseText}
-                  </p>
-                )}
+      {/* 6. Unified Daily Tracker Card (Khatma / Memorization / Weekly Activity) */}
+      <section className="rounded-3xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-5 sm:p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-base font-bold text-[#0f6b4f] dark:text-[#c9a44c]">
+            {lang === 'ar' ? 'متابعة الختمة والحفظ والنشاط' : 'Khatma, Memorization & Activity'}
+          </h2>
+          <div className="flex p-1 rounded-xl bg-[#f7f3ea] dark:bg-[#0b1411] border border-[#0f6b4f]/10">
+            {(
+              [
+                { id: 'khatma', label: copy.khatmaPlan },
+                { id: 'memorization', label: copy.memorization },
+                { id: 'weekly', label: copy.weeklyActivity },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setTrackerTab(tab.id)}
+                className={`min-h-[36px] px-3 py-1 rounded-lg text-xs font-bold transition-colors whitespace-nowrap ${
+                  trackerTab === tab.id
+                    ? 'bg-[#0f6b4f] text-white'
+                    : 'text-[#5c6862] dark:text-[#98a69f] hover:text-[#17211d]'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {trackerTab === 'khatma' && (
+          <div className="space-y-4">
+            <div className="h-2 rounded-full bg-[#0f6b4f]/12 overflow-hidden">
+              <div className="h-full rounded-full bg-[#0f6b4f] dark:bg-[#c9a44c] transition-all" style={{ width: `${khatmaPct}%` }} />
+            </div>
+
+            <div className="grid grid-cols-3 gap-3 text-center">
+              <div>
+                <p className="text-lg font-bold tabular-nums">{formatNumber(dailyPortion, lang)}</p>
+                <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f]">{copy.pagesPerDay}</p>
+              </div>
+              <div className="flex flex-col items-center">
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onUpdateKhatma(profile.khatmaTargetDays, -1)}
+                    disabled={profile.khatmaCurrentPage <= 1}
+                    aria-label={lang === 'ar' ? 'إنقاص صفحة' : 'Previous page'}
+                    className="w-8 h-8 rounded-full border border-[#0f6b4f]/20 text-sm font-bold disabled:opacity-35 hover:bg-[#0f6b4f]/10"
+                  >
+                    -
+                  </button>
+                  <p className="text-lg font-bold tabular-nums">{formatNumber(profile.khatmaCurrentPage, lang)}</p>
+                  <button
+                    type="button"
+                    onClick={() => onUpdateKhatma(profile.khatmaTargetDays, 1)}
+                    disabled={profile.khatmaCurrentPage >= 604}
+                    aria-label={lang === 'ar' ? 'زيادة صفحة' : 'Next page'}
+                    className="w-8 h-8 rounded-full border border-[#0f6b4f]/20 text-sm font-bold disabled:opacity-35 hover:bg-[#0f6b4f]/10"
+                  >
+                    +
+                  </button>
+                </div>
+                <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f]">{copy.page}</p>
+              </div>
+              <div>
+                <p className="text-lg font-bold tabular-nums">{formatNumber(daysRemaining, lang)}</p>
+                <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f]">{copy.daysRemaining}</p>
               </div>
             </div>
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => onResumeLastListened(lastListened)}
-                className="min-h-[44px] px-5 rounded-full bg-[#0f6b4f] text-white text-xs font-bold flex items-center gap-2 hover:bg-[#0a4e39] transition-colors whitespace-nowrap"
-              >
-                <Play className="w-3.5 h-3.5 fill-current" />
-                <span>{lang === 'ar' ? 'متابعة الاستماع' : 'Resume'}</span>
-              </button>
-              <a
-                href="/library"
-                onClick={(e) => handleLinkNav(e, 'library', '/library')}
-                className="min-h-[44px] px-4 rounded-full border border-[#0f6b4f]/25 text-xs font-semibold flex items-center hover:bg-[#0f6b4f]/10 transition-colors whitespace-nowrap"
-              >
-                {copy.navLibrary}
-              </a>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[#0f6b4f]/10">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {[15, 30, 60, 90].map((d) => (
+                  <button
+                    key={d}
+                    type="button"
+                    onClick={() => onUpdateKhatma(d)}
+                    className={`min-h-[36px] px-3 rounded-full text-xs font-semibold transition-colors whitespace-nowrap ${
+                      profile.khatmaTargetDays === d
+                        ? 'bg-[#0f6b4f] text-white'
+                        : 'bg-[#f7f3ea] dark:bg-[#0b1411] text-[#5c6862] dark:text-[#98a69f] hover:bg-[#0f6b4f]/10'
+                    }`}
+                  >
+                    {formatNumber(d, lang)} {lang === 'ar' ? 'يوم' : 'd'}
+                  </button>
+                ))}
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => onOpenMushafPage(Math.max(1, profile.khatmaCurrentPage))}
+                  className="min-h-[40px] px-4 rounded-full border border-[#0f6b4f]/25 text-xs font-bold hover:bg-[#0f6b4f]/10 whitespace-nowrap"
+                >
+                  {lang === 'ar' ? `ص ${formatNumber(profile.khatmaCurrentPage, lang)}–${formatNumber(khatmaWirdEnd, lang)}` : `p. ${profile.khatmaCurrentPage}–${khatmaWirdEnd}`}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onUpdateKhatma(profile.khatmaTargetDays, dailyPortion)}
+                  className="min-h-[40px] px-4 rounded-full bg-[#c9a44c] text-[#17211d] text-xs font-bold hover:opacity-90 transition-opacity whitespace-nowrap"
+                >
+                  {copy.logTodayPages} (+{formatNumber(dailyPortion, lang)})
+                </button>
+              </div>
             </div>
           </div>
         )}
 
-        {/* Global Search Bar */}
-        <div className="rounded-2xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-4 space-y-3">
-          <h2 className="text-sm font-bold text-[#0f6b4f] dark:text-[#c9a44c]">
-            {lang === 'ar' ? 'البحث في آيات القرآن الكريم' : 'Search the Holy Quran'}
-          </h2>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              void runSearch(searchText);
-            }}
-            className="flex items-center gap-2"
-          >
-            <div className="relative flex-1">
-              <Search className="w-4 h-4 text-[#5c6862] absolute top-1/2 -translate-y-1/2 start-3.5" />
-              <input
-                type="text"
-                value={searchText}
-                onChange={(e) => setSearchText(e.target.value)}
-                placeholder={copy.searchPlaceholder}
-                className="w-full min-h-[46px] ps-10 pe-4 rounded-xl bg-[#f7f3ea] dark:bg-[#0b1411] border border-[#0f6b4f]/15 text-sm focus:outline-none focus:border-[#0f6b4f]"
-              />
+        {trackerTab === 'memorization' && (
+          <div className="space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs text-[#5c6862] dark:text-[#98a69f] tabular-nums">
+                {copy.reviewDue}: {formatNumber(memorizationItems.length, lang)}
+              </p>
+              <button
+                type="button"
+                onClick={() => setMemOpen(!memOpen)}
+                className="min-h-[40px] px-4 rounded-full bg-[#0f6b4f] text-white text-xs font-semibold flex items-center gap-1.5 hover:bg-[#0a4e39] whitespace-nowrap"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>{memOpen ? (lang === 'ar' ? 'إغلاق' : 'Close') : copy.addMemorization}</span>
+              </button>
             </div>
-            <button
-              type="submit"
-              disabled={searching}
-              className="min-h-[46px] px-5 rounded-xl bg-[#0f6b4f] text-white text-xs font-semibold hover:bg-[#0a4e39] whitespace-nowrap"
-            >
-              {searching ? <RefreshCw className="w-4 h-4 animate-spin" /> : lang === 'ar' ? 'بحث' : 'Search'}
-            </button>
-          </form>
 
-          {searchHistory.length > 0 && searchResults.length === 0 && (
-            <div className="flex flex-wrap items-center gap-2 text-xs text-[#5c6862] dark:text-[#98a69f]">
-              <span>{copy.recentSearches}:</span>
-              {searchHistory.map((h) => (
-                <button
-                  key={h}
-                  type="button"
-                  onClick={() => {
-                    setSearchText(h);
-                    void runSearch(h);
-                  }}
-                  className="underline hover:text-[#0f6b4f] dark:hover:text-[#c9a44c]"
-                >
-                  {h}
-                </button>
-              ))}
-            </div>
-          )}
-
-          {searchResults.length > 0 && (
-            <div className="max-h-72 overflow-y-auto divide-y divide-[#0f6b4f]/10 border-t border-[#0f6b4f]/10 pt-2">
-              {searchResults.map((hit) => {
-                const surahId = Number(hit.verse_key.split(':')[0]);
-                const ch = chapters.find((c) => c.id === surahId);
-                return (
-                  <button
-                    key={hit.verse_key}
-                    type="button"
-                    onClick={() => {
-                      if (ch) onOpenMushafPage(ch.pages[0]);
-                    }}
-                    className="w-full py-3 px-2 text-start hover:bg-[#0f6b4f]/8 rounded-xl flex items-start justify-between gap-3"
+            {memOpen ? (
+              <div className="space-y-3 p-4 rounded-2xl bg-[#f7f3ea] dark:bg-[#0b1411]">
+                <div className="grid grid-cols-3 gap-2">
+                  <select
+                    value={memSurah}
+                    onChange={(e) => setMemSurah(Number(e.target.value))}
+                    aria-label={lang === 'ar' ? 'اختر السورة للحفظ' : 'Select surah for memorization'}
+                    className="col-span-3 sm:col-span-1 min-h-[42px] px-2.5 rounded-xl bg-[#fdfaf3] dark:bg-[#121f1a] border border-[#0f6b4f]/20 text-xs"
                   >
-                    <p className="font-quran text-lg leading-relaxed">{hit.text}</p>
-                    <span className="text-xs font-semibold text-[#0f6b4f] dark:text-[#c9a44c] shrink-0 tabular-nums">
-                      {ch?.name_arabic || surahId} · {hit.verse_key}
+                    {chapters.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.id}. {lang === 'ar' ? c.name_arabic : c.name_simple}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    type="number"
+                    min={1}
+                    value={memStart}
+                    onChange={(e) => setMemStart(Math.max(1, Number(e.target.value)))}
+                    aria-label={lang === 'ar' ? 'من آية' : 'From Ayah'}
+                    className="min-h-[42px] px-3 rounded-xl bg-[#fdfaf3] dark:bg-[#121f1a] border border-[#0f6b4f]/20 text-xs tabular-nums"
+                  />
+                  <input
+                    type="number"
+                    min={memStart}
+                    value={memEnd}
+                    onChange={(e) => setMemEnd(Math.max(memStart, Number(e.target.value)))}
+                    aria-label={lang === 'ar' ? 'إلى آية' : 'To Ayah'}
+                    className="min-h-[42px] px-3 rounded-xl bg-[#fdfaf3] dark:bg-[#121f1a] border border-[#0f6b4f]/20 text-xs tabular-nums"
+                  />
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setHideVerses(!hideVerses)}
+                    className="min-h-[38px] px-3 rounded-xl border border-[#0f6b4f]/25 text-xs font-semibold flex items-center gap-1.5"
+                  >
+                    {hideVerses ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                    <span>{hideVerses ? copy.showVerses : copy.hideVerses}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setRepeatCount((c) => c + 1)}
+                    className="min-h-[38px] px-3 rounded-xl border border-[#c9a44c]/40 text-xs font-semibold flex items-center gap-1.5 tabular-nums"
+                  >
+                    <Repeat className="w-3.5 h-3.5 text-[#c9a44c]" />
+                    <span>
+                      {copy.repeat}: {formatNumber(repeatCount, lang)}
                     </span>
                   </button>
-                );
-              })}
-            </div>
-          )}
-        </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onAddMemorization(memSurah, memStart, memEnd);
+                      setMemOpen(false);
+                    }}
+                    className="min-h-[38px] px-4 rounded-xl bg-[#0f6b4f] text-white text-xs font-semibold"
+                  >
+                    {lang === 'ar' ? 'حفظ في الجدول' : 'Save Schedule'}
+                  </button>
+                </div>
 
-        {/* Weekly Activity + Library & PWA Install */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
-          <div className="lg:col-span-8 rounded-3xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-5 flex flex-wrap items-center justify-between gap-5">
-            <div className="space-y-1.5 min-w-[180px]">
-              <h2 className="text-xs font-bold text-[#0f6b4f] dark:text-[#c9a44c]">{copy.weeklyActivity}</h2>
+                <div className="space-y-2 max-h-40 overflow-y-auto pt-1" dir="rtl">
+                  {memVerses.map((v) => (
+                    <p
+                      key={v.verse_key}
+                      onClick={() => setHideVerses(false)}
+                      className={`font-quran text-lg leading-loose px-2 py-1 rounded-lg transition-all cursor-pointer ${
+                        hideVerses ? 'blur-sm select-none bg-[#0f6b4f]/10' : ''
+                      }`}
+                    >
+                      {v.text_uthmani} ({v.verse_number})
+                    </p>
+                  ))}
+                </div>
+              </div>
+            ) : memorizationItems.length === 0 ? (
+              <p className="text-xs text-[#5c6862] dark:text-[#98a69f] py-4 text-center">
+                {lang === 'ar'
+                  ? 'أضف نطاق آيات لبدء خطة الحفظ بالتكرار المتباعد.'
+                  : 'Add a verse range to start spaced-repetition memorization.'}
+              </p>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 max-h-52 overflow-y-auto">
+                {memorizationItems.map((item) => {
+                  const ch = chapters.find((c) => c.id === item.surahNumber);
+                  const isReviewing = activeReview?.id === item.id;
+                  return (
+                    <div
+                      key={item.id}
+                      className="rounded-2xl border border-[#0f6b4f]/15 bg-[#f7f3ea] dark:bg-[#0b1411] p-3 space-y-2"
+                    >
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-bold">
+                          {ch ? (lang === 'ar' ? ch.name_arabic : ch.name_simple) : item.surahNumber} ·{' '}
+                          {item.startAyah}-{item.endAyah}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setActiveReview(isReviewing ? null : item)}
+                          className="text-[#0f6b4f] dark:text-[#c9a44c] font-semibold"
+                        >
+                          {item.nextReviewDate}
+                        </button>
+                      </div>
+                      <div className="flex gap-2">
+                        {(['hard', 'good', 'easy'] as const).map((rating) => (
+                          <button
+                            key={rating}
+                            type="button"
+                            onClick={() => onReviewMemorization(item, rating)}
+                            className="min-h-[34px] flex-1 py-1 rounded-lg border border-[#0f6b4f]/20 text-xs font-semibold hover:bg-[#0f6b4f] hover:text-white transition-colors"
+                          >
+                            {copy[rating]}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
+        {trackerTab === 'weekly' && (
+          <div className="flex flex-wrap items-center justify-between gap-5 pt-1">
+            <div className="space-y-1 min-w-[160px]">
               <div className="flex items-baseline gap-2">
-                <span className="text-2xl font-bold tabular-nums">
+                <span className="text-3xl font-bold tabular-nums">
                   {formatNumber(profile.weeklyPages.reduce((s, n) => s + n, 0), lang)}
                 </span>
                 <span className="text-xs text-[#5c6862] dark:text-[#98a69f]">
@@ -1076,28 +1104,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
               })}
             </div>
           </div>
-
-          <div className="lg:col-span-4 rounded-3xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-5 flex flex-col justify-between gap-3">
-            <div className="flex items-center justify-between gap-2">
-              <a
-                href="/library"
-                onClick={(e) => handleLinkNav(e, 'library', '/library')}
-                className="flex items-center gap-2.5 text-sm font-bold text-[#0f6b4f] dark:text-[#c9a44c] hover:underline"
-              >
-                <img src="/assets/aistudio/music_02d469b8.png" alt="المكتبة" className="w-7 h-7 object-contain shrink-0" />
-                <span>{lang === 'ar' ? 'المكتبة والقبلة والتنزيلات' : 'Library, Qibla & Offline'}</span>
-              </a>
-            </div>
-            <button
-              type="button"
-              onClick={() => void shareNourApp(lang)}
-              className="w-full min-h-[44px] px-4 rounded-full border border-[#0f6b4f]/25 bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 text-[#0f6b4f] dark:text-[#c9a44c] text-xs font-bold flex items-center justify-center gap-2 hover:bg-[#0f6b4f]/10 transition-colors"
-            >
-              <Share2 className="w-4 h-4 shrink-0" />
-              <span>{lang === 'ar' ? 'مشاركة تطبيق نور' : 'Share Nour App'}</span>
-            </button>
-          </div>
-        </div>
+        )}
       </section>
     </div>
   );

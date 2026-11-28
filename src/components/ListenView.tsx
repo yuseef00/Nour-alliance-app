@@ -15,6 +15,8 @@ import {
   Radio,
   RefreshCw,
   Search,
+  Shuffle,
+  SlidersHorizontal,
   Star,
   X,
 } from 'lucide-react';
@@ -68,6 +70,7 @@ interface ListenViewProps {
   lastListened?: LastListenedInfo | null;
   audioError?: string | null;
   initialOpenReciterId?: number | null;
+  initialSubTab?: 'reciters' | 'radios' | null;
   onPlayTrack: (track: AudioTrack) => void;
   onTogglePlayPause: () => void;
   onToggleFavoriteRadio: (radio: RadioStation) => void;
@@ -78,6 +81,7 @@ interface ListenViewProps {
   onSetPlaybackQueue?: (tracks: AudioTrack[]) => void;
   onRetryAudio?: () => void;
   onClearInitialReciter?: () => void;
+  onClearInitialSubTab?: () => void;
 }
 
 const FEATURED_KEYWORDS = [
@@ -142,6 +146,7 @@ export const ListenView: React.FC<ListenViewProps> = ({
   lastListened = null,
   audioError = null,
   initialOpenReciterId = null,
+  initialSubTab = null,
   onPlayTrack,
   onTogglePlayPause,
   onToggleFavoriteRadio,
@@ -152,9 +157,10 @@ export const ListenView: React.FC<ListenViewProps> = ({
   onSetPlaybackQueue,
   onRetryAudio,
   onClearInitialReciter,
+  onClearInitialSubTab,
 }) => {
   const copy = t(lang);
-  const [subTab, setSubTab] = useState<'reciters' | 'radios'>('reciters');
+  const [subTab, setSubTab] = useState<'reciters' | 'radios'>(initialSubTab || 'reciters');
   const [reciters, setReciters] = useState<Reciter[]>([]);
   const [radios, setRadios] = useState<RadioStation[]>([]);
   const [qdcReciters, setQdcReciters] = useState<QdcReciter[]>([]);
@@ -170,6 +176,7 @@ export const ListenView: React.FC<ListenViewProps> = ({
   const [favRecitersOnly, setFavRecitersOnly] = useState(false);
   const [favRadiosOnly, setFavRadiosOnly] = useState(false);
   const [offlineSurahsOnly, setOfflineSurahsOnly] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [visibleRecitersCount, setVisibleRecitersCount] = useState(BATCH_SIZE);
 
   // Synced favorite reciters (props preferred, local fallback if standalone)
@@ -254,11 +261,20 @@ export const ListenView: React.FC<ListenViewProps> = ({
     void loadAudioCatalog();
   }, [loadAudioCatalog]);
 
-  // Allow opening a specific reciter directly (e.g. from Library Favorites)
+  useEffect(() => {
+    if (initialSubTab) {
+      setSubTab(initialSubTab);
+      setEnteredProfile(false);
+      onClearInitialSubTab?.();
+    }
+  }, [initialSubTab, onClearInitialSubTab]);
+
+  // Allow opening a specific reciter directly (e.g. from Library Favorites or Home Top Reciters)
   useEffect(() => {
     if (!initialOpenReciterId || reciters.length === 0) return;
     const match = reciters.find((r) => r.id === initialOpenReciterId);
     if (match) {
+      setSubTab('reciters');
       setSelectedReciter(match);
       setSelectedMoshafIdx(0);
       setEnteredProfile(true);
@@ -1137,14 +1153,14 @@ export const ListenView: React.FC<ListenViewProps> = ({
         </div>
       )}
 
-      {/* Main Search + Tabs + Filters */}
+      {/* Main Search + Tabs + Collapsible Filter Panel */}
       <div className="rounded-3xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-4 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex p-1 rounded-full bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/10">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="grid grid-cols-2 p-1 rounded-full bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/10 w-full sm:w-auto">
             <button
               type="button"
               onClick={() => setSubTab('reciters')}
-              className={`min-h-[42px] px-4 rounded-full text-xs font-semibold transition-colors whitespace-nowrap ${
+              className={`min-h-[40px] px-4 rounded-full text-xs font-bold transition-colors whitespace-nowrap ${
                 subTab === 'reciters' ? 'bg-[#0f6b4f] text-white shadow-xs' : 'text-[#5c6862] dark:text-[#98a69f]'
               }`}
             >
@@ -1154,7 +1170,7 @@ export const ListenView: React.FC<ListenViewProps> = ({
             <button
               type="button"
               onClick={() => setSubTab('radios')}
-              className={`min-h-[42px] px-4 rounded-full text-xs font-semibold transition-colors whitespace-nowrap ${
+              className={`min-h-[40px] px-4 rounded-full text-xs font-bold transition-colors whitespace-nowrap ${
                 subTab === 'radios' ? 'bg-[#0f6b4f] text-white shadow-xs' : 'text-[#5c6862] dark:text-[#98a69f]'
               }`}
             >
@@ -1163,8 +1179,8 @@ export const ListenView: React.FC<ListenViewProps> = ({
             </button>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 flex-1 max-w-2xl">
-            <div className="relative flex-1 min-w-[220px]">
+          <div className="flex items-center gap-2 flex-1 w-full sm:w-auto max-w-2xl">
+            <div className="relative flex-1 min-w-0">
               <Search className="w-4 h-4 text-[#5c6862] absolute top-1/2 -translate-y-1/2 start-3.5 pointer-events-none" />
               <input
                 type="text"
@@ -1196,52 +1212,67 @@ export const ListenView: React.FC<ListenViewProps> = ({
               )}
             </div>
 
-            {subTab === 'reciters' ? (
-              <>
+            {(() => {
+              const activeFilterCount =
+                subTab === 'reciters'
+                  ? (riwayaFilter !== 'all' ? 1 : 0) + (letterFilter !== 'all' ? 1 : 0) + (favRecitersOnly ? 1 : 0)
+                  : (radioCategory !== 'all' ? 1 : 0) + (favRadiosOnly ? 1 : 0);
+              return (
                 <button
                   type="button"
-                  onClick={() => setFavRecitersOnly((v) => !v)}
-                  className={`min-h-[44px] px-3.5 rounded-full border text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap ${
-                    favRecitersOnly
-                      ? 'bg-[#c9a44c] border-[#c9a44c] text-[#17211d]'
-                      : 'bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border-[#0f6b4f]/20 hover:border-[#c9a44c]'
+                  onClick={() => setFiltersOpen((o) => !o)}
+                  aria-expanded={filtersOpen}
+                  className={`min-h-[44px] px-3.5 rounded-full border text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+                    filtersOpen || activeFilterCount > 0
+                      ? 'bg-[#0f6b4f]/12 border-[#0f6b4f] text-[#0f6b4f] dark:text-[#c9a44c]'
+                      : 'bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border-[#0f6b4f]/20'
                   }`}
                 >
-                  <Star className={`w-3.5 h-3.5 ${favRecitersOnly ? 'fill-current' : 'text-[#c9a44c]'}`} />
-                  <span>
-                    {lang === 'ar' ? 'المفضلون' : 'Favorites'} ({formatNumber(favoriteReciterIds.length, lang)})
-                  </span>
+                  <SlidersHorizontal className="w-4 h-4" />
+                  <span>{lang === 'ar' ? 'تصفية' : 'Filter'}</span>
+                  {activeFilterCount > 0 && (
+                    <span className="w-5 h-5 rounded-full bg-[#0f6b4f] text-white text-[10px] font-bold flex items-center justify-center tabular-nums">
+                      {formatNumber(activeFilterCount, lang)}
+                    </span>
+                  )}
                 </button>
-                <select
-                  value={riwayaFilter}
-                  onChange={(e) => setRiwayaFilter(e.target.value)}
-                  aria-label={lang === 'ar' ? 'تصفية حسب الرواية' : 'Filter by Riwaya'}
-                  className="min-h-[44px] px-4 rounded-full bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/20 text-xs font-semibold"
-                >
-                  <option value="all">{copy.allRiwayat}</option>
-                  {riwayaOptions.map((r) => (
-                    <option key={r} value={r}>
-                      {r}
-                    </option>
-                  ))}
-                </select>
-              </>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setFavRadiosOnly((v) => !v)}
-                className={`min-h-[44px] px-3.5 rounded-full border text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap ${
-                  favRadiosOnly
-                    ? 'bg-[#c9a44c] border-[#c9a44c] text-[#17211d]'
-                    : 'bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border-[#0f6b4f]/20 hover:border-[#c9a44c]'
-                }`}
-              >
-                <Heart className={`w-3.5 h-3.5 ${favRadiosOnly ? 'fill-current' : 'text-[#c9a44c]'}`} />
-                <span>
-                  {lang === 'ar' ? 'المفضلة فقط' : 'Favorites Only'} ({formatNumber(favoriteRadios.length, lang)})
-                </span>
-              </button>
-            )}
+              );
+            })()}
+
+            <button
+              type="button"
+              disabled={subTab === 'reciters' ? reciters.length === 0 : filteredRadios.length === 0}
+              onClick={() => {
+                if (subTab === 'reciters') {
+                  const pool = filteredReciters.length > 0 ? filteredReciters : reciters;
+                  const rec = pool[Math.floor(Math.random() * pool.length)];
+                  const moshaf = rec?.moshaf[0];
+                  if (!rec || !moshaf) return;
+                  const sList = moshaf.surah_list
+                    ? moshaf.surah_list.split(',').map((s) => Number(s.trim())).filter(Boolean)
+                    : chapters.map((c) => c.id);
+                  const pickedSurah = sList[Math.floor(Math.random() * sList.length)] || 1;
+                  handlePlaySurahWithQueue(rec, moshaf, pickedSurah, sList);
+                } else {
+                  const pool = filteredRadios.length > 0 ? filteredRadios : radios;
+                  const picked = pool[Math.floor(Math.random() * pool.length)];
+                  if (!picked) return;
+                  const reciterHint = extractRadioReciterHint(picked.name);
+                  onPlayTrack({
+                    id: `radio_${picked.id}`,
+                    type: 'radio',
+                    title: picked.name,
+                    subtitle: reciterHint || (lang === 'ar' ? 'إذاعة القرآن المباشرة' : copy.radios),
+                    url: picked.url,
+                  });
+                }
+              }}
+              aria-label={lang === 'ar' ? 'تشغيل عشوائي' : 'Shuffle'}
+              className="w-11 h-11 sm:w-auto sm:px-3.5 rounded-full bg-[#c9a44c] text-[#17211d] text-xs font-bold flex items-center justify-center gap-1.5 hover:brightness-105 transition-all whitespace-nowrap disabled:opacity-50 shrink-0"
+            >
+              <Shuffle className="w-4 h-4" />
+              <span className="hidden sm:inline">{lang === 'ar' ? 'عشوائي' : 'Shuffle'}</span>
+            </button>
           </div>
         </div>
 
@@ -1272,66 +1303,117 @@ export const ListenView: React.FC<ListenViewProps> = ({
           </div>
         )}
 
-        {/* Alphabet Quick Filter Strip for Reciters */}
-        {!loading && subTab === 'reciters' && letterOptions.length > 0 && (
-          <div className="flex items-center gap-1.5 overflow-x-auto pt-1 pb-1">
-            <button
-              type="button"
-              onClick={() => setLetterFilter('all')}
-              className={`min-h-[38px] px-3.5 rounded-full text-xs font-bold shrink-0 transition-all whitespace-nowrap ${
-                letterFilter === 'all'
-                  ? 'bg-[#0f6b4f] text-white ring-2 ring-[#c9a44c]/70 shadow-xs'
-                  : 'bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/15 text-[#5c6862] dark:text-[#98a69f]'
-              }`}
-            >
-              {lang === 'ar' ? 'كل القراء' : 'All Reciters'}
-            </button>
-            {letterOptions.map((ltr) => {
-              const active = letterFilter === ltr;
-              return (
+        {/* Collapsible Filters Drawer for Reciters */}
+        {filtersOpen && !loading && subTab === 'reciters' && (
+          <div className="pt-3 border-t border-[#0f6b4f]/10 space-y-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setFavRecitersOnly((v) => !v)}
+                className={`min-h-[40px] px-3.5 rounded-full border text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                  favRecitersOnly
+                    ? 'bg-[#c9a44c] border-[#c9a44c] text-[#17211d]'
+                    : 'bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border-[#0f6b4f]/20 hover:border-[#c9a44c]'
+                }`}
+              >
+                <Star className={`w-3.5 h-3.5 ${favRecitersOnly ? 'fill-current' : 'text-[#c9a44c]'}`} />
+                <span>
+                  {lang === 'ar' ? 'المفضلون' : 'Favorites'} ({formatNumber(favoriteReciterIds.length, lang)})
+                </span>
+              </button>
+
+              <select
+                value={riwayaFilter}
+                onChange={(e) => setRiwayaFilter(e.target.value)}
+                aria-label={lang === 'ar' ? 'تصفية حسب الرواية' : 'Filter by Riwaya'}
+                className="min-h-[40px] px-4 rounded-full bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/20 text-xs font-semibold flex-1 sm:flex-initial"
+              >
+                <option value="all">{copy.allRiwayat}</option>
+                {riwayaOptions.map((r) => (
+                  <option key={r} value={r}>
+                    {r}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {letterOptions.length > 0 && (
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
                 <button
-                  key={ltr}
                   type="button"
-                  onClick={() => setLetterFilter((prev) => (prev === ltr ? 'all' : ltr))}
-                  className={`min-w-[38px] h-9 px-2 rounded-full text-xs font-bold shrink-0 transition-all ${
-                    active
-                      ? 'bg-[#0f6b4f] text-white ring-2 ring-[#c9a44c]/70 shadow-xs'
-                      : 'bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/15 text-[#5c6862] dark:text-[#98a69f] hover:border-[#c9a44c]'
+                  onClick={() => setLetterFilter('all')}
+                  className={`min-h-[36px] px-3 rounded-full text-xs font-bold shrink-0 transition-all whitespace-nowrap ${
+                    letterFilter === 'all'
+                      ? 'bg-[#0f6b4f] text-white'
+                      : 'bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/15 text-[#5c6862] dark:text-[#98a69f]'
                   }`}
                 >
-                  {ltr}
+                  {lang === 'ar' ? 'كل الحروف' : 'All'}
                 </button>
-              );
-            })}
+                {letterOptions.map((ltr) => {
+                  const active = letterFilter === ltr;
+                  return (
+                    <button
+                      key={ltr}
+                      type="button"
+                      onClick={() => setLetterFilter((prev) => (prev === ltr ? 'all' : ltr))}
+                      className={`min-w-[36px] h-9 px-2 rounded-full text-xs font-bold shrink-0 transition-all ${
+                        active
+                          ? 'bg-[#0f6b4f] text-white'
+                          : 'bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/15 text-[#5c6862] dark:text-[#98a69f] hover:border-[#c9a44c]'
+                      }`}
+                    >
+                      {ltr}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
 
-        {/* Radio Category Filter Chips */}
-        {!loading && subTab === 'radios' && (
-          <div className="flex items-center gap-1.5 overflow-x-auto pt-1 pb-1">
-            {(
-              [
-                { id: 'all', label: lang === 'ar' ? 'الكل' : 'All' },
-                { id: 'quran', label: lang === 'ar' ? 'إذاعات القرآن' : 'Quran Radios' },
-                { id: 'haramain', label: lang === 'ar' ? 'إذاعات الحرم' : 'Haramain' },
-                { id: 'murattal', label: lang === 'ar' ? 'تلاوات مرتلة' : 'Murattal' },
-                { id: 'mujawwad', label: lang === 'ar' ? 'تلاوات مجودة' : 'Mujawwad' },
-                { id: 'riwayat', label: lang === 'ar' ? 'روايات القرآن' : 'Riwayat' },
-              ] as const
-            ).map((cat) => (
+        {/* Collapsible Filters Drawer for Radios */}
+        {filtersOpen && !loading && subTab === 'radios' && (
+          <div className="pt-3 border-t border-[#0f6b4f]/10 space-y-2.5">
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
               <button
-                key={cat.id}
                 type="button"
-                onClick={() => setRadioCategory(cat.id)}
-                className={`min-h-[38px] px-3.5 rounded-full text-xs font-bold shrink-0 whitespace-nowrap transition-all ${
-                  radioCategory === cat.id
-                    ? 'bg-[#0f6b4f] text-white ring-2 ring-[#c9a44c]/70'
-                    : 'bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/15 text-[#5c6862] dark:text-[#98a69f]'
+                onClick={() => setFavRadiosOnly((v) => !v)}
+                className={`min-h-[38px] px-3.5 rounded-full border text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+                  favRadiosOnly
+                    ? 'bg-[#c9a44c] border-[#c9a44c] text-[#17211d]'
+                    : 'bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border-[#0f6b4f]/20 hover:border-[#c9a44c]'
                 }`}
               >
-                {cat.label}
+                <Heart className={`w-3.5 h-3.5 ${favRadiosOnly ? 'fill-current' : 'text-[#c9a44c]'}`} />
+                <span>
+                  {lang === 'ar' ? 'المفضلة' : 'Favorites'} ({formatNumber(favoriteRadios.length, lang)})
+                </span>
               </button>
-            ))}
+              {(
+                [
+                  { id: 'all', label: lang === 'ar' ? 'الكل' : 'All' },
+                  { id: 'quran', label: lang === 'ar' ? 'إذاعات القرآن' : 'Quran' },
+                  { id: 'haramain', label: lang === 'ar' ? 'الحرمين' : 'Haramain' },
+                  { id: 'murattal', label: lang === 'ar' ? 'مرتلة' : 'Murattal' },
+                  { id: 'mujawwad', label: lang === 'ar' ? 'مجودة' : 'Mujawwad' },
+                  { id: 'riwayat', label: lang === 'ar' ? 'روايات' : 'Riwayat' },
+                ] as const
+              ).map((cat) => (
+                <button
+                  key={cat.id}
+                  type="button"
+                  onClick={() => setRadioCategory(cat.id)}
+                  className={`min-h-[38px] px-3.5 rounded-full text-xs font-bold shrink-0 whitespace-nowrap transition-all ${
+                    radioCategory === cat.id
+                      ? 'bg-[#0f6b4f] text-white'
+                      : 'bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/15 text-[#5c6862] dark:text-[#98a69f]'
+                  }`}
+                >
+                  {cat.label}
+                </button>
+              ))}
+            </div>
           </div>
         )}
       </div>
@@ -1584,8 +1666,8 @@ export const ListenView: React.FC<ListenViewProps> = ({
                               ? 'مباشر الآن'
                               : 'Live now'
                             : lang === 'ar'
-                            ? 'متاح للبث'
-                            : 'Ready'}
+                            ? 'بث حي مباشر 24/7'
+                            : 'Live 24/7'}
                         </span>
                         {reciterHint && (
                           <>

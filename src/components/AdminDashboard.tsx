@@ -34,6 +34,7 @@ import {
   auth,
   checkIsAdmin,
   DEFAULT_APP_APPEARANCE,
+  deleteReciterPortrait,
   deleteVisitRecord,
   fetchAdminAnalytics,
   fetchAdminRoles,
@@ -43,11 +44,18 @@ import {
   removeAdminRole,
   ROOT_ADMIN_EMAIL,
   sanitizeAppearanceUrl,
+  sanitizeReciterPhotoUrl,
   signInEmail,
   signInGoogle,
   subscribeToAuth,
+  subscribeToReciterPortraits,
   updateAppAppearance,
+  upsertReciterPortrait,
 } from '../services/firebase';
+import { fetchReciters } from '../services/mp3QuranApi';
+import { setCustomReciterPortraitsMap } from '../services/reciterPortraits';
+import { Reciter } from '../types/nour';
+import { ReciterAvatar } from './ReciterAvatar';
 import { formatNumber } from '../i18n/translations';
 
 interface AdminDashboardProps {
@@ -56,7 +64,7 @@ interface AdminDashboardProps {
   onExitAdmin: () => void;
 }
 
-type AdminTab = 'analytics' | 'users' | 'appearance' | 'admins';
+type AdminTab = 'analytics' | 'users' | 'reciters' | 'appearance' | 'admins';
 type TimeframeFilter = 'today' | '7d' | 'all';
 type DeviceFilter = 'all' | 'mobile' | 'tablet' | 'desktop';
 
@@ -176,6 +184,48 @@ async function compressImageFileToDataUrl(file: File): Promise<string> {
   });
 }
 
+async function compressReciterAvatarToDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Failed to read image file'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('Invalid image file'));
+      img.onload = () => {
+        const size = 320;
+        const canvas = document.createElement('canvas');
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          reject(new Error('Canvas unavailable'));
+          return;
+        }
+        // Center-crop square keeping upper portrait framing
+        const minSide = Math.min(img.width, img.height);
+        const sx = Math.max(0, (img.width - minSide) / 2);
+        const sy = Math.max(0, Math.min(img.height - minSide, (img.height - minSide) * 0.2));
+        ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
+
+        let dataUrl = canvas.toDataURL('image/webp', 0.82);
+        if (!dataUrl.startsWith('data:image/webp') || dataUrl.length > 150000) {
+          dataUrl = canvas.toDataURL('image/jpeg', 0.82);
+        }
+        if (dataUrl.length > 170000) {
+          dataUrl = canvas.toDataURL('image/jpeg', 0.65);
+        }
+        if (dataUrl.length > 178000) {
+          reject(new Error('Image too large after compression'));
+          return;
+        }
+        resolve(dataUrl);
+      };
+      img.src = String(reader.result || '');
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
 export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   lang,
   currentAppearance,
@@ -220,6 +270,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [savingAppearance, setSavingAppearance] = useState(false);
   const [appearanceNotice, setAppearanceNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
+  // Reciter Portraits Manager State
+  const [recitersList, setRecitersList] = useState<Reciter[]>([]);
+  const [loadingReciters, setLoadingReciters] = useState(false);
+  const [reciterSearch, setReciterSearch] = useState('');
+  const [reciterPhotoFilter, setReciterPhotoFilter] = useState<'all' | 'custom' | 'default'>('all');
+  const [recitersVisibleCount, setRecitersVisibleCount] = useState(30);
+  const [customPortraits, setCustomPortraits] = useState<Record<number, string>>({});
+  const [reciterUrlDrafts, setReciterUrlDrafts] = useState<Record<number, string>>({});
+  const [openUrlEditorId, setOpenUrlEditorId] = useState<number | null>(null);
+  const [savingReciterId, setSavingReciterId] = useState<number | null>(null);
+  const [reciterNotice, setReciterNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
   const isRootAdmin = Boolean(user?.emailVerified && user.email === ROOT_ADMIN_EMAIL);
 
   useEffect(() => {
@@ -236,6 +298,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     });
     return unsub;
   }, []);
+
+  useEffect(() => {
+    if (!isAdmin) return;
+    return subscribeToReciterPortraits((nextMap) => {
+      setCustomPortraits(nextMap);
+      setCustomReciterPortraitsMap(nextMap);
+    });
+  }, [isAdmin]);
 
   const loadAnalytics = useCallback(async () => {
     if (!isAdmin) return;
@@ -267,12 +337,26 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }
   }, [isAdmin, isRootAdmin]);
 
+  const loadRecitersDirectory = useCallback(async () => {
+    if (!isAdmin) return;
+    setLoadingReciters(true);
+    try {
+      const list = await fetchReciters(lang);
+      setRecitersList(list);
+    } catch {
+      // Keep previous list if offline
+    } finally {
+      setLoadingReciters(false);
+    }
+  }, [isAdmin, lang]);
+
   useEffect(() => {
     if (isAdmin) {
       void loadAnalytics();
       void loadUsersAndAdmins();
+      void loadRecitersDirectory();
     }
-  }, [isAdmin, loadAnalytics, loadUsersAndAdmins]);
+  }, [isAdmin, loadAnalytics, loadUsersAndAdmins, loadRecitersDirectory]);
 
   const handleAdminGoogleLogin = async () => {
     setAuthError(null);
@@ -394,6 +478,109 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }
   };
 
+  const handleUploadReciterPhoto = async (
+    reciter: Reciter,
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setReciterNotice(null);
+    setSavingReciterId(reciter.id);
+    try {
+      const dataUrl = await compressReciterAvatarToDataUrl(file);
+      const savedUrl = await upsertReciterPortrait(reciter.id, dataUrl);
+      setCustomPortraits((prev) => {
+        const next = { ...prev, [reciter.id]: savedUrl };
+        setCustomReciterPortraitsMap(next);
+        return next;
+      });
+      setOpenUrlEditorId(null);
+      setReciterNotice({
+        type: 'ok',
+        text:
+          lang === 'ar'
+            ? `تم حفظ صورة القارئ «${reciter.name}» وتطبيقها في التطبيق.`
+            : `Saved portrait for ${reciter.name}.`,
+      });
+    } catch (err) {
+      setReciterNotice({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Failed to upload reciter portrait',
+      });
+    } finally {
+      setSavingReciterId(null);
+    }
+  };
+
+  const handleSaveReciterUrl = async (reciter: Reciter) => {
+    const raw = (reciterUrlDrafts[reciter.id] || '').trim();
+    const safe = sanitizeReciterPhotoUrl(raw);
+    if (!safe) {
+      setReciterNotice({
+        type: 'err',
+        text:
+          lang === 'ar'
+            ? 'يرجى إدخال رابط HTTPS مباشر وصالح لصورة القارئ.'
+            : 'Please enter a valid HTTPS image URL.',
+      });
+      return;
+    }
+    setReciterNotice(null);
+    setSavingReciterId(reciter.id);
+    try {
+      const savedUrl = await upsertReciterPortrait(reciter.id, safe);
+      setCustomPortraits((prev) => {
+        const next = { ...prev, [reciter.id]: savedUrl };
+        setCustomReciterPortraitsMap(next);
+        return next;
+      });
+      setOpenUrlEditorId(null);
+      setReciterNotice({
+        type: 'ok',
+        text:
+          lang === 'ar'
+            ? `تم تحديث صورة القارئ «${reciter.name}» بنجاح.`
+            : `Updated portrait for ${reciter.name}.`,
+      });
+    } catch (err) {
+      setReciterNotice({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Failed to save reciter portrait URL',
+      });
+    } finally {
+      setSavingReciterId(null);
+    }
+  };
+
+  const handleDeleteReciterPhoto = async (reciter: Reciter) => {
+    setReciterNotice(null);
+    setSavingReciterId(reciter.id);
+    try {
+      await deleteReciterPortrait(reciter.id);
+      setCustomPortraits((prev) => {
+        const next = { ...prev };
+        delete next[reciter.id];
+        setCustomReciterPortraitsMap(next);
+        return next;
+      });
+      setReciterNotice({
+        type: 'ok',
+        text:
+          lang === 'ar'
+            ? `تمت استعادة الصورة الافتراضية للقارئ «${reciter.name}».`
+            : `Restored default portrait for ${reciter.name}.`,
+      });
+    } catch (err) {
+      setReciterNotice({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Failed to reset portrait',
+      });
+    } finally {
+      setSavingReciterId(null);
+    }
+  };
+
   // Filtered Visits for Analytics Tab
   const todayStr = new Date().toISOString().slice(0, 10);
   const sevenDaysAgoMs = Date.now() - 7 * 86400000;
@@ -481,6 +668,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         u.uid.toLowerCase().includes(q)
     );
   }, [usersList, usersSearch]);
+
+  const filteredAdminReciters = useMemo(() => {
+    const q = reciterSearch.trim().toLowerCase();
+    return recitersList.filter((r) => {
+      const hasCustom = Boolean(customPortraits[r.id]);
+      if (reciterPhotoFilter === 'custom' && !hasCustom) return false;
+      if (reciterPhotoFilter === 'default' && hasCustom) return false;
+      if (!q) return true;
+      return r.name.toLowerCase().includes(q) || String(r.id) === q;
+    });
+  }, [recitersList, reciterSearch, reciterPhotoFilter, customPortraits]);
+
+  const customPortraitsCount = Object.keys(customPortraits).length;
 
   const exportCsv = () => {
     const header = ['visitId', 'country', 'countryCode', 'city', 'deviceType', 'language', 'path', 'createdAt'];
@@ -601,6 +801,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const tabs: { id: AdminTab; labelAr: string; labelEn: string }[] = [
     { id: 'analytics', labelAr: 'التحليلات والزيارات', labelEn: 'Analytics' },
     { id: 'users', labelAr: 'المستخدمون', labelEn: 'Users' },
+    { id: 'reciters', labelAr: 'صور القراء', labelEn: 'Reciter Photos' },
     { id: 'appearance', labelAr: 'خلفية التطبيق', labelEn: 'Appearance' },
     ...(isRootAdmin ? [{ id: 'admins' as const, labelAr: 'إدارة المشرفين', labelEn: 'Admins' }] : []),
   ];
@@ -1040,6 +1241,231 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   </tbody>
                 </table>
               </div>
+            )}
+          </div>
+        )}
+
+        {/* TAB: RECITER PORTRAITS MANAGER */}
+        {activeTab === 'reciters' && (
+          <div className="rounded-3xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-6 space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-bold flex items-center gap-2">
+                  <ImageIcon className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c]" />
+                  <span>{lang === 'ar' ? 'إدارة صور القراء' : 'Manage Reciter Portraits'}</span>
+                </h2>
+                <p className="text-xs text-[#5c6862] dark:text-[#98a69f]">
+                  {lang === 'ar'
+                    ? `ارفع صورة من جهازك أو أضف رابط HTTPS لكل قارئ لتظهر فوراً لجميع المستخدمين (${formatNumber(customPortraitsCount, lang)} مخصصة من ${formatNumber(recitersList.length, lang)})`
+                    : `Upload or link a custom photo for any reciter (${customPortraitsCount} custom of ${recitersList.length})`}
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="relative min-w-[220px]">
+                  <Search className="w-4 h-4 text-[#5c6862] absolute top-1/2 -translate-y-1/2 start-3" />
+                  <input
+                    type="text"
+                    value={reciterSearch}
+                    onChange={(e) => {
+                      setReciterSearch(e.target.value);
+                      setRecitersVisibleCount(30);
+                    }}
+                    placeholder={lang === 'ar' ? 'ابحث باسم القارئ أو رقمه...' : 'Search reciter name or ID...'}
+                    className="w-full min-h-[38px] ps-9 pe-4 rounded-full bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/20 text-xs"
+                  />
+                </div>
+
+                <div className="flex p-1 rounded-full bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/15">
+                  {(
+                    [
+                      { id: 'all', ar: 'الكل', en: 'All' },
+                      { id: 'custom', ar: 'بصورة مخصصة', en: 'Custom' },
+                      { id: 'default', ar: 'افتراضي', en: 'Default' },
+                    ] as const
+                  ).map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => {
+                        setReciterPhotoFilter(f.id);
+                        setRecitersVisibleCount(30);
+                      }}
+                      className={`px-3 py-1 rounded-full text-[11px] font-bold transition-colors ${
+                        reciterPhotoFilter === f.id
+                          ? 'bg-[#0f6b4f] text-white'
+                          : 'text-[#5c6862] dark:text-[#98a69f]'
+                      }`}
+                    >
+                      {lang === 'ar' ? f.ar : f.en}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {reciterNotice && (
+              <div
+                className={`rounded-xl px-4 py-2.5 text-xs font-semibold border ${
+                  reciterNotice.type === 'ok'
+                    ? 'bg-[#0f6b4f]/12 border-[#0f6b4f]/30 text-[#0f6b4f] dark:text-[#34d399]'
+                    : 'bg-red-500/10 border-red-500/30 text-red-600 dark:text-red-300'
+                }`}
+              >
+                {reciterNotice.text}
+              </div>
+            )}
+
+            {loadingReciters && recitersList.length === 0 ? (
+              <p className="text-xs text-[#5c6862] py-10 text-center">
+                {lang === 'ar' ? 'جاري تحميل قائمة القراء...' : 'Loading reciters...'}
+              </p>
+            ) : filteredAdminReciters.length === 0 ? (
+              <p className="text-xs text-[#5c6862] py-10 text-center">
+                {lang === 'ar' ? 'لا يوجد قراء مطابقون.' : 'No matching reciters.'}
+              </p>
+            ) : (
+              <>
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                  {filteredAdminReciters.slice(0, recitersVisibleCount).map((reciter) => {
+                    const hasCustom = Boolean(customPortraits[reciter.id]);
+                    const isBusy = savingReciterId === reciter.id;
+                    const isUrlOpen = openUrlEditorId === reciter.id;
+
+                    return (
+                      <div
+                        key={reciter.id}
+                        className={`rounded-2xl border p-4 space-y-3 transition-colors ${
+                          hasCustom
+                            ? 'bg-[#0f6b4f]/8 border-[#0f6b4f]/30 dark:border-[#c9a44c]/40'
+                            : 'bg-[#f7f3ea]/75 dark:bg-[#0b1411]/75 border-[#0f6b4f]/12'
+                        }`}
+                      >
+                        <div className="flex items-center gap-3">
+                          <ReciterAvatar name={reciter.name} reciterId={reciter.id} size="lg" active={hasCustom} />
+                          <div className="min-w-0 flex-1 space-y-0.5">
+                            <p className="text-sm font-bold truncate">{reciter.name}</p>
+                            <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f] tabular-nums">
+                              ID: {formatNumber(reciter.id, lang)} ·{' '}
+                              <span
+                                className={
+                                  hasCustom
+                                    ? 'font-bold text-[#0f6b4f] dark:text-[#c9a44c]'
+                                    : ''
+                                }
+                              >
+                                {hasCustom
+                                  ? lang === 'ar'
+                                    ? 'صورة مخصصة ✓'
+                                    : 'Custom ✓'
+                                  : lang === 'ar'
+                                  ? 'صورة افتراضية'
+                                  : 'Default'}
+                              </span>
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          <label
+                            className={`min-h-[36px] px-3 rounded-full bg-[#0f6b4f] text-white text-[11px] font-bold flex items-center gap-1.5 cursor-pointer hover:bg-[#0a4e39] ${
+                              isBusy ? 'opacity-60 pointer-events-none' : ''
+                            }`}
+                          >
+                            <Upload className="w-3.5 h-3.5" />
+                            <span>
+                              {isBusy
+                                ? lang === 'ar'
+                                  ? 'جاري الحفظ...'
+                                  : 'Saving...'
+                                : lang === 'ar'
+                                ? 'رفع صورة'
+                                : 'Upload'}
+                            </span>
+                            <input
+                              type="file"
+                              accept="image/png,image/jpeg,image/webp"
+                              onChange={(e) => void handleUploadReciterPhoto(reciter, e)}
+                              className="sr-only"
+                            />
+                          </label>
+
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => {
+                              setOpenUrlEditorId(isUrlOpen ? null : reciter.id);
+                              setReciterUrlDrafts((prev) => ({
+                                ...prev,
+                                [reciter.id]:
+                                  prev[reciter.id] ??
+                                  (customPortraits[reciter.id]?.startsWith('https://')
+                                    ? customPortraits[reciter.id]
+                                    : ''),
+                              }));
+                            }}
+                            className="min-h-[36px] px-3 rounded-full border border-[#0f6b4f]/25 text-[11px] font-semibold hover:bg-[#0f6b4f]/10"
+                          >
+                            {lang === 'ar' ? 'رابط صورة' : 'URL'}
+                          </button>
+
+                          {hasCustom && (
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => void handleDeleteReciterPhoto(reciter)}
+                              aria-label={lang === 'ar' ? 'حذف الصورة المخصصة' : 'Remove custom photo'}
+                              className="min-h-[36px] px-3 rounded-full border border-red-500/25 text-red-600 dark:text-red-400 text-[11px] font-semibold flex items-center gap-1 hover:bg-red-500/10"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                              <span>{lang === 'ar' ? 'حذف' : 'Reset'}</span>
+                            </button>
+                          )}
+                        </div>
+
+                        {isUrlOpen && (
+                          <div className="flex items-center gap-1.5 pt-1">
+                            <input
+                              type="url"
+                              value={reciterUrlDrafts[reciter.id] || ''}
+                              onChange={(e) =>
+                                setReciterUrlDrafts((prev) => ({
+                                  ...prev,
+                                  [reciter.id]: e.target.value,
+                                }))
+                              }
+                              placeholder="https://..."
+                              className="flex-1 min-w-0 min-h-[36px] px-3 rounded-full bg-[#fdfaf3] dark:bg-[#121f1a] border border-[#0f6b4f]/20 text-[11px]"
+                            />
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => void handleSaveReciterUrl(reciter)}
+                              className="min-h-[36px] px-3.5 rounded-full bg-[#c9a44c] text-[#17211d] text-[11px] font-bold shrink-0"
+                            >
+                              {lang === 'ar' ? 'حفظ' : 'Save'}
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {filteredAdminReciters.length > recitersVisibleCount && (
+                  <div className="pt-2 flex justify-center">
+                    <button
+                      type="button"
+                      onClick={() => setRecitersVisibleCount((c) => c + 30)}
+                      className="min-h-[40px] px-6 rounded-full border border-[#0f6b4f]/25 text-xs font-bold text-[#0f6b4f] dark:text-[#c9a44c] hover:bg-[#0f6b4f]/10"
+                    >
+                      {lang === 'ar'
+                        ? `عرض المزيد (${formatNumber(filteredAdminReciters.length - recitersVisibleCount, lang)})`
+                        : `Show More (${filteredAdminReciters.length - recitersVisibleCount})`}
+                    </button>
+                  </div>
+                )}
+              </>
             )}
           </div>
         )}

@@ -100,7 +100,52 @@ export function getReciterPortraitStyle(reciterName: string, reciterId?: number)
   return ALL_STYLES[hash % ALL_STYLES.length];
 }
 
+export const RECITER_PORTRAITS_UPDATED_EVENT = 'nour:reciter-portraits-updated';
+const CUSTOM_PORTRAITS_STORAGE_KEY = 'nour_custom_reciter_portraits_v1';
+
+let customPortraitsMap: Record<number, string> = (() => {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = localStorage.getItem(CUSTOM_PORTRAITS_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, string>;
+    const clean: Record<number, string> = {};
+    Object.entries(parsed).forEach(([k, v]) => {
+      const id = Number(k);
+      if (Number.isInteger(id) && id >= 1 && typeof v === 'string' && v.length >= 8) {
+        clean[id] = v;
+      }
+    });
+    return clean;
+  } catch {
+    return {};
+  }
+})();
+
+export function setCustomReciterPortraitsMap(nextMap: Record<number, string>): void {
+  customPortraitsMap = { ...nextMap };
+  if (typeof window !== 'undefined') {
+    try {
+      localStorage.setItem(CUSTOM_PORTRAITS_STORAGE_KEY, JSON.stringify(customPortraitsMap));
+    } catch {
+      // Ignore storage quota errors cleanly
+    }
+    window.dispatchEvent(new CustomEvent(RECITER_PORTRAITS_UPDATED_EVENT));
+  }
+}
+
+export function getCustomReciterPortraitsMap(): Record<number, string> {
+  return customPortraitsMap;
+}
+
+export function getCustomReciterPortraitUrl(reciterId?: number): string | null {
+  if (typeof reciterId !== 'number' || !Number.isInteger(reciterId)) return null;
+  return customPortraitsMap[reciterId] || null;
+}
+
 export function getReciterPortraitUrl(reciterName: string, reciterId?: number): string {
+  const custom = getCustomReciterPortraitUrl(reciterId);
+  if (custom) return custom;
   const style = getReciterPortraitStyle(reciterName, reciterId);
   return PORTRAIT_ASSETS[style];
 }
@@ -112,3 +157,4 @@ export function getReciterInitials(reciterName: string): string {
   if (parts.length === 1) return parts[0].slice(0, 2);
   return `${parts[0].charAt(0)}${parts[1].charAt(0)}`;
 }
+

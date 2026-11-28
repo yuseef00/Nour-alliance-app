@@ -146,15 +146,17 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
           </div>
 
           <div className="flex flex-col items-center text-center gap-4 my-auto py-4">
-            <ReciterAvatar
-              name={track.reciterName || track.subtitle}
-              reciterId={track.reciterId}
-              size="xl"
-              active={isPlaying}
-              className="w-28 h-28 ring-4 ring-[#c9a44c]/50"
-            />
-            <div className="space-y-1 max-w-sm">
-              <h2 className="text-xl font-bold leading-snug">{track.title}</h2>
+            <div className="relative">
+              <ReciterAvatar
+                name={track.reciterName || track.subtitle}
+                reciterId={track.reciterId}
+                size="xl"
+                active={isPlaying}
+                className="w-32 h-32 ring-4 ring-[#c9a44c]/60 shadow-2xl"
+              />
+            </div>
+            <div className="space-y-1.5 max-w-sm px-2">
+              <h2 className="text-2xl font-bold leading-snug">{track.title}</h2>
               <p className="text-sm text-[#f7f3ea]/80">{track.reciterName || track.subtitle}</p>
             </div>
 
@@ -373,7 +375,7 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
       )}
 
       {/* Persistent Docked Player (Compact on Mobile, Full Controls on Desktop) */}
-      <div className={`${mobileMinimized ? 'hidden lg:block' : ''} relative rounded-2xl crystal-dock text-[#f7f3ea] border border-[#c9a44c]/45 px-2.5 py-1.5 sm:px-4 sm:py-3 space-y-1 transition-all`}>
+      <div className={`${mobileMinimized ? 'hidden lg:block' : ''} relative rounded-2xl crystal-dock text-[#f7f3ea] border border-[#c9a44c]/50 px-3 py-2 sm:px-4 sm:py-3 space-y-1.5 shadow-xl transition-all`}>
         {/* Desktop Expandable Queue Popover */}
         {queueOpen && queue.length > 0 && (
           <div className="absolute bottom-full mb-2 end-0 w-72 sm:w-80 max-h-64 overflow-y-auto rounded-2xl crystal-dock border border-[#c9a44c]/45 p-3 shadow-2xl space-y-1.5 z-50">

@@ -158,7 +158,7 @@ export interface LastListenedInfo {
 
 export interface AdhkarItem {
   id: string;
-  category: 'morning' | 'evening';
+  category: 'morning' | 'evening' | 'ruqyah';
   arabic: string;
   translation: string;
   reference: string;
@@ -206,4 +206,9 @@ export interface RegisteredUserSummary {
   createdAt?: string;
 }
 
-
+export interface ReciterPortraitRecord {
+  reciterId: number;
+  photoUrl: string;
+  updatedBy?: string;
+  updatedAt?: string;
+}

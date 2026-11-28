@@ -1197,4 +1197,123 @@ export async function removeAdminRole(uid: string): Promise<void> {
   }
 }
 
+export function sanitizeReciterPhotoUrl(rawUrl: string): string {
+  const trimmed = rawUrl.trim();
+  if (!trimmed || trimmed.length < 8) return '';
+  if (/^https:\/\/[^\s]+$/i.test(trimmed)) {
+    return trimmed.slice(0, 1000);
+  }
+  if (/^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/i.test(trimmed)) {
+    if (trimmed.length <= 180000) return trimmed;
+    return '';
+  }
+  return '';
+}
+
+export function subscribeToReciterPortraits(
+  cb: (portraits: Record<number, string>) => void
+): () => void {
+  let cancelled = false;
+  let unsub: (() => void) | null = null;
+
+  void connectionReadyPromise.then((sdkReachable) => {
+    if (cancelled || !sdkReachable) return;
+    const q = query(collection(db, 'reciterPortraits'), where('reciterId', '>=', 1));
+    unsub = onSnapshot(
+      q,
+      (snap) => {
+        if (cancelled) return;
+        const nextMap: Record<number, string> = {};
+        snap.docs.forEach((d) => {
+          const data = d.data();
+          const reciterId = Number(data.reciterId || d.id);
+          const safeUrl = sanitizeReciterPhotoUrl(String(data.photoUrl || ''));
+          if (Number.isInteger(reciterId) && reciterId >= 1 && safeUrl) {
+            nextMap[reciterId] = safeUrl;
+          }
+        });
+        cb(nextMap);
+      },
+      (error) => {
+        console.warn('Reciter portraits subscription warning:', error);
+      }
+    );
+  });
+
+  return () => {
+    cancelled = true;
+    unsub?.();
+  };
+}
+
+export async function upsertReciterPortrait(reciterId: number, rawPhotoUrl: string): Promise<string> {
+  if (!auth.currentUser || !auth.currentUser.emailVerified) {
+    throw new Error('Verified admin authentication required');
+  }
+  const cleanId = Math.round(Number(reciterId));
+  if (!Number.isInteger(cleanId) || cleanId < 1 || cleanId > 100000) {
+    throw new Error('Invalid reciter ID');
+  }
+  const safeUrl = sanitizeReciterPhotoUrl(rawPhotoUrl);
+  if (!safeUrl) {
+    throw new Error('Invalid HTTPS URL or unsupported/oversized image file');
+  }
+  const docId = String(cleanId);
+  assertValidId(docId);
+  const path = `reciterPortraits/${docId}`;
+  const ref = doc(db, 'reciterPortraits', docId);
+  try {
+    const snap = await getDoc(ref);
+    if (snap.exists()) {
+      await updateDoc(ref, {
+        photoUrl: safeUrl,
+        updatedBy: auth.currentUser.uid,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(ref, {
+        reciterId: cleanId,
+        photoUrl: safeUrl,
+        updatedBy: auth.currentUser.uid,
+        updatedAt: serverTimestamp(),
+      });
+    }
+    return safeUrl;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function deleteReciterPortrait(reciterId: number): Promise<void> {
+  if (!auth.currentUser || !auth.currentUser.emailVerified) {
+    throw new Error('Verified admin authentication required');
+  }
+  const cleanId = Math.round(Number(reciterId));
+  const docId = String(cleanId);
+  assertValidId(docId);
+  const path = `reciterPortraits/${docId}`;
+  try {
+    await deleteDoc(doc(db, 'reciterPortraits', docId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function updateUserDisplayName(displayName: string): Promise<string> {
+  const cleanName = displayName.trim().slice(0, 80);
+  if (!cleanName) {
+    throw new Error('Display name cannot be empty');
+  }
+  if (auth.currentUser) {
+    try {
+      await updateProfile(auth.currentUser, { displayName: cleanName });
+    } catch {
+      // Non-fatal if provider profile update fails offline
+    }
+    if (auth.currentUser.emailVerified) {
+      await syncUserProfilePatch(auth.currentUser.uid, { displayName: cleanName });
+    }
+  }
+  return cleanName;
+}
 

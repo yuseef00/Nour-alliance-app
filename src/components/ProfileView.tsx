@@ -6,6 +6,7 @@ import {
   Bookmark,
   Check,
   CheckCircle2,
+  Cloud,
   Download,
   Eye,
   EyeOff,
@@ -21,6 +22,7 @@ import {
   Play,
   RefreshCw,
   Share2,
+  ShieldCheck,
   Sun,
   Trash2,
   UserCheck,
@@ -65,6 +67,8 @@ interface ProfileViewProps {
   onRefreshVerification: () => Promise<boolean>;
   onPlayTrack: (track: AudioTrack) => void;
   onOpenLibrary?: () => void;
+  onSyncCloudNow?: () => Promise<boolean>;
+  onOpenAdmin?: () => void;
   onLogout: () => void;
   onDeleteAccount: () => void;
 }
@@ -82,10 +86,15 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   onRefreshVerification,
   onPlayTrack,
   onOpenLibrary,
+  onSyncCloudNow,
+  onOpenAdmin,
   onLogout,
   onDeleteAccount,
 }) => {
   const copy = t(lang);
+  const [profileTab, setProfileTab] = useState<'overview' | 'settings' | 'offline'>('overview');
+  const [syncingCloud, setSyncingCloud] = useState(false);
+  const [syncModalResult, setSyncModalResult] = useState<'success' | 'error' | null>(null);
   const [notificationsOn, setNotificationsOn] = useState<boolean>(() =>
     readUserScoped<boolean>(profile.uid, 'notif_enabled', false)
   );
@@ -434,10 +443,19 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     : 'Guest Mode · Isolated Local Profile'
                   : profile.email || 'Firebase Cloud Sync'}
               </p>
-              <p className="text-[11px] font-semibold text-[#0f6b4f] dark:text-[#c9a44c]">
-                {lang === 'ar'
-                  ? 'نشاط هذا الحساب وعلاماته محفوظة بشكل مستقل تماماً'
-                  : 'Activity & bookmarks are isolated per account'}
+              <p className="text-[11px] font-semibold text-[#0f6b4f] dark:text-[#c9a44c] flex items-center gap-1.5">
+                {!profile.isGuest && profile.emailVerified !== false && (
+                  <Cloud className="w-3.5 h-3.5 shrink-0" />
+                )}
+                <span>
+                  {!profile.isGuest && profile.emailVerified !== false
+                    ? lang === 'ar'
+                      ? 'المزامنة السحابية نشطة · بيانات الحساب محفوظة بشكل مستقل'
+                      : 'Cloud Sync Active · Account data isolated'
+                    : lang === 'ar'
+                    ? 'نشاط هذا الحساب وعلاماته محفوظة بشكل مستقل تماماً'
+                    : 'Activity & bookmarks are isolated per account'}
+                </span>
               </p>
             </div>
           </div>
@@ -469,32 +487,180 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           )}
         </div>
 
-        {/* Account Isolated Metrics */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-4 border-t border-[#0f6b4f]/10">
-          <div className="rounded-2xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/10 p-3 text-center">
-            <p className="text-lg font-bold text-[#0f6b4f] dark:text-[#c9a44c] tabular-nums">
-              {formatNumber(profile.streakDays, lang)}
-            </p>
-            <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f]">{copy.streakDays}</p>
+        {/* Compact Profile Sub-Tabs */}
+        <div className="pt-3 border-t border-[#0f6b4f]/10 flex flex-wrap items-center gap-2">
+          <div className="w-full sm:w-auto inline-flex p-1 rounded-2xl bg-[#f7f3ea] dark:bg-[#0b1411] border border-[#0f6b4f]/15 gap-1">
+            {(
+              [
+                {
+                  id: 'overview',
+                  label: lang === 'ar' ? 'الحساب والمزامنة' : 'Account & Sync',
+                },
+                {
+                  id: 'settings',
+                  label: lang === 'ar' ? 'الإعدادات' : 'Settings',
+                },
+                {
+                  id: 'offline',
+                  label: lang === 'ar' ? 'التخزين دون اتصال' : 'Offline Storage',
+                },
+              ] as const
+            ).map((tabItem) => (
+              <button
+                key={tabItem.id}
+                type="button"
+                onClick={() => setProfileTab(tabItem.id)}
+                className={`flex-1 sm:flex-initial min-h-[38px] px-3.5 rounded-xl text-xs font-bold transition-colors ${
+                  profileTab === tabItem.id
+                    ? 'bg-[#0f6b4f] text-white shadow-sm'
+                    : 'text-[#5c6862] dark:text-[#98a69f] hover:text-[#17211d] dark:hover:text-[#ede7da]'
+                }`}
+              >
+                {tabItem.label}
+              </button>
+            ))}
           </div>
-          <div className="rounded-2xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/10 p-3 text-center">
-            <p className="text-lg font-bold tabular-nums">{formatNumber(totalPagesRead, lang)}</p>
-            <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f]">
-              {lang === 'ar' ? 'صفحات الأسبوع' : 'Weekly Pages'}
-            </p>
-          </div>
-          <div className="rounded-2xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/10 p-3 text-center">
-            <p className="text-lg font-bold tabular-nums">{formatNumber(profile.khatmaCurrentPage, lang)}</p>
-            <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f]">
-              {lang === 'ar' ? 'صفحة الختمة' : 'Khatma Page'}
-            </p>
-          </div>
-          <div className="rounded-2xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/10 p-3 text-center">
-            <p className="text-lg font-bold tabular-nums">{formatNumber(bookmarks.length, lang)}</p>
-            <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f]">{copy.savedBookmarks}</p>
-          </div>
+
+          {onOpenAdmin && (
+            <button
+              type="button"
+              onClick={onOpenAdmin}
+              className="min-h-[40px] px-4 rounded-xl bg-[#c9a44c]/18 border border-[#c9a44c]/45 text-[#17211d] dark:text-[#e6c773] text-xs font-bold flex items-center gap-1.5 hover:bg-[#c9a44c]/28 transition-colors"
+            >
+              <ShieldCheck className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c]" />
+              <span>{lang === 'ar' ? 'لوحة تحكم المشرف' : 'Admin Dashboard'}</span>
+            </button>
+          )}
         </div>
       </div>
+
+      {/* Account Isolated Metrics + Instant Cloud Sync (Overview Tab) */}
+      {profileTab === 'overview' && (
+        <>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div className="crystal-card rounded-2xl border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-3.5 text-center">
+              <p className="text-lg font-bold text-[#0f6b4f] dark:text-[#c9a44c] tabular-nums">
+                {formatNumber(profile.streakDays, lang)}
+              </p>
+              <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f]">{copy.streakDays}</p>
+            </div>
+            <div className="crystal-card rounded-2xl border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-3.5 text-center">
+              <p className="text-lg font-bold tabular-nums">{formatNumber(totalPagesRead, lang)}</p>
+              <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f]">
+                {lang === 'ar' ? 'صفحات الأسبوع' : 'Weekly Pages'}
+              </p>
+            </div>
+            <div className="crystal-card rounded-2xl border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-3.5 text-center">
+              <p className="text-lg font-bold tabular-nums">{formatNumber(profile.khatmaCurrentPage, lang)}</p>
+              <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f]">
+                {lang === 'ar' ? 'صفحة الختمة' : 'Khatma Page'}
+              </p>
+            </div>
+            <div className="crystal-card rounded-2xl border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-3.5 text-center">
+              <p className="text-lg font-bold tabular-nums">{formatNumber(bookmarks.length, lang)}</p>
+              <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f]">{copy.savedBookmarks}</p>
+            </div>
+          </div>
+
+          {!profile.isGuest && onSyncCloudNow && (
+            <div className="crystal-card rounded-3xl border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-5 flex flex-wrap items-center justify-between gap-4">
+              <div className="flex items-center gap-3.5 min-w-0">
+                <span className="w-11 h-11 rounded-full bg-[#0f6b4f]/12 text-[#0f6b4f] dark:text-[#c9a44c] flex items-center justify-center shrink-0">
+                  <Cloud className="w-5 h-5" />
+                </span>
+                <div className="min-w-0">
+                  <h3 className="text-sm sm:text-base font-bold">
+                    {lang === 'ar' ? 'المزامنة السحابية الفورية' : 'Instant Cloud Sync'}
+                  </h3>
+                  <p className="text-xs text-[#5c6862] dark:text-[#98a69f]">
+                    {lang === 'ar'
+                      ? 'مزامنة كافة المفضلة والعلامات وخطة الختمة وسجل القراءة بين جميع أجهزتك'
+                      : 'Sync favorites, bookmarks, khatma plan, and reading progress across all devices'}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={syncingCloud}
+                onClick={async () => {
+                  setSyncingCloud(true);
+                  try {
+                    const ok = await onSyncCloudNow();
+                    setSyncModalResult(ok ? 'success' : 'error');
+                  } catch {
+                    setSyncModalResult('error');
+                  } finally {
+                    setSyncingCloud(false);
+                  }
+                }}
+                className="min-h-[44px] px-5 rounded-full bg-[#c9a44c] text-[#17211d] text-xs font-bold flex items-center gap-2 hover:brightness-105 transition-all disabled:opacity-60 whitespace-nowrap"
+              >
+                <RefreshCw className={`w-4 h-4 ${syncingCloud ? 'animate-spin' : ''}`} />
+                <span>
+                  {syncingCloud
+                    ? lang === 'ar'
+                      ? 'جارٍ التحديث...'
+                      : 'Syncing...'
+                    : lang === 'ar'
+                    ? 'تحديث الآن'
+                    : 'Sync Now'}
+                </span>
+              </button>
+            </div>
+          )}
+        </>
+      )}
+
+      {/* Sleek In-App Cloud Sync Confirmation Modal */}
+      {syncModalResult && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={lang === 'ar' ? 'حالة المزامنة السحابية' : 'Cloud Sync Status'}
+          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div className="w-full max-w-sm rounded-3xl crystal-card border border-[#c9a44c]/40 p-6 space-y-4 shadow-2xl">
+            <div className="flex items-center gap-3">
+              <span
+                className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${
+                  syncModalResult === 'success'
+                    ? 'bg-[#0f6b4f]/15 text-[#0f6b4f] dark:text-[#34d399]'
+                    : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                }`}
+              >
+                <CheckCircle2 className="w-5 h-5" />
+              </span>
+              <h3 className="text-base font-bold">
+                {syncModalResult === 'success'
+                  ? lang === 'ar'
+                    ? 'تمت المزامنة'
+                    : 'Sync Complete'
+                  : lang === 'ar'
+                  ? 'تعذر الاتصال بالسحابة'
+                  : 'Sync Unavailable'}
+              </h3>
+            </div>
+            <p className="text-xs sm:text-sm text-[#5c6862] dark:text-[#98a69f] leading-relaxed">
+              {syncModalResult === 'success'
+                ? lang === 'ar'
+                  ? 'تمت مزامنة كافة المفضلة والعلامات المرجعية وخطة الختمة وسجل القراءة مع السحابة بنجاح.'
+                  : 'All your favorites, bookmarks, khatma plan, and reading history have been synced to the cloud.'
+                : lang === 'ar'
+                ? 'تأكد من تأكيد بريدك الإلكتروني ومن اتصال الجهاز بالإنترنت ثم أعد المحاولة.'
+                : 'Ensure your email is verified and your device is online, then try again.'}
+            </p>
+            <div className="flex justify-end pt-1">
+              <button
+                type="button"
+                onClick={() => setSyncModalResult(null)}
+                className="min-h-[44px] px-6 rounded-full bg-[#0f6b4f] text-white text-xs font-bold hover:bg-[#0a4e39] transition-colors"
+              >
+                {lang === 'ar' ? 'حسناً' : 'OK'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Guest Account Creation / Login / Forgot Password Inline Form */}
       {profile.isGuest && showAuthModal && (
@@ -727,131 +893,153 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         </div>
       )}
 
-      {/* Streak + Weekly Chart + Achievements */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
-        <div className="lg:col-span-7 crystal-card rounded-3xl border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-6 flex flex-col justify-between gap-5">
-          <div className="flex items-center justify-between">
-            <div>
-              <h3 className="text-base font-bold">{copy.weeklyActivity}</h3>
-              <p className="text-xs text-[#5c6862] dark:text-[#98a69f] tabular-nums">
-                {formatNumber(totalPagesRead, lang)} {copy.page}
-              </p>
+      {/* Streak + Weekly Chart + Achievements + Bookmarks (Overview Tab) */}
+      {profileTab === 'overview' && (
+        <>
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+            <div className="lg:col-span-7 crystal-card rounded-3xl border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-6 flex flex-col justify-between gap-5">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h3 className="text-base font-bold">{copy.weeklyActivity}</h3>
+                  <p className="text-xs text-[#5c6862] dark:text-[#98a69f] tabular-nums">
+                    {formatNumber(totalPagesRead, lang)} {copy.page}
+                  </p>
+                </div>
+                <div className="flex items-center gap-2 text-sm font-bold text-[#0f6b4f] dark:text-[#c9a44c] tabular-nums">
+                  <span className="w-8 h-8 rounded-full bg-[#c9a44c]/15 flex items-center justify-center">
+                    <Flame className="w-4 h-4 text-[#c9a44c]" />
+                  </span>
+                  <span>
+                    {formatNumber(profile.streakDays, lang)} {copy.streakDays}
+                  </span>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-7 gap-2 sm:gap-3 items-end h-40 pt-2">
+                {profile.weeklyPages.map((val, idx) => {
+                  const pct = Math.max(12, Math.round((val / maxWeekly) * 100));
+                  return (
+                    <div key={idx} className="flex flex-col items-center gap-2 h-full justify-end">
+                      <span className="text-[11px] font-bold text-[#5c6862] dark:text-[#98a69f] tabular-nums">
+                        {formatNumber(val, lang)}
+                      </span>
+                      <div className="w-6 sm:w-7 flex-1 rounded-full bg-[#0f6b4f]/10 dark:bg-[#c9a44c]/12 p-0.5 flex items-end overflow-hidden">
+                        <div
+                          className="w-full rounded-full bg-gradient-to-t from-[#0f6b4f] to-[#1a8a67] dark:from-[#c9a44c] dark:to-[#e0bd66] transition-all duration-300"
+                          style={{ height: `${pct}%` }}
+                        />
+                      </div>
+                      <span className="w-7 h-7 rounded-full bg-[#f7f3ea] dark:bg-[#0b1411] border border-[#0f6b4f]/15 flex items-center justify-center text-[11px] font-bold">
+                        {weekdayLabels[idx]}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
-            <div className="flex items-center gap-2 text-sm font-bold text-[#0f6b4f] dark:text-[#c9a44c] tabular-nums">
-              <span className="w-8 h-8 rounded-full bg-[#c9a44c]/15 flex items-center justify-center">
-                <Flame className="w-4 h-4 text-[#c9a44c]" />
+
+            <div className="lg:col-span-5 crystal-card rounded-3xl border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-6 space-y-4">
+              <h3 className="text-base font-bold flex items-center gap-2.5">
+                <span className="w-8 h-8 rounded-full bg-[#c9a44c]/18 flex items-center justify-center">
+                  <Award className="w-4 h-4 text-[#c9a44c]" />
+                </span>
+                <span>{copy.achievements}</span>
+              </h3>
+              <div className="grid grid-cols-2 gap-3">
+                {achievements.map((a) => (
+                  <div
+                    key={a.id}
+                    className={`rounded-2xl border p-3.5 text-center space-y-2 ${
+                      a.unlocked
+                        ? 'border-[#c9a44c] bg-[#c9a44c]/12'
+                        : 'border-[#0f6b4f]/10 bg-[#f7f3ea]/70 dark:bg-[#0b1411]/70 opacity-55'
+                    }`}
+                  >
+                    <div
+                      className={`w-10 h-10 mx-auto rounded-full flex items-center justify-center ${
+                        a.unlocked ? 'bg-[#c9a44c]/25 text-[#c9a44c]' : 'bg-[#0f6b4f]/10 text-[#5c6862]'
+                      }`}
+                    >
+                      {a.unlocked ? <CheckCircle2 className="w-5 h-5" /> : <Award className="w-5 h-5" />}
+                    </div>
+                    <p className="text-xs font-bold">{a.title}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <div className="crystal-card rounded-3xl border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-6 space-y-4">
+            <h3 className="text-base font-bold flex items-center gap-2.5">
+              <span className="w-8 h-8 rounded-full bg-[#0f6b4f]/12 flex items-center justify-center">
+                <Bookmark className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c]" />
               </span>
               <span>
-                {formatNumber(profile.streakDays, lang)} {copy.streakDays}
+                {copy.savedBookmarks} ({formatNumber(bookmarks.length, lang)})
               </span>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-7 gap-2 sm:gap-3 items-end h-40 pt-2">
-            {profile.weeklyPages.map((val, idx) => {
-              const pct = Math.max(12, Math.round((val / maxWeekly) * 100));
-              return (
-                <div key={idx} className="flex flex-col items-center gap-2 h-full justify-end">
-                  <span className="text-[11px] font-bold text-[#5c6862] dark:text-[#98a69f] tabular-nums">
-                    {formatNumber(val, lang)}
-                  </span>
-                  <div className="w-6 sm:w-7 flex-1 rounded-full bg-[#0f6b4f]/10 dark:bg-[#c9a44c]/12 p-0.5 flex items-end overflow-hidden">
+            </h3>
+            {bookmarks.length === 0 ? (
+              <p className="text-xs text-[#5c6862] dark:text-[#98a69f] py-3">
+                {lang === 'ar' ? 'اضغط على أي آية في المصحف لحفظها أو إضافة ملاحظة.' : 'Tap any verse in the Mushaf to bookmark or add a note.'}
+              </p>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 max-h-72 overflow-y-auto">
+                {bookmarks.map((bm) => {
+                  const ch = chapters.find((c) => c.id === bm.surahNumber);
+                  return (
                     <div
-                      className="w-full rounded-full bg-gradient-to-t from-[#0f6b4f] to-[#1a8a67] dark:from-[#c9a44c] dark:to-[#e0bd66] transition-all duration-300"
-                      style={{ height: `${pct}%` }}
-                    />
-                  </div>
-                  <span className="w-7 h-7 rounded-full bg-[#f7f3ea] dark:bg-[#0b1411] border border-[#0f6b4f]/15 flex items-center justify-center text-[11px] font-bold">
-                    {weekdayLabels[idx]}
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-
-        <div className="lg:col-span-5 crystal-card rounded-3xl border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-6 space-y-4">
-          <h3 className="text-base font-bold flex items-center gap-2.5">
-            <span className="w-8 h-8 rounded-full bg-[#c9a44c]/18 flex items-center justify-center">
-              <Award className="w-4 h-4 text-[#c9a44c]" />
-            </span>
-            <span>{copy.achievements}</span>
-          </h3>
-          <div className="grid grid-cols-2 gap-3">
-            {achievements.map((a) => (
-              <div
-                key={a.id}
-                className={`rounded-2xl border p-3.5 text-center space-y-2 ${
-                  a.unlocked
-                    ? 'border-[#c9a44c] bg-[#c9a44c]/12'
-                    : 'border-[#0f6b4f]/10 bg-[#f7f3ea]/70 dark:bg-[#0b1411]/70 opacity-55'
-                }`}
-              >
-                <div
-                  className={`w-10 h-10 mx-auto rounded-full flex items-center justify-center ${
-                    a.unlocked ? 'bg-[#c9a44c]/25 text-[#c9a44c]' : 'bg-[#0f6b4f]/10 text-[#5c6862]'
-                  }`}
-                >
-                  {a.unlocked ? <CheckCircle2 className="w-5 h-5" /> : <Award className="w-5 h-5" />}
-                </div>
-                <p className="text-xs font-bold">{a.title}</p>
+                      key={bm.verseKey}
+                      className="rounded-2xl border border-[#0f6b4f]/12 bg-[#f7f3ea]/75 dark:bg-[#0b1411]/75 p-3 flex items-center justify-between gap-2"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => onOpenBookmarkPage(bm.pageNumber)}
+                        className="text-start flex-1 min-w-0"
+                      >
+                        <p className="font-bold text-xs">
+                          {ch ? (lang === 'ar' ? ch.name_arabic : ch.name_simple) : bm.surahNumber} ·{' '}
+                          {bm.verseKey}
+                        </p>
+                        {bm.note && <p className="text-[11px] text-[#5c6862] truncate">{bm.note}</p>}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onRemoveBookmark(bm.verseKey)}
+                        className="w-9 h-9 rounded-full flex items-center justify-center text-red-500 hover:bg-red-500/10"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  );
+                })}
               </div>
-            ))}
+            )}
           </div>
-        </div>
-      </div>
+        </>
+      )}
 
-      {/* Bookmarks + Settings */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        <div className="lg:col-span-6 crystal-card rounded-3xl border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-6 space-y-4">
-          <h3 className="text-base font-bold flex items-center gap-2.5">
-            <span className="w-8 h-8 rounded-full bg-[#0f6b4f]/12 flex items-center justify-center">
-              <Bookmark className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c]" />
-            </span>
-            <span>
-              {copy.savedBookmarks} ({formatNumber(bookmarks.length, lang)})
-            </span>
-          </h3>
-          {bookmarks.length === 0 ? (
-            <p className="text-xs text-[#5c6862] dark:text-[#98a69f] py-4">
-              {lang === 'ar' ? 'اضغط على أي آية في المصحف لحفظها أو إضافة ملاحظة.' : 'Tap any verse in the Mushaf to bookmark or add a note.'}
-            </p>
-          ) : (
-            <div className="space-y-2.5 max-h-64 overflow-y-auto">
-              {bookmarks.map((bm) => {
-                const ch = chapters.find((c) => c.id === bm.surahNumber);
-                return (
-                  <div
-                    key={bm.verseKey}
-                    className="rounded-2xl border border-[#0f6b4f]/12 bg-[#f7f3ea]/75 dark:bg-[#0b1411]/75 p-3 flex items-center justify-between gap-2"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => onOpenBookmarkPage(bm.pageNumber)}
-                      className="text-start flex-1 min-w-0"
-                    >
-                      <p className="font-bold text-xs">
-                        {ch ? (lang === 'ar' ? ch.name_arabic : ch.name_simple) : bm.surahNumber} ·{' '}
-                        {bm.verseKey}
-                      </p>
-                      {bm.note && <p className="text-[11px] text-[#5c6862] truncate">{bm.note}</p>}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onRemoveBookmark(bm.verseKey)}
-                      className="w-9 h-9 rounded-full flex items-center justify-center text-red-500 hover:bg-red-500/10"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
-
-        <div className="lg:col-span-6 crystal-card rounded-3xl border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-6 space-y-3">
+      {/* Settings Tab */}
+      {profileTab === 'settings' && (
+        <div className="crystal-card rounded-3xl border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-6 space-y-3">
           <h3 className="text-base font-bold mb-2">{copy.settingsTitle}</h3>
+
+          {onOpenAdmin && (
+            <button
+              type="button"
+              onClick={onOpenAdmin}
+              className="w-full min-h-[54px] px-4 rounded-2xl bg-[#c9a44c]/15 border border-[#c9a44c]/40 flex items-center justify-between text-xs font-bold hover:bg-[#c9a44c]/25 transition-colors"
+            >
+              <span className="flex items-center gap-3">
+                <span className="w-8 h-8 rounded-full bg-[#c9a44c]/25 flex items-center justify-center">
+                  <ShieldCheck className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c]" />
+                </span>
+                <span>{lang === 'ar' ? 'لوحة تحكم المشرف · إدارة صور القراء' : 'Admin Dashboard · Manage Reciter Portraits'}</span>
+              </span>
+              <span className="text-[#0f6b4f] dark:text-[#c9a44c]">
+                {lang === 'ar' ? 'فتح' : 'Open'}
+              </span>
+            </button>
+          )}
 
           <button
             type="button"
@@ -992,9 +1180,10 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             )}
           </div>
         </div>
-      </div>
+      )}
 
-      {/* Offline Access & Downloads Manager */}
+      {/* Offline Access & Downloads Manager (Offline Tab) */}
+      {profileTab === 'offline' && (
       <div className="crystal-card rounded-3xl border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-6 space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
@@ -1155,6 +1344,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           )}
         </div>
       </div>
+      )}
     </div>
   );
 };

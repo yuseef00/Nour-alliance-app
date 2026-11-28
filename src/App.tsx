@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { AnimatePresence, motion } from 'motion/react';
-import { Bell, CheckCircle2, Compass, HeartHandshake, Loader2, MailCheck, Menu, Moon, RefreshCw, Share2, ShieldCheck, Smartphone, Square, Sun, Volume2, X } from 'lucide-react';
+import { Bell, BookOpen, CheckCircle2, Clock, Compass, Headphones, HeartHandshake, Home, Library, Loader2, MailCheck, Menu, Moon, RefreshCw, Share2, ShieldCheck, Smartphone, Square, Sun, User, Volume2, X } from 'lucide-react';
 import {
   AppAppearance,
   AppTab,
@@ -27,6 +27,7 @@ import {
 import { t } from './i18n/translations';
 import {
   AUTH_VERIFICATION_STATUS_EVENT,
+  checkIsAdmin,
   DEFAULT_APP_APPEARANCE,
   deleteCurrentAccount,
   fetchFavoriteRadios,
@@ -41,8 +42,10 @@ import {
   resendVerificationEmail,
   subscribeToAppAppearance,
   subscribeToAuth,
+  subscribeToReciterPortraits,
   syncUserProfilePatch,
   toggleFavoriteRadioRemote,
+  updateUserDisplayName,
   upsertMemorizationItem,
   upsertVerseBookmark,
   waitForPendingSignUp,
@@ -64,7 +67,7 @@ import { HomeView } from './components/HomeView';
 import { MushafView } from './components/MushafView';
 import { ListenView } from './components/ListenView';
 import { LibraryView } from './components/LibraryView';
-import { WorshipView } from './components/WorshipView';
+import { WorshipSectionTab, WorshipView } from './components/WorshipView';
 import { ProfileView } from './components/ProfileView';
 import { AudioPlayerBar } from './components/AudioPlayerBar';
 import { AdminDashboard } from './components/AdminDashboard';
@@ -98,7 +101,7 @@ import {
   addNativeMediaActionListener,
   syncNativeMediaPlayback,
 } from './services/nourNativeBridge';
-import { getReciterPortraitUrl } from './services/reciterPortraits';
+import { getReciterPortraitUrl, setCustomReciterPortraitsMap } from './services/reciterPortraits';
 import { LOCATION_UPDATED_EVENT } from './services/worshipService';
 import {
   applyRouteDocumentMeta,
@@ -237,6 +240,7 @@ function NourRoot() {
     if ((mode === 'verifyEmail' || mode === 'resetPassword') && params.get('oobCode')) return false;
     return true;
   });
+  const [isAdminUser, setIsAdminUser] = useState(false);
   const [isAdminRoute, setIsAdminRoute] = useState<boolean>(() =>
     typeof window !== 'undefined'
       ? isAdminRoutePath(window.location.pathname, window.location.hash)
@@ -263,6 +267,9 @@ function NourRoot() {
   });
   const [moreDrawerOpen, setMoreDrawerOpen] = useState(false);
   const [openReciterId, setOpenReciterId] = useState<number | null>(null);
+  const [listenSubTab, setListenSubTab] = useState<'reciters' | 'radios' | null>(null);
+  const [worshipSectionTab, setWorshipSectionTab] = useState<WorshipSectionTab | null>(null);
+  const [worshipAdhkarTab, setWorshipAdhkarTab] = useState<'morning' | 'evening' | 'ruqyah' | null>(null);
   const [appearance, setAppearance] = useState<AppAppearance>(DEFAULT_APP_APPEARANCE);
   const [showPrayerBoard, setShowPrayerBoard] = useState<boolean>(() => isInAppPrayerBoardVisible());
   const [athanPlaying, setAthanPlaying] = useState<boolean>(() => isPrayerAudioPlaying());
@@ -411,13 +418,19 @@ function NourRoot() {
     }
   }, []);
 
-  // Subscribe to global appearance config (wallpaper) & record anonymous visit
+  // Subscribe to global appearance config, custom reciter portraits & record anonymous visit
   useEffect(() => {
-    const unsub = subscribeToAppAppearance(setAppearance);
+    const unsubAppearance = subscribeToAppAppearance(setAppearance);
+    const unsubPortraits = subscribeToReciterPortraits((portraits) => {
+      setCustomReciterPortraitsMap(portraits);
+    });
     if (!isAdminRoutePath(window.location.pathname, window.location.hash)) {
       void recordSiteVisit(lang);
     }
-    return unsub;
+    return () => {
+      unsubAppearance();
+      unsubPortraits();
+    };
   }, []);
 
   // Load Quran chapters for the active language
@@ -428,7 +441,11 @@ function NourRoot() {
   // Subscribe to Firebase Authentication (never auto-logout; strict per-UID account isolation)
   useEffect(() => {
     const unsub = subscribeToAuth(async (user) => {
-      if (!user) return;
+      if (!user) {
+        setIsAdminUser(false);
+        return;
+      }
+      void checkIsAdmin(user).then(setIsAdminUser).catch(() => setIsAdminUser(false));
       await waitForPendingSignUp();
       try {
         localStorage.setItem(ACTIVE_UID_KEY, user.uid);
@@ -1384,6 +1401,36 @@ function NourRoot() {
     });
   };
 
+  const handleUpdateDisplayName = async (nextName: string) => {
+    const clean = nextName.trim().slice(0, 80);
+    if (!clean) return;
+    setAccountBundle((prev) => ({
+      ...prev,
+      profile: { ...prev.profile, displayName: clean },
+    }));
+    if (!profile.isGuest) {
+      await updateUserDisplayName(clean).catch(() => {});
+    }
+  };
+
+  const handleSelectDefaultReciter = (reciterId: number) => {
+    setAccountBundle((prev) => ({
+      ...prev,
+      profile: { ...prev.profile, defaultReciterId: reciterId },
+    }));
+    if (!profile.isGuest) {
+      syncUserProfilePatch(profile.uid, { defaultReciterId: reciterId }).catch(() => {});
+    }
+  };
+
+  const handleToggleFlipToSilence = () => {
+    setFlipToSilenceOn((prev) => {
+      const next = !prev;
+      setFlipToSilenceEnabled(next);
+      return next;
+    });
+  };
+
   const handleAddMemorization = (surahNumber: number, startAyah: number, endAyah: number) => {
     const now = new Date().toISOString();
     const item: MemorizationItem = {
@@ -1635,6 +1682,44 @@ function NourRoot() {
     });
   };
 
+  const handleSyncCloudNow = async (): Promise<boolean> => {
+    if (profile.isGuest || !profile.uid || profile.uid === 'guest') return false;
+    try {
+      const user = await reloadCurrentUser();
+      const verified = user ? user.emailVerified : Boolean(profile.emailVerified);
+      if (!verified) return false;
+      await syncUserProfilePatch(profile.uid, {
+        language: profile.language,
+        theme: profile.theme,
+        defaultReciterId: profile.defaultReciterId,
+        streakDays: profile.streakDays,
+        lastReadPage: profile.lastReadPage,
+        lastReadSurah: profile.lastReadSurah,
+        lastReadAyah: profile.lastReadAyah,
+        lastReadDate: profile.lastReadDate,
+        khatmaTargetDays: profile.khatmaTargetDays,
+        khatmaCurrentPage: profile.khatmaCurrentPage,
+        khatmaStartDate: profile.khatmaStartDate,
+        weeklyPages: profile.weeklyPages,
+      });
+      const [remoteBms, remoteMems, remoteFavs] = await Promise.all([
+        fetchUserBookmarks(profile.uid),
+        fetchMemorizationItems(profile.uid),
+        fetchFavoriteRadios(profile.uid),
+      ]);
+      setAccountBundle((prev) => ({
+        ...prev,
+        profile: { ...prev.profile, emailVerified: true },
+        bookmarks: remoteBms,
+        memorization: remoteMems,
+        favoriteRadios: remoteFavs,
+      }));
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
   if (isAdminRoute) {
     return (
       <AdminDashboard
@@ -1693,22 +1778,22 @@ function NourRoot() {
   }
 
   const copy = t(lang);
-  const desktopNavItems: { id: AppTab; label: string; iconSrc: string; href?: string }[] = [
-    { id: 'home', label: copy.navHome, iconSrc: '/src/assets/images/icons/home.png', href: '/' },
-    { id: 'quran', label: copy.navQuran, iconSrc: '/src/assets/images/icons/book.png', href: '/quran' },
-    { id: 'listen', label: copy.navListen, iconSrc: '/src/assets/images/icons/music-headphone.png', href: '/recitations' },
-    { id: 'library', label: copy.navLibrary, iconSrc: '/assets/aistudio/music_02d469b8.png', href: '/library' },
-    { id: 'worship', label: copy.navWorship, iconSrc: '/src/assets/images/icons/man.png', href: '/prayer-times' },
-    { id: 'profile', label: copy.navProfile, iconSrc: '/src/assets/images/icons/profile.png' },
+  const desktopNavItems: { id: AppTab; label: string; Icon: typeof Home; href?: string }[] = [
+    { id: 'home', label: copy.navHome, Icon: Home, href: '/' },
+    { id: 'quran', label: copy.navQuran, Icon: BookOpen, href: '/quran' },
+    { id: 'listen', label: copy.navListen, Icon: Headphones, href: '/recitations' },
+    { id: 'library', label: copy.navLibrary, Icon: Library, href: '/library' },
+    { id: 'worship', label: copy.navWorship, Icon: Clock, href: '/prayer-times' },
+    { id: 'profile', label: copy.navProfile, Icon: User },
   ];
 
-  // Clean 5-tab mobile bottom bar: الرئيسية | المصحف | استماع | عبادات | حسابي
-  const mobileNavItems: { id: AppTab; label: string; iconSrc: string; href?: string }[] = [
-    { id: 'home', label: lang === 'ar' ? 'الرئيسية' : copy.navHome, iconSrc: '/src/assets/images/icons/home.png', href: '/' },
-    { id: 'quran', label: lang === 'ar' ? 'المصحف' : copy.navQuran, iconSrc: '/src/assets/images/icons/book.png', href: '/quran' },
-    { id: 'listen', label: lang === 'ar' ? 'استماع' : copy.navListen, iconSrc: '/src/assets/images/icons/music-headphone.png', href: '/recitations' },
-    { id: 'worship', label: lang === 'ar' ? 'عبادات' : copy.navWorship, iconSrc: '/src/assets/images/icons/man.png', href: '/prayer-times' },
-    { id: 'profile', label: lang === 'ar' ? 'حسابي' : copy.navProfile, iconSrc: '/src/assets/images/icons/profile.png' },
+  // Clean 5-tab mobile bottom bar: الرئيسية | المصحف | استماع | المكتبة | عبادات
+  const mobileNavItems: { id: AppTab; label: string; Icon: typeof Home; href?: string }[] = [
+    { id: 'home', label: lang === 'ar' ? 'الرئيسية' : copy.navHome, Icon: Home, href: '/' },
+    { id: 'quran', label: lang === 'ar' ? 'المصحف' : copy.navQuran, Icon: BookOpen, href: '/quran' },
+    { id: 'listen', label: lang === 'ar' ? 'استماع' : copy.navListen, Icon: Headphones, href: '/recitations' },
+    { id: 'library', label: lang === 'ar' ? 'المكتبة' : copy.navLibrary, Icon: Library, href: '/library' },
+    { id: 'worship', label: lang === 'ar' ? 'عبادات' : copy.navWorship, Icon: Clock, href: '/prayer-times' },
   ];
 
   const handleLinkClick = (e: React.MouseEvent<HTMLAnchorElement>, tab: AppTab, href?: string) => {
@@ -1750,8 +1835,9 @@ function NourRoot() {
 
           <nav aria-label={lang === 'ar' ? 'التنقل الرئيسي' : 'Main Navigation'} className="space-y-1.5">
             {desktopNavItems.map((item) => {
-              const active = !isNotFoundRoute && !isPrivacyPolicyRoute && activeTab === item.id;
-              const sharedClass = `w-full min-h-[50px] px-3 rounded-full flex items-center gap-3 text-sm font-semibold transition-all ${
+              const active = !isNotFoundRoute && !isPrivacyPolicyRoute && !isTafsirRoute && activeTab === item.id;
+              const NavIcon = item.Icon;
+              const sharedClass = `w-full min-h-[48px] px-3 rounded-2xl flex items-center gap-3 text-sm font-semibold transition-all duration-150 ${
                 active
                   ? 'bg-[#0f6b4f] text-white shadow-sm'
                   : 'text-[#5c6862] dark:text-[#98a69f] hover:bg-[#0f6b4f]/10 hover:text-[#17211d] dark:hover:text-[#ede7da]'
@@ -1759,17 +1845,15 @@ function NourRoot() {
               const inner = (
                 <>
                   <span
-                    className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 p-1.5 bg-[#fdfaf3] border transition-all ${
-                      active ? 'border-[#c9a44c] ring-2 ring-[#c9a44c]/50' : 'border-[#0f6b4f]/15'
+                    className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 transition-colors ${
+                      active
+                        ? 'bg-white/15 text-[#c9a44c]'
+                        : 'bg-[#0f6b4f]/8 dark:bg-white/5 text-[#0f6b4f] dark:text-[#c9a44c]'
                     }`}
                   >
-                    <img
-                      src={item.iconSrc}
-                      alt={item.label}
-                      className="w-full h-full object-contain"
-                    />
+                    <NavIcon className="w-[18px] h-[18px]" strokeWidth={active ? 2.25 : 1.9} />
                   </span>
-                  <span>{item.label}</span>
+                  <span className="truncate">{item.label}</span>
                 </>
               );
 
@@ -1802,24 +1886,22 @@ function NourRoot() {
             <a
               href="/tafsir"
               onClick={(e) => handleLinkClick(e, 'quran', '/tafsir')}
-              className={`w-full min-h-[46px] px-3 rounded-full flex items-center gap-3 text-xs font-semibold transition-all ${
+              className={`w-full min-h-[46px] px-3 rounded-2xl flex items-center gap-3 text-xs font-semibold transition-all duration-150 ${
                 isTafsirRoute
-                  ? 'bg-[#c9a44c]/22 text-[#0f6b4f] dark:text-[#c9a44c]'
+                  ? 'bg-[#c9a44c]/22 text-[#0f6b4f] dark:text-[#c9a44c] border border-[#c9a44c]/40'
                   : 'text-[#5c6862] dark:text-[#98a69f] hover:bg-[#0f6b4f]/10 hover:text-[#17211d] dark:hover:text-[#ede7da]'
               }`}
             >
               <span
-                className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 p-1.5 bg-[#fdfaf3] border transition-all ${
-                  isTafsirRoute ? 'border-[#c9a44c] ring-2 ring-[#c9a44c]/50' : 'border-[#0f6b4f]/15'
+                className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 transition-colors ${
+                  isTafsirRoute
+                    ? 'bg-[#c9a44c]/20 text-[#0f6b4f] dark:text-[#c9a44c]'
+                    : 'bg-[#c9a44c]/12 text-[#8f6a16] dark:text-[#c9a44c]'
                 }`}
               >
-                <img
-                  src="/assets/aistudio/quran_01fb2fd7.png"
-                  alt={lang === 'ar' ? 'التفسير' : 'Tafsir'}
-                  className="w-full h-full object-contain"
-                />
+                <BookOpen className="w-[18px] h-[18px]" strokeWidth={isTafsirRoute ? 2.25 : 1.9} />
               </span>
-              <span>{lang === 'ar' ? 'التفسير' : 'Tafsir'}</span>
+              <span className="truncate">{lang === 'ar' ? 'التفسير والتدبر' : 'Tafsir & Study'}</span>
             </a>
           </nav>
         </div>
@@ -1883,18 +1965,14 @@ function NourRoot() {
           <span className="font-quran text-xl font-bold text-[#0f6b4f] dark:text-[#c9a44c] truncate">{copy.appName}</span>
         </a>
         <div className="flex items-center gap-1.5 shrink-0">
-          <a
-            href="/library"
-            onClick={(e) => handleLinkClick(e, 'library', '/library')}
-            aria-label={copy.navLibrary}
-            className={`w-10 h-10 rounded-full border flex items-center justify-center p-2 transition-colors ${
-              activeTab === 'library'
-                ? 'border-[#0f6b4f] bg-[#0f6b4f]/15 ring-2 ring-[#c9a44c]/60'
-                : 'border-[#0f6b4f]/20'
-            }`}
+          <button
+            type="button"
+            onClick={toggleTheme}
+            aria-label={copy.themeLabel}
+            className="w-10 h-10 rounded-full border border-[#0f6b4f]/20 flex items-center justify-center hover:bg-[#0f6b4f]/8 transition-colors"
           >
-            <img src="/assets/aistudio/music_02d469b8.png" alt={copy.navLibrary} className="w-full h-full object-contain" />
-          </a>
+            {theme === 'light' ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4 text-[#c9a44c]" />}
+          </button>
           <button
             type="button"
             onClick={togglePrayerBoard}
@@ -1909,20 +1987,23 @@ function NourRoot() {
           </button>
           <button
             type="button"
-            onClick={toggleTheme}
-            aria-label={copy.themeLabel}
-            className="w-10 h-10 rounded-full border border-[#0f6b4f]/20 flex items-center justify-center"
+            onClick={() => navigateToTab('profile')}
+            aria-label={copy.navProfile}
+            className={`w-10 h-10 rounded-full border text-xs font-bold flex items-center justify-center transition-colors ${
+              activeTab === 'profile'
+                ? 'border-[#0f6b4f] bg-[#0f6b4f] text-white'
+                : 'border-[#c9a44c]/50 text-[#0f6b4f] dark:text-[#c9a44c] bg-[#fdfaf3] dark:bg-[#13201b]'
+            }`}
           >
-            {theme === 'light' ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4 text-[#c9a44c]" />}
+            {(profile.displayName || 'ن').trim().charAt(0)}
           </button>
           <button
             type="button"
             onClick={() => setMoreDrawerOpen(true)}
             aria-label={lang === 'ar' ? 'المزيد من الأقسام' : 'More menu'}
-            className="min-h-[40px] px-3 rounded-full border border-[#0f6b4f]/20 flex items-center gap-1 text-xs font-semibold"
+            className="w-10 h-10 rounded-full border border-[#0f6b4f]/20 flex items-center justify-center"
           >
             <Menu className="w-4 h-4" />
-            <span className="hidden xs:inline">{lang === 'ar' ? 'المزيد' : 'More'}</span>
           </button>
         </div>
       </header>
@@ -1972,14 +2053,14 @@ function NourRoot() {
 
             {/* Structured Section Grid */}
             <nav aria-label={lang === 'ar' ? 'أقسام إضافية' : 'More links'} className="grid grid-cols-2 gap-2.5">
-              <a
-                href="/library"
-                onClick={(e) => handleLinkClick(e, 'library', '/library')}
-                className="min-h-[56px] rounded-2xl border border-[#0f6b4f]/15 bg-[#f7f3ea]/85 dark:bg-[#0b1411]/85 px-3.5 py-2.5 flex items-center gap-2.5 text-xs font-bold hover:border-[#0f6b4f]/45 transition-colors"
+              <button
+                type="button"
+                onClick={() => navigateToTab('profile')}
+                className="min-h-[56px] rounded-2xl border border-[#0f6b4f]/15 bg-[#f7f3ea]/85 dark:bg-[#0b1411]/85 px-3.5 py-2.5 flex items-center gap-2.5 text-xs font-bold hover:border-[#0f6b4f]/45 transition-colors text-start"
               >
-                <img src="/assets/aistudio/music_02d469b8.png" alt="" className="w-6 h-6 object-contain shrink-0" />
-                <span className="truncate">{copy.navLibrary}</span>
-              </a>
+                <img src="/src/assets/images/icons/profile.png" alt="" className="w-6 h-6 object-contain shrink-0" />
+                <span className="truncate">{copy.navProfile}</span>
+              </button>
               <a
                 href="/tafsir"
                 onClick={(e) => handleLinkClick(e, 'quran', '/tafsir')}
@@ -1988,22 +2069,29 @@ function NourRoot() {
                 <img src="/assets/aistudio/quran_01fb2fd7.png" alt="" className="w-6 h-6 object-contain shrink-0" />
                 <span className="truncate">{lang === 'ar' ? 'التفسير' : 'Tafsir'}</span>
               </a>
-              <a
-                href="/prayer-times"
-                onClick={(e) => handleLinkClick(e, 'worship', '/prayer-times')}
-                className="min-h-[56px] rounded-2xl border border-[#0f6b4f]/15 bg-[#f7f3ea]/85 dark:bg-[#0b1411]/85 px-3.5 py-2.5 flex items-center gap-2.5 text-xs font-bold hover:border-[#0f6b4f]/45 transition-colors"
+              <button
+                type="button"
+                onClick={() => {
+                  setWorshipSectionTab('qibla');
+                  navigateToTab('worship', '/prayer-times');
+                }}
+                className="min-h-[56px] rounded-2xl border border-[#0f6b4f]/15 bg-[#f7f3ea]/85 dark:bg-[#0b1411]/85 px-3.5 py-2.5 flex items-center gap-2.5 text-xs font-bold hover:border-[#0f6b4f]/45 transition-colors text-start"
               >
                 <Compass className="w-5 h-5 text-[#0f6b4f] dark:text-[#c9a44c] shrink-0" />
-                <span className="truncate">{lang === 'ar' ? 'الصلاة والقبلة' : 'Prayer & Qibla'}</span>
-              </a>
-              <a
-                href="/adhkar"
-                onClick={(e) => handleLinkClick(e, 'worship', '/adhkar')}
-                className="min-h-[56px] rounded-2xl border border-[#0f6b4f]/15 bg-[#f7f3ea]/85 dark:bg-[#0b1411]/85 px-3.5 py-2.5 flex items-center gap-2.5 text-xs font-bold hover:border-[#0f6b4f]/45 transition-colors"
+                <span className="truncate">{lang === 'ar' ? 'اتجاه القبلة' : 'Qibla Compass'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setWorshipSectionTab('adhkar');
+                  setWorshipAdhkarTab('morning');
+                  navigateToTab('worship', '/adhkar');
+                }}
+                className="min-h-[56px] rounded-2xl border border-[#0f6b4f]/15 bg-[#f7f3ea]/85 dark:bg-[#0b1411]/85 px-3.5 py-2.5 flex items-center gap-2.5 text-xs font-bold hover:border-[#0f6b4f]/45 transition-colors text-start"
               >
                 <HeartHandshake className="w-5 h-5 text-[#0f6b4f] dark:text-[#c9a44c] shrink-0" />
-                <span className="truncate">{lang === 'ar' ? 'الأذكار والسبحة' : 'Adhkar'}</span>
-              </a>
+                <span className="truncate">{lang === 'ar' ? 'الأذكار والرقية' : 'Adhkar & Ruqyah'}</span>
+              </button>
               <a
                 href="/privacy-policy"
                 onClick={(e) => {
@@ -2302,6 +2390,30 @@ function NourRoot() {
                     onAddMemorization={handleAddMemorization}
                     onReviewMemorization={handleReviewMemorization}
                     onResumeLastListened={handleResumeLastListened}
+                    onOpenReciter={(recId) => {
+                      setListenSubTab('reciters');
+                      setOpenReciterId(recId);
+                      navigateToTab('listen', '/recitations');
+                    }}
+                    onOpenRadios={() => {
+                      setOpenReciterId(null);
+                      setListenSubTab('radios');
+                      navigateToTab('listen', '/recitations');
+                    }}
+                    onOpenWorshipSection={(section) => {
+                      if (section === 'adhkar' || section === 'ruqyah') {
+                        setWorshipSectionTab('adhkar');
+                        setWorshipAdhkarTab(section === 'ruqyah' ? 'ruqyah' : 'morning');
+                        navigateToTab('worship', '/adhkar');
+                      } else {
+                        setWorshipSectionTab('prayer');
+                        navigateToTab('worship', '/prayer-times');
+                      }
+                    }}
+                    onOpenQibla={() => {
+                      setWorshipSectionTab('qibla');
+                      navigateToTab('worship', '/prayer-times');
+                    }}
                   />
                 )}
 
@@ -2336,19 +2448,12 @@ function NourRoot() {
                     lastListened={lastListened}
                     audioError={audioError}
                     initialOpenReciterId={openReciterId}
+                    initialSubTab={listenSubTab}
                     onPlayTrack={handlePlayTrack}
                     onTogglePlayPause={handleTogglePlayPause}
                     onToggleFavoriteRadio={handleToggleFavoriteRadio}
                     onToggleFavoriteReciter={handleToggleFavoriteReciter}
-                    onSelectDefaultReciter={(reciterId) => {
-                      setAccountBundle((prev) => ({
-                        ...prev,
-                        profile: { ...prev.profile, defaultReciterId: reciterId },
-                      }));
-                      if (!profile.isGuest) {
-                        syncUserProfilePatch(profile.uid, { defaultReciterId: reciterId }).catch(() => {});
-                      }
-                    }}
+                    onSelectDefaultReciter={handleSelectDefaultReciter}
                     onOpenMushafPage={(page) => {
                       handleChangePage(page);
                       navigateToTab('quran', '/quran');
@@ -2357,6 +2462,7 @@ function NourRoot() {
                     onSetPlaybackQueue={setAudioQueue}
                     onRetryAudio={() => activeTrack && void handlePlayTrack(activeTrack)}
                     onClearInitialReciter={() => setOpenReciterId(null)}
+                    onClearInitialSubTab={() => setListenSubTab(null)}
                   />
                 )}
 
@@ -2378,6 +2484,10 @@ function NourRoot() {
                       navigateToTab('quran', '/quran');
                     }}
                     onNavigateTab={navigateToTab}
+                    onOpenWorshipSection={(section) => {
+                      setWorshipSectionTab(section);
+                      navigateToTab('worship', section === 'adhkar' ? '/adhkar' : '/prayer-times');
+                    }}
                     onRemoveBookmark={handleRemoveBookmark}
                     onToggleFavoriteRadio={handleToggleFavoriteRadio}
                     onToggleFavoriteReciter={handleToggleFavoriteReciter}
@@ -2392,12 +2502,10 @@ function NourRoot() {
                   <WorshipView
                     uid={profile.uid}
                     lang={lang}
-                    onOpenLibraryQibla={() => {
-                      navigateToTab('library', '/library');
-                      window.setTimeout(() => {
-                        document.getElementById('qibla-compass-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                      }, 220);
-                    }}
+                    initialSection={worshipSectionTab}
+                    onClearInitialSection={() => setWorshipSectionTab(null)}
+                    initialAdhkarTab={worshipAdhkarTab}
+                    onClearInitialAdhkarTab={() => setWorshipAdhkarTab(null)}
                   />
                 )}
 
@@ -2408,8 +2516,13 @@ function NourRoot() {
                     profile={profile}
                     chapters={chapters}
                     bookmarks={bookmarks}
+                    flipToSilenceOn={flipToSilenceOn}
                     onToggleLang={toggleLanguage}
                     onToggleTheme={toggleTheme}
+                    onToggleFlipToSilence={handleToggleFlipToSilence}
+                    onUpdateDisplayName={handleUpdateDisplayName}
+                    onUpdateKhatma={handleUpdateKhatma}
+                    onSelectDefaultReciter={handleSelectDefaultReciter}
                     onOpenBookmarkPage={(page) => {
                       handleChangePage(page);
                       navigateToTab('quran', '/quran');
@@ -2418,6 +2531,21 @@ function NourRoot() {
                     onRefreshVerification={handleRefreshVerification}
                     onPlayTrack={handlePlayTrack}
                     onOpenLibrary={() => navigateToTab('library', '/library')}
+                    onSyncCloudNow={handleSyncCloudNow}
+                    onOpenAdmin={
+                      isAdminUser
+                        ? () => {
+                            if (typeof window !== 'undefined') {
+                              window.history.pushState(null, '', '/admin');
+                            }
+                            setIsAdminRoute(true);
+                            setIsPrivacyPolicyRoute(false);
+                            setIsNotFoundRoute(false);
+                            setStage('app');
+                            applyRouteDocumentMeta('/admin', true, false);
+                          }
+                        : undefined
+                    }
                     onLogout={handleLogout}
                     onDeleteAccount={handleDeleteAccount}
                   />
@@ -2426,8 +2554,8 @@ function NourRoot() {
             </AnimatePresence>
           )}
 
-          {/* Semantic Public Navigation Footer */}
-          <footer className="crystal-card rounded-2xl border border-[#0f6b4f]/12 dark:border-[#c9a44c]/20 px-5 py-4 mt-6 flex flex-wrap items-center justify-between gap-3 text-xs text-[#5c6862] dark:text-[#98a69f]">
+          {/* Semantic Desktop Navigation Footer (hidden on mobile to keep views uncluttered) */}
+          <footer className="hidden lg:flex crystal-card rounded-2xl border border-[#0f6b4f]/12 dark:border-[#c9a44c]/20 px-5 py-4 mt-6 flex-wrap items-center justify-between gap-3 text-xs text-[#5c6862] dark:text-[#98a69f]">
             <p className="font-semibold text-[#0f6b4f] dark:text-[#c9a44c]">
               {lang === 'ar'
                 ? 'نور — رفيق القرآن الكريم ومصحف المدينة والتفسير والتلاوات والأذكار ومواقيت الصلاة'
@@ -2570,25 +2698,22 @@ function NourRoot() {
       <nav aria-label={lang === 'ar' ? 'التنقل السفلي' : 'Mobile Navigation'} className="lg:hidden fixed bottom-0 inset-x-0 z-40 min-h-16 pb-safe crystal-nav border-t border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 grid grid-cols-5 items-center py-1 px-1">
         {mobileNavItems.map((item) => {
           const active = !isNotFoundRoute && !isPrivacyPolicyRoute && activeTab === item.id;
-          const sharedClass = `relative min-h-[54px] flex flex-col items-center justify-center gap-0.5 px-1 text-[11px] font-semibold transition-colors ${
+          const NavIcon = item.Icon;
+          const sharedClass = `relative min-h-[52px] flex flex-col items-center justify-center gap-0.5 px-1 text-[11px] font-semibold transition-colors ${
             active ? 'text-[#0f6b4f] dark:text-[#c9a44c]' : 'text-[#5c6862] dark:text-[#98a69f]'
           }`;
           const inner = (
             <>
-              {active && (
-                <span
-                  aria-hidden="true"
-                  className="absolute top-0 inset-x-4 h-1 rounded-full bg-[#0f6b4f] dark:bg-[#c9a44c]"
-                />
-              )}
               <span
-                className={`w-8 h-8 rounded-full flex items-center justify-center p-1 bg-[#fdfaf3] border transition-all ${
-                  active ? 'border-[#0f6b4f] ring-2 ring-[#c9a44c]/60 scale-105' : 'border-[#0f6b4f]/15 opacity-90'
+                className={`w-10 h-7 rounded-full flex items-center justify-center transition-all duration-150 ${
+                  active
+                    ? 'bg-[#0f6b4f]/12 dark:bg-[#c9a44c]/18 text-[#0f6b4f] dark:text-[#c9a4c]'
+                    : 'text-[#5c6862] dark:text-[#98a69f]'
                 }`}
               >
-                <img src={item.iconSrc} alt={item.label} className="w-full h-full object-contain" />
+                <NavIcon className="w-[20px] h-[20px]" strokeWidth={active ? 2.35 : 1.85} />
               </span>
-              <span className="truncate max-w-full">{item.label}</span>
+              <span className="truncate max-w-full leading-tight">{item.label}</span>
             </>
           );
 

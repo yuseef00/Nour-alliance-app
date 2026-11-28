@@ -116,6 +116,18 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidReciterPortrait(data, reciterId) {
+      return data.keys().hasAll(['reciterId', 'photoUrl', 'updatedBy', 'updatedAt'])
+        && data.keys().hasOnly(['reciterId', 'photoUrl', 'updatedBy', 'updatedAt'])
+        && reciterId.matches('^[0-9]{1,8}$')
+        && data.reciterId is int && data.reciterId >= 1 && data.reciterId <= 100000
+        && string(data.reciterId) == reciterId
+        && data.photoUrl is string && data.photoUrl.size() >= 8 && data.photoUrl.size() <= 180000
+        && (data.photoUrl.matches('^https://.*') || data.photoUrl.matches('^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$'))
+        && data.updatedBy is string && data.updatedBy == request.auth.uid && isValidId(data.updatedBy)
+        && data.updatedAt is timestamp;
+    }
+
     function isValidVisitRecord(data, visitId) {
       return data.keys().hasAll(['visitId', 'country', 'countryCode', 'city', 'deviceType', 'language', 'path', 'createdAt'])
         && data.keys().hasOnly(['visitId', 'country', 'countryCode', 'city', 'deviceType', 'language', 'path', 'createdAt'])
@@ -230,6 +242,22 @@ service cloud.firestore {
         && isValidAppAppearance(incoming())
         && incoming().updatedAt == request.time;
       allow delete: if false;
+    }
+
+    match /reciterPortraits/{reciterId} {
+      allow get: if isValidId(reciterId);
+      allow list: if resource.data.reciterId >= 1;
+      allow create: if isValidId(reciterId)
+        && isAdmin()
+        && isValidReciterPortrait(incoming(), reciterId)
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(reciterId)
+        && isAdmin()
+        && isValidReciterPortrait(incoming(), reciterId)
+        && incoming().reciterId == existing().reciterId
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['photoUrl', 'updatedBy', 'updatedAt']);
+      allow delete: if isValidId(reciterId) && isAdmin();
     }
 
     match /visits/{visitId} {
