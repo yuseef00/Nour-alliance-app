@@ -865,9 +865,9 @@ export const ListenView: React.FC<ListenViewProps> = ({
                 return (
                   <div
                     key={surahId}
-                    className={`rounded-2xl border p-3 space-y-1.5 transition-colors ${
+                    className={`rounded-2xl card-lift border p-3 space-y-1.5 transition-all ${
                       isThisTrack
-                        ? 'border-[#0f6b4f] bg-[#0f6b4f]/12'
+                        ? 'border-[#0f6b4f] bg-[#0f6b4f]/12 ring-2 ring-[#0f6b4f]/25 dark:ring-[#c9a44c]/35'
                         : 'border-[#0f6b4f]/12 bg-[#f7f3ea]/75 dark:bg-[#0b1411]/75 hover:border-[#0f6b4f]/35'
                     }`}
                   >
@@ -1008,9 +1008,9 @@ export const ListenView: React.FC<ListenViewProps> = ({
                   return (
                     <div
                       key={v.verse_key}
-                      className={`rounded-2xl border p-4 space-y-3 transition-colors ${
+                      className={`rounded-2xl card-lift border p-4 space-y-3 transition-all ${
                         isThisVerse
-                          ? 'border-[#0f6b4f] bg-[#0f6b4f]/10'
+                          ? 'border-[#0f6b4f] bg-[#0f6b4f]/10 ring-2 ring-[#0f6b4f]/25 dark:ring-[#c9a44c]/35'
                           : 'border-[#0f6b4f]/12 bg-[#f7f3ea]/75 dark:bg-[#0b1411]/75'
                       }`}
                     >
@@ -1100,7 +1100,7 @@ export const ListenView: React.FC<ListenViewProps> = ({
       </header>
 
       {lastListened && onResumeLastListened && (
-        <section className="rounded-3xl crystal-card border border-[#c9a44c]/40 p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
+        <section className="rounded-3xl crystal-card card-lift border border-[#c9a44c]/40 p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3.5 min-w-0 flex-1">
             <ReciterAvatar
               name={lastListened.reciterName || lastListened.subtitle}
@@ -1532,9 +1532,9 @@ export const ListenView: React.FC<ListenViewProps> = ({
                   return (
                     <div
                       key={reciter.id}
-                      className={`p-3 rounded-2xl border flex items-center justify-between gap-2 transition-all ${
-                        active
-                          ? 'border-[#0f6b4f] bg-[#0f6b4f]/10'
+                      className={`p-3 rounded-2xl card-lift border flex items-center justify-between gap-2 transition-all ${
+                        active || isThisPlayingReciter
+                          ? 'border-[#0f6b4f] bg-[#0f6b4f]/10 ring-2 ring-[#0f6b4f]/25 dark:ring-[#c9a44c]/35'
                           : 'border-[#0f6b4f]/12 bg-[#f7f3ea]/75 dark:bg-[#0b1411]/75 hover:border-[#c9a44c]/60'
                       }`}
                     >
@@ -1623,8 +1623,10 @@ export const ListenView: React.FC<ListenViewProps> = ({
               return (
                 <div
                   key={radio.id}
-                  className={`rounded-2xl crystal-card border p-4 flex items-center justify-between gap-2.5 transition-all ${
-                    isThis ? 'border-[#0f6b4f] bg-[#0f6b4f]/10' : 'border-[#0f6b4f]/15 dark:border-[#c9a44c]/20'
+                  className={`rounded-2xl crystal-card card-lift border p-4 flex items-center justify-between gap-2.5 transition-all ${
+                    isThis
+                      ? 'border-[#0f6b4f] bg-[#0f6b4f]/10 ring-2 ring-[#0f6b4f]/25 dark:ring-[#c9a44c]/35'
+                      : 'border-[#0f6b4f]/15 dark:border-[#c9a44c]/20'
                   }`}
                 >
                   <button

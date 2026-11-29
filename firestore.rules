@@ -116,6 +116,30 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidAppUpdate(data) {
+      return data.keys().hasAll([
+          'enabled', 'forceUpdate', 'minVersion', 'latestVersion', 'minBuildNumber',
+          'titleAr', 'titleEn', 'messageAr', 'messageEn', 'updateUrl', 'updatedBy', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'enabled', 'forceUpdate', 'minVersion', 'latestVersion', 'minBuildNumber',
+          'titleAr', 'titleEn', 'messageAr', 'messageEn', 'updateUrl', 'updatedBy', 'updatedAt'
+        ])
+        && data.enabled is bool
+        && data.forceUpdate is bool
+        && data.minVersion is string && data.minVersion.size() >= 1 && data.minVersion.size() <= 32
+        && data.latestVersion is string && data.latestVersion.size() >= 1 && data.latestVersion.size() <= 32
+        && data.minBuildNumber is int && data.minBuildNumber >= 1 && data.minBuildNumber <= 1000000
+        && data.titleAr is string && data.titleAr.size() <= 120
+        && data.titleEn is string && data.titleEn.size() <= 120
+        && data.messageAr is string && data.messageAr.size() <= 1000
+        && data.messageEn is string && data.messageEn.size() <= 1000
+        && data.updateUrl is string && data.updateUrl.size() <= 1000
+        && (data.updateUrl == '' || data.updateUrl.matches('^https://.*'))
+        && data.updatedBy is string && data.updatedBy == request.auth.uid && isValidId(data.updatedBy)
+        && data.updatedAt is timestamp;
+    }
+
     function isValidReciterPortrait(data, reciterId) {
       return data.keys().hasAll(['reciterId', 'photoUrl', 'updatedBy', 'updatedAt'])
         && data.keys().hasOnly(['reciterId', 'photoUrl', 'updatedBy', 'updatedAt'])
@@ -147,6 +171,55 @@ service cloud.firestore {
         && data.uid is string && data.uid == uid && isValidId(data.uid)
         && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
         && data.addedBy is string && data.addedBy == request.auth.uid && isValidId(data.addedBy)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAiQuota(data, uid, dateKey) {
+      return data.keys().hasAll(['uid', 'dateKey', 'pointsUsed', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'dateKey', 'pointsUsed', 'updatedAt'])
+        && data.uid is string && data.uid == uid && isValidId(data.uid)
+        && data.dateKey is string && data.dateKey == dateKey && dateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.pointsUsed is int && data.pointsUsed >= 0 && data.pointsUsed <= 5
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSupportTicket(data, ticketId) {
+      return data.keys().hasAll([
+          'id', 'uid', 'userName', 'userEmail', 'category', 'title',
+          'description', 'wordCount', 'status', 'lastMessagePreview', 'lastSenderRole',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'uid', 'userName', 'userEmail', 'category', 'title',
+          'description', 'wordCount', 'status', 'lastMessagePreview', 'lastSenderRole',
+          'closedBy', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == ticketId && isValidId(data.id)
+        && data.uid is string && isValidId(data.uid)
+        && data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 80
+        && data.userEmail is string && data.userEmail.size() <= 160
+        && data.category in ['technical', 'quran_audio', 'prayer_notifications', 'account_sync', 'suggestion']
+        && data.title is string && data.title.size() >= 3 && data.title.size() <= 160
+        && data.description is string && data.description.size() >= 120 && data.description.size() <= 5000
+        && data.wordCount is int && data.wordCount >= 50 && data.wordCount <= 2000
+        && data.status in ['open', 'answered', 'closed']
+        && data.lastMessagePreview is string && data.lastMessagePreview.size() <= 240
+        && data.lastSenderRole in ['user', 'admin']
+        && (!data.keys().hasAny(['closedBy']) || (data.closedBy is string && data.closedBy.size() <= 128))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSupportMessage(data, ticketId, messageId) {
+      return data.keys().hasAll(['id', 'ticketId', 'ticketOwnerUid', 'senderUid', 'senderName', 'senderRole', 'text', 'createdAt'])
+        && data.keys().hasOnly(['id', 'ticketId', 'ticketOwnerUid', 'senderUid', 'senderName', 'senderRole', 'text', 'createdAt'])
+        && data.id is string && data.id == messageId && isValidId(data.id)
+        && data.ticketId is string && data.ticketId == ticketId && isValidId(data.ticketId)
+        && data.ticketOwnerUid is string && isValidId(data.ticketOwnerUid)
+        && data.senderUid is string && data.senderUid == request.auth.uid && isValidId(data.senderUid)
+        && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 80
+        && data.senderRole in ['user', 'admin']
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 3000
         && data.createdAt is timestamp;
     }
 
@@ -231,16 +304,40 @@ service cloud.firestore {
         allow update: if false;
         allow delete: if isValidId(uid) && isValidId(radioId) && isOwner(uid);
       }
+
+      match /aiQuota/{dateKey} {
+        allow get: if isValidId(uid) && isValidId(dateKey) && isOwner(uid);
+        allow list: if isValidId(uid) && isOwner(uid) && resource.data.uid == request.auth.uid;
+        allow create: if isValidId(uid) && isValidId(dateKey)
+          && isVerified()
+          && isOwner(uid)
+          && exists(/databases/$(database)/documents/users/$(uid))
+          && isValidAiQuota(incoming(), uid, dateKey)
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(uid) && isValidId(dateKey)
+          && isVerified()
+          && isOwner(uid)
+          && exists(/databases/$(database)/documents/users/$(uid))
+          && isValidAiQuota(incoming(), uid, dateKey)
+          && incoming().uid == existing().uid
+          && incoming().dateKey == existing().dateKey
+          && incoming().pointsUsed >= existing().pointsUsed
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['pointsUsed', 'updatedAt']);
+        allow delete: if false;
+      }
     }
 
     match /appConfig/{configId} {
-      allow get: if isValidId(configId) && configId == 'appearance';
+      allow get: if isValidId(configId) && (configId == 'appearance' || configId == 'appUpdate');
       allow list: if false;
       allow create, update: if isValidId(configId)
-        && configId == 'appearance'
         && isAdmin()
-        && isValidAppAppearance(incoming())
-        && incoming().updatedAt == request.time;
+        && incoming().updatedAt == request.time
+        && (
+          (configId == 'appearance' && isValidAppAppearance(incoming()))
+          || (configId == 'appUpdate' && isValidAppUpdate(incoming()))
+        );
       allow delete: if false;
     }
 
@@ -279,6 +376,62 @@ service cloud.firestore {
         && incoming().createdAt == request.time;
       allow update: if false;
       allow delete: if isValidId(uid) && isRootAdmin();
+    }
+
+    match /supportTickets/{ticketId} {
+      allow get: if isValidId(ticketId) && (isOwner(resource.data.uid) || isAdmin());
+      allow list: if isRootAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid);
+      allow create: if isValidId(ticketId)
+        && isVerified()
+        && isOwner(incoming().uid)
+        && isValidSupportTicket(incoming(), ticketId)
+        && incoming().status == 'open'
+        && incoming().lastSenderRole == 'user'
+        && !incoming().keys().hasAny(['closedBy'])
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(ticketId)
+        && isVerified()
+        && isValidSupportTicket(incoming(), ticketId)
+        && incoming().id == existing().id
+        && incoming().uid == existing().uid
+        && incoming().category == existing().category
+        && incoming().title == existing().title
+        && incoming().description == existing().description
+        && incoming().wordCount == existing().wordCount
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isOwner(existing().uid)
+            && existing().status != 'closed'
+            && incoming().status == existing().status
+            && incoming().lastSenderRole == 'user'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['lastMessagePreview', 'lastSenderRole', 'updatedAt']))
+          || (isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'lastMessagePreview', 'lastSenderRole', 'closedBy', 'updatedAt']))
+        );
+      allow delete: if isValidId(ticketId) && isAdmin();
+
+      match /messages/{messageId} {
+        allow get: if isValidId(ticketId) && isValidId(messageId) && (isOwner(resource.data.ticketOwnerUid) || isAdmin());
+        allow list: if isValidId(ticketId) && (isRootAdmin() || (isSignedIn() && resource.data.ticketOwnerUid == request.auth.uid));
+        allow create: if isValidId(ticketId)
+          && isValidId(messageId)
+          && isVerified()
+          && exists(/databases/$(database)/documents/supportTickets/$(ticketId))
+          && get(/databases/$(database)/documents/supportTickets/$(ticketId)).data.status != 'closed'
+          && isValidSupportMessage(incoming(), ticketId, messageId)
+          && incoming().createdAt == request.time
+          && (
+            (incoming().senderRole == 'user'
+              && isOwner(incoming().ticketOwnerUid)
+              && get(/databases/$(database)/documents/supportTickets/$(ticketId)).data.uid == request.auth.uid)
+            || (incoming().senderRole == 'admin'
+              && isAdmin()
+              && incoming().ticketOwnerUid == get(/databases/$(database)/documents/supportTickets/$(ticketId)).data.uid)
+          );
+        allow update, delete: if false;
+      }
     }
   }
 }

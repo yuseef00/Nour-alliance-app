@@ -44,14 +44,20 @@ import firebaseConfig from '../../firebase-applet-config.json';
 import {
   AdminRoleRecord,
   AppAppearance,
+  AppUpdateConfig,
   FavoriteRadio,
   Language,
   MemorizationItem,
   RegisteredUserSummary,
+  SupportMessage,
+  SupportTicket,
+  SupportTicketCategory,
+  SupportTicketStatus,
   UserProfile,
   VerseBookmark,
   VisitRecord,
 } from '../types/nour';
+import { CURRENT_APP_VERSION, CURRENT_BUILD_NUMBER } from '../config/appVersion';
 
 const app = initializeApp(firebaseConfig);
 
@@ -236,6 +242,60 @@ async function fetchFirestoreRestAppearance(): Promise<AppAppearance | null> {
       backgroundUrl: safeUrl || (bgType === 'none' ? '' : DEFAULT_APP_APPEARANCE.backgroundUrl),
       backgroundOpacity: Math.min(0.9, Math.max(0.05, Number.isFinite(opacityRaw) ? opacityRaw : 0.26)),
       backgroundBlur: Math.min(24, Math.max(0, Math.round(Number.isFinite(blurRaw) ? blurRaw : 0))),
+      updatedBy: f.updatedBy?.stringValue,
+      updatedAt: f.updatedAt?.timestampValue,
+    };
+  } catch {
+    return null;
+  } finally {
+    if (timer !== null && typeof window !== 'undefined') {
+      window.clearTimeout(timer);
+    }
+  }
+}
+
+async function fetchFirestoreRestAppUpdate(): Promise<AppUpdateConfig | null> {
+  if (typeof fetch !== 'function') return null;
+  const endpoint = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+    firebaseConfig.projectId
+  )}/databases/${encodeURIComponent(
+    firebaseConfig.firestoreDatabaseId
+  )}/documents/appConfig/appUpdate?key=${encodeURIComponent(firebaseConfig.apiKey)}`;
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = controller && typeof window !== 'undefined' ? window.setTimeout(() => controller.abort(), 9000) : null;
+  try {
+    const res = await fetch(endpoint, controller ? { signal: controller.signal } : undefined);
+    if (!res.ok) return null;
+    const json = (await res.json()) as {
+      fields?: {
+        enabled?: { booleanValue?: boolean };
+        forceUpdate?: { booleanValue?: boolean };
+        minVersion?: { stringValue?: string };
+        latestVersion?: { stringValue?: string };
+        minBuildNumber?: { integerValue?: string; doubleValue?: number };
+        titleAr?: { stringValue?: string };
+        titleEn?: { stringValue?: string };
+        messageAr?: { stringValue?: string };
+        messageEn?: { stringValue?: string };
+        updateUrl?: { stringValue?: string };
+        updatedBy?: { stringValue?: string };
+        updatedAt?: { timestampValue?: string };
+      };
+    };
+    const f = json?.fields;
+    if (!f) return null;
+    const minBuildRaw = Number(f.minBuildNumber?.integerValue ?? f.minBuildNumber?.doubleValue ?? CURRENT_BUILD_NUMBER);
+    return {
+      enabled: Boolean(f.enabled?.booleanValue),
+      forceUpdate: Boolean(f.forceUpdate?.booleanValue),
+      minVersion: String(f.minVersion?.stringValue || CURRENT_APP_VERSION).slice(0, 32),
+      latestVersion: String(f.latestVersion?.stringValue || CURRENT_APP_VERSION).slice(0, 32),
+      minBuildNumber: Math.max(1, Math.min(1000000, Math.round(Number.isFinite(minBuildRaw) ? minBuildRaw : CURRENT_BUILD_NUMBER))),
+      titleAr: String(f.titleAr?.stringValue || DEFAULT_APP_UPDATE_CONFIG.titleAr).slice(0, 120),
+      titleEn: String(f.titleEn?.stringValue || DEFAULT_APP_UPDATE_CONFIG.titleEn).slice(0, 120),
+      messageAr: String(f.messageAr?.stringValue || DEFAULT_APP_UPDATE_CONFIG.messageAr).slice(0, 1000),
+      messageEn: String(f.messageEn?.stringValue || DEFAULT_APP_UPDATE_CONFIG.messageEn).slice(0, 1000),
+      updateUrl: sanitizeAppUpdateUrl(String(f.updateUrl?.stringValue || '')),
       updatedBy: f.updatedBy?.stringValue,
       updatedAt: f.updatedAt?.timestampValue,
     };
@@ -936,6 +996,118 @@ export async function updateAppAppearance(appearance: AppAppearance): Promise<vo
   }
 }
 
+export const DEFAULT_APP_UPDATE_CONFIG: AppUpdateConfig = {
+  enabled: false,
+  forceUpdate: false,
+  minVersion: CURRENT_APP_VERSION,
+  latestVersion: CURRENT_APP_VERSION,
+  minBuildNumber: CURRENT_BUILD_NUMBER,
+  titleAr: 'يتوفر تحديث جديد لتطبيق نور',
+  titleEn: 'A New Version of Nour Is Available',
+  messageAr: 'يرجى تحديث التطبيق الآن للحصول على أحدث التحسينات والإضافات والمزايا.',
+  messageEn: 'Please update Nour now to receive the latest improvements and features.',
+  updateUrl: '',
+};
+
+export function sanitizeAppUpdateUrl(rawUrl: string): string {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return '';
+  if (/^https:\/\/[^\s]+$/i.test(trimmed)) {
+    return trimmed.slice(0, 1000);
+  }
+  return '';
+}
+
+export function subscribeToAppUpdate(cb: (config: AppUpdateConfig) => void): () => void {
+  let cancelled = false;
+  let unsub: (() => void) | null = null;
+
+  void fetchFirestoreRestAppUpdate().then((restUpdate) => {
+    if (!cancelled && restUpdate) {
+      cb(restUpdate);
+    }
+  });
+
+  void connectionReadyPromise.then((sdkReachable) => {
+    if (cancelled || !sdkReachable) return;
+    const ref = doc(db, 'appConfig', 'appUpdate');
+    unsub = onSnapshot(
+      ref,
+      (snap) => {
+        if (cancelled) return;
+        if (!snap.exists()) {
+          cb(DEFAULT_APP_UPDATE_CONFIG);
+          return;
+        }
+        const d = snap.data();
+        const minBuildRaw = Number(d.minBuildNumber ?? CURRENT_BUILD_NUMBER);
+        cb({
+          enabled: Boolean(d.enabled),
+          forceUpdate: Boolean(d.forceUpdate),
+          minVersion: String(d.minVersion || CURRENT_APP_VERSION).slice(0, 32),
+          latestVersion: String(d.latestVersion || CURRENT_APP_VERSION).slice(0, 32),
+          minBuildNumber: Math.max(
+            1,
+            Math.min(1000000, Math.round(Number.isFinite(minBuildRaw) ? minBuildRaw : CURRENT_BUILD_NUMBER))
+          ),
+          titleAr: String(d.titleAr || DEFAULT_APP_UPDATE_CONFIG.titleAr).slice(0, 120),
+          titleEn: String(d.titleEn || DEFAULT_APP_UPDATE_CONFIG.titleEn).slice(0, 120),
+          messageAr: String(d.messageAr || DEFAULT_APP_UPDATE_CONFIG.messageAr).slice(0, 1000),
+          messageEn: String(d.messageEn || DEFAULT_APP_UPDATE_CONFIG.messageEn).slice(0, 1000),
+          updateUrl: sanitizeAppUpdateUrl(String(d.updateUrl || '')),
+          updatedBy: d.updatedBy ? String(d.updatedBy) : undefined,
+          updatedAt: d.updatedAt instanceof Timestamp ? d.updatedAt.toDate().toISOString() : undefined,
+        });
+      },
+      (error) => {
+        console.warn('App update subscription warning:', error);
+      }
+    );
+  });
+
+  return () => {
+    cancelled = true;
+    unsub?.();
+  };
+}
+
+export async function updateAppUpdateConfig(config: AppUpdateConfig): Promise<void> {
+  if (!auth.currentUser || !auth.currentUser.emailVerified) {
+    throw new Error('Verified admin authentication required');
+  }
+  const trimmedUrl = config.updateUrl.trim();
+  const safeUrl = sanitizeAppUpdateUrl(trimmedUrl);
+  if (trimmedUrl && !safeUrl) {
+    throw new Error('Update URL must start with https://');
+  }
+  const minVer = config.minVersion.trim().slice(0, 32) || CURRENT_APP_VERSION;
+  const latestVer = config.latestVersion.trim().slice(0, 32) || minVer;
+  const minBuild = Math.max(
+    1,
+    Math.min(1000000, Math.round(Number(config.minBuildNumber) || CURRENT_BUILD_NUMBER))
+  );
+  const path = 'appConfig/appUpdate';
+  const payload = {
+    enabled: Boolean(config.enabled),
+    forceUpdate: Boolean(config.forceUpdate),
+    minVersion: minVer,
+    latestVersion: latestVer,
+    minBuildNumber: minBuild,
+    titleAr: (config.titleAr.trim() || DEFAULT_APP_UPDATE_CONFIG.titleAr).slice(0, 120),
+    titleEn: (config.titleEn.trim() || DEFAULT_APP_UPDATE_CONFIG.titleEn).slice(0, 120),
+    messageAr: (config.messageAr.trim() || DEFAULT_APP_UPDATE_CONFIG.messageAr).slice(0, 1000),
+    messageEn: (config.messageEn.trim() || DEFAULT_APP_UPDATE_CONFIG.messageEn).slice(0, 1000),
+    updateUrl: safeUrl,
+    updatedBy: auth.currentUser.uid,
+    updatedAt: serverTimestamp(),
+  };
+  try {
+    await setDoc(doc(db, 'appConfig', 'appUpdate'), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
 export async function checkIsAdmin(user: User | null): Promise<boolean> {
   if (!user || !user.emailVerified) return false;
   if (user.email === ROOT_ADMIN_EMAIL) return true;
@@ -1316,4 +1488,266 @@ export async function updateUserDisplayName(displayName: string): Promise<string
   }
   return cleanName;
 }
+
+export function countWords(text: string): number {
+  const cleaned = text.trim();
+  if (!cleaned) return 0;
+  return cleaned.split(/\s+/).filter(Boolean).length;
+}
+
+export async function getCurrentFirebaseIdToken(): Promise<string | null> {
+  const user = auth.currentUser;
+  if (!user) return null;
+  try {
+    return await user.getIdToken();
+  } catch {
+    return null;
+  }
+}
+
+function mapSupportTicketDoc(id: string, d: Record<string, unknown>): SupportTicket {
+  const createdAt =
+    d.createdAt instanceof Timestamp ? d.createdAt.toDate().toISOString() : new Date().toISOString();
+  const updatedAt =
+    d.updatedAt instanceof Timestamp ? d.updatedAt.toDate().toISOString() : createdAt;
+  return {
+    id,
+    uid: String(d.uid || ''),
+    userName: String(d.userName || 'مستخدم نور'),
+    userEmail: String(d.userEmail || ''),
+    category: (d.category as SupportTicketCategory) || 'technical',
+    title: String(d.title || ''),
+    description: String(d.description || ''),
+    wordCount: Number(d.wordCount || countWords(String(d.description || ''))),
+    status: (d.status as SupportTicketStatus) || 'open',
+    lastMessagePreview: String(d.lastMessagePreview || ''),
+    lastSenderRole: d.lastSenderRole === 'admin' ? 'admin' : 'user',
+    closedBy: d.closedBy ? String(d.closedBy) : undefined,
+    createdAt,
+    updatedAt,
+  };
+}
+
+export async function createSupportTicket(input: {
+  category: SupportTicketCategory;
+  title: string;
+  description: string;
+  userName?: string;
+}): Promise<string> {
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified) {
+    throw new Error('Verified authentication is required to open a support ticket.');
+  }
+  assertValidId(user.uid);
+  const cleanTitle = input.title.trim().slice(0, 160);
+  const cleanDesc = input.description.trim().slice(0, 5000);
+  const words = countWords(cleanDesc);
+
+  if (cleanTitle.length < 3) {
+    throw new Error('Ticket title must be at least 3 characters.');
+  }
+  if (words < 50 || cleanDesc.length < 120) {
+    throw new Error('Support ticket description must be at least 50 words.');
+  }
+
+  const ticketId = `tkt_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+  assertValidId(ticketId);
+  const ticketPath = `supportTickets/${ticketId}`;
+  const senderName = (input.userName || user.displayName || 'مستخدم نور').trim().slice(0, 80);
+
+  try {
+    await setDoc(doc(db, 'supportTickets', ticketId), {
+      id: ticketId,
+      uid: user.uid,
+      userName: senderName || 'مستخدم نور',
+      userEmail: (user.email || '').slice(0, 160),
+      category: input.category,
+      title: cleanTitle,
+      description: cleanDesc,
+      wordCount: words,
+      status: 'open',
+      lastMessagePreview: cleanDesc.slice(0, 180),
+      lastSenderRole: 'user',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+
+    const firstMsgId = `msg_${Date.now().toString(36)}_init`;
+    assertValidId(firstMsgId);
+    await setDoc(doc(db, 'supportTickets', ticketId, 'messages', firstMsgId), {
+      id: firstMsgId,
+      ticketId,
+      ticketOwnerUid: user.uid,
+      senderUid: user.uid,
+      senderName: senderName || 'مستخدم نور',
+      senderRole: 'user',
+      text: cleanDesc.slice(0, 3000),
+      createdAt: serverTimestamp(),
+    });
+
+    return ticketId;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, ticketPath);
+  }
+}
+
+export function subscribeToUserSupportTickets(
+  uid: string,
+  cb: (tickets: SupportTicket[]) => void,
+  onError?: (err: Error) => void
+): () => void {
+  if (!auth.currentUser) {
+    cb([]);
+    return () => {};
+  }
+  assertValidId(uid);
+  const q = query(collection(db, 'supportTickets'), where('uid', '==', uid));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const items = snap.docs
+        .map((d) => mapSupportTicketDoc(d.id, d.data() as Record<string, unknown>))
+        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+      cb(items);
+    },
+    (err) => {
+      console.warn('User support tickets subscription warning:', err);
+      onError?.(err);
+    }
+  );
+}
+
+export function subscribeToAllSupportTickets(
+  cb: (tickets: SupportTicket[]) => void,
+  onError?: (err: Error) => void
+): () => void {
+  if (!auth.currentUser || !auth.currentUser.emailVerified) {
+    cb([]);
+    return () => {};
+  }
+  const q = query(collection(db, 'supportTickets'), orderBy('updatedAt', 'desc'), limit(200));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const items = snap.docs.map((d) =>
+        mapSupportTicketDoc(d.id, d.data() as Record<string, unknown>)
+      );
+      cb(items);
+    },
+    (err) => {
+      console.warn('Admin support tickets subscription warning:', err);
+      onError?.(err);
+    }
+  );
+}
+
+export function subscribeToTicketMessages(
+  ticketId: string,
+  cb: (messages: SupportMessage[]) => void,
+  onError?: (err: Error) => void
+): () => void {
+  if (!auth.currentUser) {
+    cb([]);
+    return () => {};
+  }
+  assertValidId(ticketId);
+  const q = query(collection(db, 'supportTickets', ticketId, 'messages'), orderBy('createdAt', 'asc'));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const msgs: SupportMessage[] = snap.docs.map((d) => {
+        const data = d.data();
+        return {
+          id: String(data.id || d.id),
+          ticketId: String(data.ticketId || ticketId),
+          ticketOwnerUid: String(data.ticketOwnerUid || ''),
+          senderUid: String(data.senderUid || ''),
+          senderName: String(data.senderName || ''),
+          senderRole: data.senderRole === 'admin' ? 'admin' : 'user',
+          text: String(data.text || ''),
+          createdAt:
+            data.createdAt instanceof Timestamp
+              ? data.createdAt.toDate().toISOString()
+              : new Date().toISOString(),
+        };
+      });
+      cb(msgs);
+    },
+    (err) => {
+      console.warn('Support ticket messages subscription warning:', err);
+      onError?.(err);
+    }
+  );
+}
+
+export async function sendSupportMessage(input: {
+  ticketId: string;
+  ticketOwnerUid: string;
+  senderRole: 'user' | 'admin';
+  senderName: string;
+  text: string;
+}): Promise<void> {
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified) {
+    throw new Error('Verified authentication is required to send messages.');
+  }
+  assertValidId(input.ticketId);
+  assertValidId(input.ticketOwnerUid);
+  const cleanText = input.text.trim().slice(0, 3000);
+  if (!cleanText) {
+    throw new Error('Message cannot be empty.');
+  }
+
+  const msgId = `msg_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+  assertValidId(msgId);
+  const path = `supportTickets/${input.ticketId}/messages/${msgId}`;
+
+  try {
+    await setDoc(doc(db, 'supportTickets', input.ticketId, 'messages', msgId), {
+      id: msgId,
+      ticketId: input.ticketId,
+      ticketOwnerUid: input.ticketOwnerUid,
+      senderUid: user.uid,
+      senderName: (input.senderName || user.displayName || (input.senderRole === 'admin' ? 'إدارة نور' : 'مستخدم نور')).slice(0, 80),
+      senderRole: input.senderRole,
+      text: cleanText,
+      createdAt: serverTimestamp(),
+    });
+
+    const ticketRef = doc(db, 'supportTickets', input.ticketId);
+    const parentPatch: Record<string, unknown> = {
+      lastMessagePreview: cleanText.slice(0, 200),
+      lastSenderRole: input.senderRole,
+      updatedAt: serverTimestamp(),
+    };
+    if (input.senderRole === 'admin') {
+      parentPatch.status = 'answered';
+    }
+    await updateDoc(ticketRef, parentPatch);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function updateSupportTicketStatus(
+  ticketId: string,
+  status: SupportTicketStatus
+): Promise<void> {
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified) {
+    throw new Error('Verified admin authentication required.');
+  }
+  assertValidId(ticketId);
+  const path = `supportTickets/${ticketId}`;
+  try {
+    await updateDoc(doc(db, 'supportTickets', ticketId), {
+      status,
+      closedBy: status === 'closed' ? user.uid : '',
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
 

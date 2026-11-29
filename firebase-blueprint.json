@@ -313,6 +313,228 @@
         }
       },
       "required": ["reciterId", "photoUrl", "updatedBy", "updatedAt"]
+    },
+    "AppUpdateConfig": {
+      "title": "AppUpdateConfig",
+      "description": "Mandatory app version enforcement and release notes published by Admin.",
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "forceUpdate": {
+          "type": "boolean"
+        },
+        "minVersion": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "latestVersion": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "minBuildNumber": {
+          "type": "number"
+        },
+        "titleAr": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "titleEn": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "messageAr": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "messageEn": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "updateUrl": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "enabled",
+        "forceUpdate",
+        "minVersion",
+        "latestVersion",
+        "minBuildNumber",
+        "titleAr",
+        "titleEn",
+        "messageAr",
+        "messageEn",
+        "updateUrl",
+        "updatedBy",
+        "updatedAt"
+      ]
+    },
+    "AiQuota": {
+      "title": "AiQuota",
+      "description": "Daily AI assistant usage points ledger per user (5 points/day, 2 points/request).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "dateKey": {
+          "type": "string",
+          "maxLength": 16,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "pointsUsed": {
+          "type": "number"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "dateKey", "pointsUsed", "updatedAt"]
+    },
+    "SupportTicket": {
+      "title": "SupportTicket",
+      "description": "Direct two-way user support ticket with mandatory category, title, and >= 50-word description.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "userEmail": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "category": {
+          "type": "string",
+          "enum": ["technical", "quran_audio", "prayer_notifications", "account_sync", "suggestion"]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "description": {
+          "type": "string",
+          "minLength": 120,
+          "maxLength": 5000
+        },
+        "wordCount": {
+          "type": "number"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["open", "answered", "closed"]
+        },
+        "lastMessagePreview": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "lastSenderRole": {
+          "type": "string",
+          "enum": ["user", "admin"]
+        },
+        "closedBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "uid",
+        "userName",
+        "userEmail",
+        "category",
+        "title",
+        "description",
+        "wordCount",
+        "status",
+        "lastMessagePreview",
+        "lastSenderRole",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SupportMessage": {
+      "title": "SupportMessage",
+      "description": "Two-way live support conversation message between user and admin.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ticketId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ticketOwnerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "senderUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "senderName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "senderRole": {
+          "type": "string",
+          "enum": ["user", "admin"]
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 3000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "ticketId", "ticketOwnerUid", "senderUid", "senderName", "senderRole", "text", "createdAt"]
     }
   },
   "firestore": {
@@ -332,9 +554,13 @@
       "schema": { "$ref": "#/entities/FavoriteRadio" },
       "description": "User favorite Quran radio stations."
     },
+    "/users/{uid}/aiQuota/{dateKey}": {
+      "schema": { "$ref": "#/entities/AiQuota" },
+      "description": "User daily AI assistant points consumption (5 points/day)."
+    },
     "/appConfig/{configId}": {
       "schema": { "$ref": "#/entities/AppAppearance" },
-      "description": "Publicly readable app appearance document (e.g. appearance), editable only by verified Admin."
+      "description": "Publicly readable app configuration documents (appearance and appUpdate), editable only by verified Admin."
     },
     "/reciterPortraits/{reciterId}": {
       "schema": { "$ref": "#/entities/ReciterPortrait" },
@@ -347,6 +573,14 @@
     "/admins/{uid}": {
       "schema": { "$ref": "#/entities/AdminUser" },
       "description": "Authorized administrator registry managed by the root admin."
+    },
+    "/supportTickets/{ticketId}": {
+      "schema": { "$ref": "#/entities/SupportTicket" },
+      "description": "Direct user support tickets with live status managed by Admin."
+    },
+    "/supportTickets/{ticketId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/SupportMessage" },
+      "description": "Live two-way support chat messages between ticket owner and Admin."
     }
   }
 }

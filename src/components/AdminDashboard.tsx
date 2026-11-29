@@ -5,13 +5,19 @@ import {
   BarChart3,
   Check,
   Download,
+  ExternalLink,
   Globe2,
   Image as ImageIcon,
   Lock,
   LogOut,
+  MessageSquare,
   Monitor,
+  PowerOff,
   RefreshCw,
+  Rocket,
+  RotateCcw,
   Search,
+  Send,
   ShieldAlert,
   ShieldCheck,
   Smartphone,
@@ -25,8 +31,12 @@ import { User } from 'firebase/auth';
 import {
   AdminRoleRecord,
   AppAppearance,
+  AppUpdateConfig,
   Language,
   RegisteredUserSummary,
+  SupportMessage,
+  SupportTicket,
+  SupportTicketStatus,
   VisitRecord,
 } from '../types/nour';
 import {
@@ -34,6 +44,7 @@ import {
   auth,
   checkIsAdmin,
   DEFAULT_APP_APPEARANCE,
+  DEFAULT_APP_UPDATE_CONFIG,
   deleteReciterPortrait,
   deleteVisitRecord,
   fetchAdminAnalytics,
@@ -44,27 +55,40 @@ import {
   removeAdminRole,
   ROOT_ADMIN_EMAIL,
   sanitizeAppearanceUrl,
+  sanitizeAppUpdateUrl,
   sanitizeReciterPhotoUrl,
+  sendSupportMessage,
   signInEmail,
   signInGoogle,
+  subscribeToAllSupportTickets,
   subscribeToAuth,
   subscribeToReciterPortraits,
+  subscribeToTicketMessages,
   updateAppAppearance,
+  updateAppUpdateConfig,
+  updateSupportTicketStatus,
   upsertReciterPortrait,
 } from '../services/firebase';
+import {
+  CURRENT_APP_VERSION,
+  CURRENT_BUILD_NUMBER,
+  doesAppRequireUpdate,
+} from '../config/appVersion';
 import { fetchReciters } from '../services/mp3QuranApi';
 import { setCustomReciterPortraitsMap } from '../services/reciterPortraits';
 import { Reciter } from '../types/nour';
 import { ReciterAvatar } from './ReciterAvatar';
+import { getTicketCategoryLabel, getTicketStatusMeta } from './SupportTicketsPanel';
 import { formatNumber } from '../i18n/translations';
 
 interface AdminDashboardProps {
   lang: Language;
   currentAppearance: AppAppearance;
+  currentAppUpdate: AppUpdateConfig;
   onExitAdmin: () => void;
 }
 
-type AdminTab = 'analytics' | 'users' | 'reciters' | 'appearance' | 'admins';
+type AdminTab = 'analytics' | 'users' | 'reciters' | 'appearance' | 'updates' | 'support' | 'admins';
 type TimeframeFilter = 'today' | '7d' | 'all';
 type DeviceFilter = 'all' | 'mobile' | 'tablet' | 'desktop';
 
@@ -229,6 +253,7 @@ async function compressReciterAvatarToDataUrl(file: File): Promise<string> {
 export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   lang,
   currentAppearance,
+  currentAppUpdate,
   onExitAdmin,
 }) => {
   const [user, setUser] = useState<User | null>(() => auth.currentUser);
@@ -270,6 +295,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [savingAppearance, setSavingAppearance] = useState(false);
   const [appearanceNotice, setAppearanceNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
+  // Forced App Update Publisher State
+  const [draftUpdate, setDraftUpdate] = useState<AppUpdateConfig>(currentAppUpdate || DEFAULT_APP_UPDATE_CONFIG);
+  const [savingUpdate, setSavingUpdate] = useState(false);
+  const [updateNotice, setUpdateNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
   // Reciter Portraits Manager State
   const [recitersList, setRecitersList] = useState<Reciter[]>([]);
   const [loadingReciters, setLoadingReciters] = useState(false);
@@ -282,11 +312,26 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [savingReciterId, setSavingReciterId] = useState<number | null>(null);
   const [reciterNotice, setReciterNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
+  // Support Tickets State
+  const [supportTickets, setSupportTickets] = useState<SupportTicket[]>([]);
+  const [selectedTicketId, setSelectedTicketId] = useState<string | null>(null);
+  const [ticketMessages, setTicketMessages] = useState<SupportMessage[]>([]);
+  const [ticketStatusFilter, setTicketStatusFilter] = useState<'all' | SupportTicketStatus>('all');
+  const [ticketSearch, setTicketSearch] = useState('');
+  const [adminReplyText, setAdminReplyText] = useState('');
+  const [sendingAdminReply, setSendingAdminReply] = useState(false);
+  const [updatingTicketStatus, setUpdatingTicketStatus] = useState(false);
+  const [supportNotice, setSupportNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
   const isRootAdmin = Boolean(user?.emailVerified && user.email === ROOT_ADMIN_EMAIL);
 
   useEffect(() => {
     setDraftAppearance(currentAppearance);
   }, [currentAppearance]);
+
+  useEffect(() => {
+    setDraftUpdate(currentAppUpdate || DEFAULT_APP_UPDATE_CONFIG);
+  }, [currentAppUpdate]);
 
   useEffect(() => {
     const unsub = subscribeToAuth(async (u) => {
@@ -306,6 +351,30 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       setCustomReciterPortraitsMap(nextMap);
     });
   }, [isAdmin]);
+
+  useEffect(() => {
+    if (!isAdmin || !isRootAdmin) {
+      setSupportTickets([]);
+      return;
+    }
+    return subscribeToAllSupportTickets((list) => {
+      setSupportTickets(list);
+      setSelectedTicketId((prev) => {
+        if (prev && list.some((t) => t.id === prev)) return prev;
+        return list[0]?.id || null;
+      });
+    });
+  }, [isAdmin, isRootAdmin]);
+
+  useEffect(() => {
+    if (!isAdmin || !isRootAdmin || !selectedTicketId) {
+      setTicketMessages([]);
+      return;
+    }
+    return subscribeToTicketMessages(selectedTicketId, (msgs) => {
+      setTicketMessages(msgs);
+    });
+  }, [isAdmin, isRootAdmin, selectedTicketId]);
 
   const loadAnalytics = useCallback(async () => {
     if (!isAdmin) return;
@@ -402,6 +471,83 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     } finally {
       setSavingAppearance(false);
     }
+  };
+
+  const handleSaveAppUpdate = async (
+    target: AppUpdateConfig = draftUpdate,
+    successMsg?: string
+  ) => {
+    const trimmedUrl = target.updateUrl.trim();
+    if (trimmedUrl && !sanitizeAppUpdateUrl(trimmedUrl)) {
+      setUpdateNotice({
+        type: 'err',
+        text:
+          lang === 'ar'
+            ? 'رابط التحديث يجب أن يبدأ بـ https:// أو يُترك فارغاً للتحديث المباشر.'
+            : 'Update URL must start with https:// or be left empty for instant reload.',
+      });
+      return;
+    }
+    setSavingUpdate(true);
+    setUpdateNotice(null);
+    try {
+      await updateAppUpdateConfig(target);
+      setDraftUpdate(target);
+      setUpdateNotice({
+        type: 'ok',
+        text:
+          successMsg ||
+          (lang === 'ar'
+            ? 'تم حفظ إعدادات التحديث بنجاح ونشرها فورياً للمستخدمين.'
+            : 'App update settings published successfully.'),
+      });
+    } catch (err) {
+      setUpdateNotice({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Failed to publish update settings',
+      });
+    } finally {
+      setSavingUpdate(false);
+    }
+  };
+
+  const handlePublishForcedUpdateNow = () => {
+    const bumpedBuild = Math.max(draftUpdate.minBuildNumber, CURRENT_BUILD_NUMBER + 1);
+    const bumpedVer =
+      draftUpdate.minVersion.trim() === CURRENT_APP_VERSION
+        ? `1.1.${bumpedBuild}`
+        : draftUpdate.minVersion.trim() || `1.1.${bumpedBuild}`;
+    const next: AppUpdateConfig = {
+      ...draftUpdate,
+      enabled: true,
+      forceUpdate: true,
+      minBuildNumber: bumpedBuild,
+      minVersion: bumpedVer,
+      latestVersion:
+        draftUpdate.latestVersion.trim() === CURRENT_APP_VERSION
+          ? bumpedVer
+          : draftUpdate.latestVersion.trim() || bumpedVer,
+    };
+    void handleSaveAppUpdate(
+      next,
+      lang === 'ar'
+        ? `تم نشر التحديث الإجباري الآن (البناء المطلوب ${formatNumber(bumpedBuild, lang)}) لجميع النسخ الأقدم.`
+        : `Forced update published (min build ${bumpedBuild}) for all older versions.`
+    );
+  };
+
+  const handleDisableForcedUpdate = () => {
+    const next: AppUpdateConfig = {
+      ...draftUpdate,
+      enabled: false,
+      forceUpdate: false,
+    };
+    void handleSaveAppUpdate(
+      next,
+      lang === 'ar'
+        ? 'تم إيقاف التحديث الإجباري؛ يمكن للمستخدمين استخدام التطبيق بشكل طبيعي.'
+        : 'Forced update disabled.'
+    );
   };
 
   const handleUploadBackgroundFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -682,6 +828,83 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   const customPortraitsCount = Object.keys(customPortraits).length;
 
+  const filteredSupportTickets = useMemo(() => {
+    const q = ticketSearch.trim().toLowerCase();
+    return supportTickets.filter((tkt) => {
+      if (ticketStatusFilter !== 'all' && tkt.status !== ticketStatusFilter) return false;
+      if (!q) return true;
+      return (
+        tkt.title.toLowerCase().includes(q) ||
+        tkt.description.toLowerCase().includes(q) ||
+        tkt.userName.toLowerCase().includes(q) ||
+        tkt.userEmail.toLowerCase().includes(q)
+      );
+    });
+  }, [supportTickets, ticketStatusFilter, ticketSearch]);
+
+  const selectedSupportTicket = useMemo(
+    () => supportTickets.find((t) => t.id === selectedTicketId) || null,
+    [supportTickets, selectedTicketId]
+  );
+
+  const openSupportCount = useMemo(
+    () => supportTickets.filter((t) => t.status === 'open').length,
+    [supportTickets]
+  );
+
+  const handleAdminReplySubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedSupportTicket || selectedSupportTicket.status === 'closed' || sendingAdminReply) return;
+    const text = adminReplyText.trim();
+    if (!text) return;
+
+    setSupportNotice(null);
+    setSendingAdminReply(true);
+    try {
+      await sendSupportMessage({
+        ticketId: selectedSupportTicket.id,
+        ticketOwnerUid: selectedSupportTicket.uid,
+        senderRole: 'admin',
+        senderName: user?.displayName || (lang === 'ar' ? 'المشرف' : 'Admin'),
+        text,
+      });
+      setAdminReplyText('');
+    } catch (err) {
+      setSupportNotice({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Failed to send reply',
+      });
+    } finally {
+      setSendingAdminReply(false);
+    }
+  };
+
+  const handleToggleTicketStatus = async (ticket: SupportTicket, nextStatus: SupportTicketStatus) => {
+    setSupportNotice(null);
+    setUpdatingTicketStatus(true);
+    try {
+      await updateSupportTicketStatus(ticket.id, nextStatus);
+      setSupportNotice({
+        type: 'ok',
+        text:
+          nextStatus === 'closed'
+            ? lang === 'ar'
+              ? 'تم إغلاق التذكرة بنجاح.'
+              : 'Ticket closed successfully.'
+            : lang === 'ar'
+            ? 'تمت إعادة فتح التذكرة.'
+            : 'Ticket reopened.',
+      });
+    } catch (err) {
+      setSupportNotice({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Failed to update ticket status',
+      });
+    } finally {
+      setUpdatingTicketStatus(false);
+    }
+  };
+
   const exportCsv = () => {
     const header = ['visitId', 'country', 'countryCode', 'city', 'deviceType', 'language', 'path', 'createdAt'];
     const rows = filteredVisits.map((v) =>
@@ -803,6 +1026,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     { id: 'users', labelAr: 'المستخدمون', labelEn: 'Users' },
     { id: 'reciters', labelAr: 'صور القراء', labelEn: 'Reciter Photos' },
     { id: 'appearance', labelAr: 'خلفية التطبيق', labelEn: 'Appearance' },
+    { id: 'updates', labelAr: 'نشر التحديثات', labelEn: 'App Updates' },
+    {
+      id: 'support',
+      labelAr: openSupportCount > 0 ? `تذاكر الدعم (${openSupportCount})` : 'تذاكر الدعم',
+      labelEn: openSupportCount > 0 ? `Support (${openSupportCount})` : 'Support',
+    },
     ...(isRootAdmin ? [{ id: 'admins' as const, labelAr: 'إدارة المشرفين', labelEn: 'Admins' }] : []),
   ];
 
@@ -1690,6 +1919,584 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </div>
               </div>
             </div>
+          </div>
+        )}
+
+        {/* TAB: FORCED APP UPDATES PUBLISHER */}
+        {activeTab === 'updates' && (
+          <div className="rounded-3xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-6 space-y-6">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-bold flex items-center gap-2">
+                  <Rocket className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c]" />
+                  <span>{lang === 'ar' ? 'نشر التحديث الإجباري للتطبيق' : 'Force App Update Publisher'}</span>
+                </h2>
+                <p className="text-xs text-[#5c6862] dark:text-[#98a69f]">
+                  {lang === 'ar'
+                    ? 'تحكم في فرض شاشة التحديث الإجباري على أي مستخدم يعمل بإصدار أقدم من الرقم المحدد هنا.'
+                    : 'Require users on older builds to update before continuing to use the app.'}
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="px-3.5 py-1.5 rounded-full bg-[#f7f3ea] dark:bg-[#0b1411] border border-[#0f6b4f]/20 text-[11px] font-bold tabular-nums">
+                  {lang === 'ar'
+                    ? `نسخة التطبيق الحالية: v${CURRENT_APP_VERSION} (بناء ${formatNumber(CURRENT_BUILD_NUMBER, lang)})`
+                    : `Current Client: v${CURRENT_APP_VERSION} (Build ${CURRENT_BUILD_NUMBER})`}
+                </span>
+                <span
+                  className={`px-3.5 py-1.5 rounded-full text-[11px] font-bold border ${
+                    currentAppUpdate.enabled && currentAppUpdate.forceUpdate
+                      ? 'bg-amber-500/15 border-amber-500/35 text-amber-700 dark:text-amber-300'
+                      : 'bg-[#0f6b4f]/12 border-[#0f6b4f]/30 text-[#0f6b4f] dark:text-[#34d399]'
+                  }`}
+                >
+                  {currentAppUpdate.enabled && currentAppUpdate.forceUpdate
+                    ? lang === 'ar'
+                      ? 'التحديث الإجباري مفعّل الآن'
+                      : 'Force Update Active'
+                    : lang === 'ar'
+                    ? 'غير مفعّل'
+                    : 'Inactive'}
+                </span>
+              </div>
+            </div>
+
+            {updateNotice && (
+              <div
+                className={`rounded-xl px-4 py-2.5 text-xs font-semibold border ${
+                  updateNotice.type === 'ok'
+                    ? 'bg-[#0f6b4f]/12 border-[#0f6b4f]/30 text-[#0f6b4f] dark:text-[#34d399]'
+                    : 'bg-red-500/10 border-red-500/30 text-red-600 dark:text-red-300'
+                }`}
+              >
+                {updateNotice.text}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+              <div className="lg:col-span-7 space-y-4">
+                <label className="rounded-2xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/15 p-4 flex items-center justify-between gap-3 cursor-pointer">
+                  <div className="space-y-0.5">
+                    <p className="text-xs font-bold">
+                      {lang === 'ar' ? 'تفعيل التحديث الإجباري للمستخدمين' : 'Enable Mandatory Force Update'}
+                    </p>
+                    <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f]">
+                      {lang === 'ar'
+                        ? 'عند التفعيل لن يتمكن المستخدم من تجاوز شاشة التحديث حتى يحدّث نسخته (تُستثنى لوحة المشرف).'
+                        : 'Blocks older builds with a non-dismissible update modal (Admin panel stays accessible).'}
+                    </p>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={draftUpdate.enabled && draftUpdate.forceUpdate}
+                    onChange={(e) =>
+                      setDraftUpdate((prev) => ({
+                        ...prev,
+                        enabled: e.target.checked,
+                        forceUpdate: e.target.checked,
+                      }))
+                    }
+                    className="w-5 h-5 accent-[#0f6b4f] shrink-0"
+                  />
+                </label>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <label className="space-y-1 text-xs">
+                    <span className="font-bold block">
+                      {lang === 'ar' ? 'أحدث إصدار متاح' : 'Latest Version'}
+                    </span>
+                    <input
+                      type="text"
+                      value={draftUpdate.latestVersion}
+                      onChange={(e) =>
+                        setDraftUpdate((prev) => ({ ...prev, latestVersion: e.target.value }))
+                      }
+                      placeholder="1.1.3"
+                      className="w-full min-h-[40px] px-3.5 rounded-xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/20 text-xs tabular-nums"
+                    />
+                  </label>
+
+                  <label className="space-y-1 text-xs">
+                    <span className="font-bold block">
+                      {lang === 'ar' ? 'أقل إصدار مطلوب' : 'Min Required Version'}
+                    </span>
+                    <input
+                      type="text"
+                      value={draftUpdate.minVersion}
+                      onChange={(e) =>
+                        setDraftUpdate((prev) => ({ ...prev, minVersion: e.target.value }))
+                      }
+                      placeholder="1.1.3"
+                      className="w-full min-h-[40px] px-3.5 rounded-xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/20 text-xs tabular-nums"
+                    />
+                  </label>
+
+                  <label className="space-y-1 text-xs">
+                    <span className="font-bold block">
+                      {lang === 'ar' ? 'رقم البناء المطلوب' : 'Min Build Number'}
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="number"
+                        min={1}
+                        max={1000000}
+                        value={draftUpdate.minBuildNumber}
+                        onChange={(e) =>
+                          setDraftUpdate((prev) => ({
+                            ...prev,
+                            minBuildNumber: Math.max(1, Number(e.target.value) || 1),
+                          }))
+                        }
+                        className="w-full min-h-[40px] px-3.5 rounded-xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/20 text-xs tabular-nums"
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDraftUpdate((prev) => {
+                            const nextBuild = Math.max(prev.minBuildNumber, CURRENT_BUILD_NUMBER) + 1;
+                            return {
+                              ...prev,
+                              minBuildNumber: nextBuild,
+                              minVersion: `1.1.${nextBuild}`,
+                              latestVersion: `1.1.${nextBuild}`,
+                            };
+                          })
+                        }
+                        title={lang === 'ar' ? 'رفع رقم البناء +1' : 'Bump build +1'}
+                        className="min-h-[40px] px-3 rounded-xl border border-[#0f6b4f]/25 text-xs font-bold hover:bg-[#0f6b4f]/10 shrink-0"
+                      >
+                        +1
+                      </button>
+                    </div>
+                  </label>
+                </div>
+
+                <label className="space-y-1 text-xs block">
+                  <span className="font-bold block">
+                    {lang === 'ar'
+                      ? 'رابط تحميل النسخة الجديدة (اختياري — Google Play أو رابط APK HTTPS)'
+                      : 'Update Download URL (Optional — Google Play or APK HTTPS link)'}
+                  </span>
+                  <input
+                    type="url"
+                    value={draftUpdate.updateUrl}
+                    onChange={(e) =>
+                      setDraftUpdate((prev) => ({ ...prev, updateUrl: e.target.value }))
+                    }
+                    placeholder="https://play.google.com/store/apps/details?id=app.vercel.nouralqran.twa"
+                    dir="ltr"
+                    className="w-full min-h-[42px] px-4 rounded-xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/20 text-xs"
+                  />
+                  <span className="text-[11px] text-[#5c6862] dark:text-[#98a69f] block pt-0.5">
+                    {lang === 'ar'
+                      ? 'إذا تركته فارغاً سيقوم زر «تحديث الآن» بتنظيف الذاكرة المؤقتة وتحديث النسخة مباشرة.'
+                      : 'Leave empty to clear service worker caches and reload directly.'}
+                  </span>
+                </label>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <label className="space-y-1 text-xs">
+                    <span className="font-bold block">{lang === 'ar' ? 'العنوان (عربي)' : 'Title (Arabic)'}</span>
+                    <input
+                      type="text"
+                      maxLength={120}
+                      value={draftUpdate.titleAr}
+                      onChange={(e) =>
+                        setDraftUpdate((prev) => ({ ...prev, titleAr: e.target.value }))
+                      }
+                      className="w-full min-h-[40px] px-3.5 rounded-xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/20 text-xs"
+                    />
+                  </label>
+                  <label className="space-y-1 text-xs">
+                    <span className="font-bold block">{lang === 'ar' ? 'العنوان (إنجليزي)' : 'Title (English)'}</span>
+                    <input
+                      type="text"
+                      maxLength={120}
+                      value={draftUpdate.titleEn}
+                      onChange={(e) =>
+                        setDraftUpdate((prev) => ({ ...prev, titleEn: e.target.value }))
+                      }
+                      dir="ltr"
+                      className="w-full min-h-[40px] px-3.5 rounded-xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/20 text-xs"
+                    />
+                  </label>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <label className="space-y-1 text-xs">
+                    <span className="font-bold block">
+                      {lang === 'ar' ? 'ملاحظات التحديث (عربي)' : 'Release Notes (Arabic)'}
+                    </span>
+                    <textarea
+                      rows={3}
+                      maxLength={1000}
+                      value={draftUpdate.messageAr}
+                      onChange={(e) =>
+                        setDraftUpdate((prev) => ({ ...prev, messageAr: e.target.value }))
+                      }
+                      className="w-full p-3 rounded-xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/20 text-xs"
+                    />
+                  </label>
+                  <label className="space-y-1 text-xs">
+                    <span className="font-bold block">
+                      {lang === 'ar' ? 'ملاحظات التحديث (إنجليزي)' : 'Release Notes (English)'}
+                    </span>
+                    <textarea
+                      rows={3}
+                      maxLength={1000}
+                      value={draftUpdate.messageEn}
+                      onChange={(e) =>
+                        setDraftUpdate((prev) => ({ ...prev, messageEn: e.target.value }))
+                      }
+                      dir="ltr"
+                      className="w-full p-3 rounded-xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/20 text-xs"
+                    />
+                  </label>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2.5 pt-2">
+                  <button
+                    type="button"
+                    disabled={savingUpdate}
+                    onClick={handlePublishForcedUpdateNow}
+                    className="min-h-[46px] px-5 rounded-full bg-[#0f6b4f] text-white text-xs font-bold flex items-center gap-2 hover:bg-[#0a4e39] disabled:opacity-60 shadow-sm"
+                  >
+                    <Rocket className="w-4 h-4 text-[#c9a44c]" />
+                    <span>
+                      {savingUpdate
+                        ? lang === 'ar'
+                          ? 'جاري النشر...'
+                          : 'Publishing...'
+                        : lang === 'ar'
+                        ? 'نشر تحديث إجباري الآن'
+                        : 'Publish Force Update Now'}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={savingUpdate}
+                    onClick={() => void handleSaveAppUpdate()}
+                    className="min-h-[46px] px-5 rounded-full bg-[#c9a44c] text-[#17211d] text-xs font-bold flex items-center gap-2 hover:brightness-105 disabled:opacity-60"
+                  >
+                    <Check className="w-4 h-4" />
+                    <span>{lang === 'ar' ? 'حفظ الإعدادات' : 'Save Settings'}</span>
+                  </button>
+
+                  {(currentAppUpdate.enabled || draftUpdate.enabled) && (
+                    <button
+                      type="button"
+                      disabled={savingUpdate}
+                      onClick={handleDisableForcedUpdate}
+                      className="min-h-[46px] px-4 rounded-full border border-red-500/30 text-red-600 dark:text-red-400 text-xs font-bold flex items-center gap-1.5 hover:bg-red-500/10 disabled:opacity-60"
+                    >
+                      <PowerOff className="w-4 h-4" />
+                      <span>{lang === 'ar' ? 'إيقاف التحديث الإجباري' : 'Disable Force Update'}</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Live Preview of User Blocking Modal */}
+              <div className="lg:col-span-5 space-y-2.5">
+                <div className="flex items-center justify-between text-xs font-bold">
+                  <span>{lang === 'ar' ? 'معاينة شاشة التحديث للمستخدم' : 'User Force Update Preview'}</span>
+                  <span
+                    className={
+                      doesAppRequireUpdate(draftUpdate)
+                        ? 'text-amber-600 dark:text-amber-400'
+                        : 'text-[#5c6862] dark:text-[#98a69f]'
+                    }
+                  >
+                    {doesAppRequireUpdate(draftUpdate)
+                      ? lang === 'ar'
+                        ? 'سيظهر للمستخدم الآن'
+                        : 'Would block current build'
+                      : lang === 'ar'
+                      ? 'لن يحجب النسخة الحالية'
+                      : 'Allows current build'}
+                  </span>
+                </div>
+
+                <div className="rounded-3xl bg-[#0b1411]/85 p-5 border border-[#c9a44c]/35">
+                  <div className="rounded-2xl bg-[#fdfaf3] dark:bg-[#121f1a] border border-[#c9a44c]/45 p-5 text-center space-y-3.5 shadow-xl">
+                    <div className="w-12 h-12 mx-auto rounded-full bg-[#0f6b4f]/12 border border-[#c9a44c]/50 flex items-center justify-center">
+                      <Rocket className="w-5 h-5 text-[#0f6b4f] dark:text-[#c9a44c]" />
+                    </div>
+                    <div className="space-y-1">
+                      <h3 className="text-base font-bold text-[#0f6b4f] dark:text-[#c9a44c]">
+                        {(lang === 'ar' ? draftUpdate.titleAr : draftUpdate.titleEn) ||
+                          (lang === 'ar' ? DEFAULT_APP_UPDATE_CONFIG.titleAr : DEFAULT_APP_UPDATE_CONFIG.titleEn)}
+                      </h3>
+                      <p className="text-[11px] font-bold text-[#5c6862] dark:text-[#98a69f] tabular-nums">
+                        {lang === 'ar'
+                          ? `الإصدار الحالي: v${CURRENT_APP_VERSION} ← المطلوب: v${draftUpdate.minVersion}`
+                          : `Current: v${CURRENT_APP_VERSION} → Required: v${draftUpdate.minVersion}`}
+                      </p>
+                    </div>
+                    <p className="text-xs text-[#17211d] dark:text-[#ede7da] leading-relaxed">
+                      {(lang === 'ar' ? draftUpdate.messageAr : draftUpdate.messageEn) ||
+                        (lang === 'ar' ? DEFAULT_APP_UPDATE_CONFIG.messageAr : DEFAULT_APP_UPDATE_CONFIG.messageEn)}
+                    </p>
+                    <div className="pt-1">
+                      <span className="w-full min-h-[42px] px-4 rounded-full bg-[#0f6b4f] text-white text-xs font-bold inline-flex items-center justify-center gap-2">
+                        {draftUpdate.updateUrl.trim() ? (
+                          <ExternalLink className="w-3.5 h-3.5" />
+                        ) : (
+                          <RefreshCw className="w-3.5 h-3.5" />
+                        )}
+                        <span>{lang === 'ar' ? 'تحديث التطبيق الآن' : 'Update App Now'}</span>
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB: DIRECT SUPPORT TICKETS */}
+        {activeTab === 'support' && (
+          <div className="space-y-4">
+            {!isRootAdmin ? (
+              <div className="rounded-3xl crystal-card border border-[#0f6b4f]/15 p-8 text-center text-xs text-[#5c6862] dark:text-[#98a69f]">
+                {lang === 'ar'
+                  ? 'عرض والرد على تذاكر الدعم المباشر متاح لحساب المشرف الرئيسي فقط حفاظاً على خصوصية رسائل المستخدمين.'
+                  : 'Viewing and replying to user support tickets is restricted to the root administrator for user privacy.'}
+              </div>
+            ) : (
+              <>
+                {supportNotice && (
+                  <div
+                    className={`rounded-2xl px-4 py-3 text-xs font-semibold border ${
+                      supportNotice.type === 'ok'
+                        ? 'bg-[#0f6b4f]/12 border-[#0f6b4f]/30 text-[#0f6b4f] dark:text-[#34d399]'
+                        : 'bg-red-500/10 border-red-500/30 text-red-600 dark:text-red-300'
+                    }`}
+                  >
+                    {supportNotice.text}
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+                  {/* Tickets Queue */}
+                  <div className="lg:col-span-5 rounded-3xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-5 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <h2 className="text-base font-bold flex items-center gap-2">
+                        <MessageSquare className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c]" />
+                        <span>
+                          {lang === 'ar'
+                            ? `تذاكر الدعم (${formatNumber(filteredSupportTickets.length, lang)})`
+                            : `Support Queue (${filteredSupportTickets.length})`}
+                        </span>
+                      </h2>
+                    </div>
+
+                    <div className="relative">
+                      <Search className="w-4 h-4 text-[#5c6862] absolute top-1/2 -translate-y-1/2 start-3.5 pointer-events-none" />
+                      <input
+                        type="text"
+                        value={ticketSearch}
+                        onChange={(e) => setTicketSearch(e.target.value)}
+                        placeholder={lang === 'ar' ? 'ابحث بالعنوان أو البريد...' : 'Search by title or email...'}
+                        className="w-full min-h-[40px] ps-10 pe-3 rounded-full bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/20 text-xs"
+                      />
+                    </div>
+
+                    <div className="flex flex-wrap gap-1.5">
+                      {(['all', 'open', 'answered', 'closed'] as const).map((st) => (
+                        <button
+                          key={st}
+                          type="button"
+                          onClick={() => setTicketStatusFilter(st)}
+                          className={`px-3 py-1.5 rounded-full text-[11px] font-bold transition-colors ${
+                            ticketStatusFilter === st
+                              ? 'bg-[#0f6b4f] text-white'
+                              : 'bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 text-[#5c6862] dark:text-[#98a69f]'
+                          }`}
+                        >
+                          {st === 'all'
+                            ? lang === 'ar'
+                              ? 'الكل'
+                              : 'All'
+                            : st === 'open'
+                            ? lang === 'ar'
+                              ? 'مفتوحة'
+                              : 'Open'
+                            : st === 'answered'
+                            ? lang === 'ar'
+                              ? 'تم الرد'
+                              : 'Answered'
+                            : lang === 'ar'
+                            ? 'مغلقة'
+                            : 'Closed'}
+                        </button>
+                      ))}
+                    </div>
+
+                    {filteredSupportTickets.length === 0 ? (
+                      <p className="text-xs text-[#5c6862] py-8 text-center">
+                        {lang === 'ar' ? 'لا توجد تذاكر مطابقة حالياً.' : 'No matching support tickets.'}
+                      </p>
+                    ) : (
+                      <div className="space-y-2 max-h-[520px] overflow-y-auto">
+                        {filteredSupportTickets.map((tkt) => {
+                          const stMeta = getTicketStatusMeta(tkt.status, lang);
+                          const selected = tkt.id === selectedSupportTicket?.id;
+                          return (
+                            <button
+                              key={tkt.id}
+                              type="button"
+                              onClick={() => setSelectedTicketId(tkt.id)}
+                              className={`w-full text-start rounded-2xl p-3.5 border transition-colors space-y-1.5 ${
+                                selected
+                                  ? 'bg-[#0f6b4f]/12 border-[#0f6b4f]/45 dark:border-[#c9a44c]/55'
+                                  : 'bg-[#f7f3ea]/75 dark:bg-[#0b1411]/75 border-[#0f6b4f]/12 hover:border-[#0f6b4f]/30'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-[11px] font-bold truncate">
+                                  {tkt.userName} · {tkt.userEmail || tkt.uid}
+                                </span>
+                                <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border shrink-0 ${stMeta.className}`}>
+                                  {stMeta.label}
+                                </span>
+                              </div>
+                              <p className="text-xs font-bold truncate">{tkt.title}</p>
+                              <div className="flex items-center justify-between gap-2 text-[11px] text-[#5c6862] dark:text-[#98a69f]">
+                                <span className="truncate">{getTicketCategoryLabel(tkt.category, lang)}</span>
+                                <span className="shrink-0 tabular-nums">
+                                  {formatNumber(tkt.wordCount, lang)} {lang === 'ar' ? 'كلمة' : 'w'}
+                                </span>
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Selected Ticket Conversation + Admin Close Control */}
+                  <div className="lg:col-span-7 rounded-3xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 flex flex-col overflow-hidden min-h-[520px] max-h-[680px]">
+                    {!selectedSupportTicket ? (
+                      <div className="flex-1 flex items-center justify-center p-8 text-xs text-[#5c6862]">
+                        {lang === 'ar' ? 'اختر تذكرة من القائمة لعرضها والرد عليها.' : 'Select a ticket to view and reply.'}
+                      </div>
+                    ) : (
+                      <>
+                        <div className="p-4 sm:p-5 border-b border-[#0f6b4f]/12 bg-[#f7f3ea]/65 dark:bg-[#0b1411]/65 flex flex-wrap items-start justify-between gap-3">
+                          <div className="space-y-1 min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <h3 className="text-sm sm:text-base font-bold">{selectedSupportTicket.title}</h3>
+                              <span
+                                className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${
+                                  getTicketStatusMeta(selectedSupportTicket.status, lang).className
+                                }`}
+                              >
+                                {getTicketStatusMeta(selectedSupportTicket.status, lang).label}
+                              </span>
+                            </div>
+                            <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f]">
+                              {selectedSupportTicket.userName} ({selectedSupportTicket.userEmail || selectedSupportTicket.uid}) ·{' '}
+                              {getTicketCategoryLabel(selectedSupportTicket.category, lang)}
+                            </p>
+                          </div>
+
+                          <div className="flex items-center gap-2 shrink-0">
+                            {selectedSupportTicket.status === 'closed' ? (
+                              <button
+                                type="button"
+                                disabled={updatingTicketStatus}
+                                onClick={() => void handleToggleTicketStatus(selectedSupportTicket, 'open')}
+                                className="min-h-[38px] px-4 rounded-full border border-[#0f6b4f]/30 text-[#0f6b4f] dark:text-[#34d399] text-xs font-bold flex items-center gap-1.5 hover:bg-[#0f6b4f]/10 disabled:opacity-60"
+                              >
+                                <RotateCcw className="w-3.5 h-3.5" />
+                                <span>{lang === 'ar' ? 'إعادة فتح التذكرة' : 'Reopen Ticket'}</span>
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={updatingTicketStatus}
+                                onClick={() => void handleToggleTicketStatus(selectedSupportTicket, 'closed')}
+                                className="min-h-[38px] px-4 rounded-full bg-red-600 text-white text-xs font-bold flex items-center gap-1.5 hover:bg-red-700 disabled:opacity-60"
+                              >
+                                <PowerOff className="w-3.5 h-3.5" />
+                                <span>{lang === 'ar' ? 'إغلاق التذكرة' : 'Close Ticket'}</span>
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-3">
+                          {ticketMessages.map((msg) => {
+                            const isAdminMsg = msg.senderRole === 'admin';
+                            return (
+                              <div
+                                key={msg.id}
+                                className={`flex flex-col ${isAdminMsg ? 'items-end' : 'items-start'} gap-1`}
+                              >
+                                <span className="text-[10px] font-bold text-[#5c6862] dark:text-[#98a69f] px-1">
+                                  {isAdminMsg
+                                    ? lang === 'ar'
+                                      ? `أنت (المشرف)`
+                                      : `You (Admin)`
+                                    : msg.senderName}{' '}
+                                  · {new Date(msg.createdAt).toLocaleString(lang === 'ar' ? 'ar-SA' : 'en-US')}
+                                </span>
+                                <div
+                                  className={`max-w-[88%] rounded-2xl px-4 py-2.5 text-xs leading-relaxed whitespace-pre-wrap ${
+                                    isAdminMsg
+                                      ? 'bg-[#0f6b4f] text-white rounded-ee-sm'
+                                      : 'bg-[#f7f3ea] dark:bg-[#0b1411] border border-[#0f6b4f]/15 text-[#17211d] dark:text-[#ede7da] rounded-es-sm'
+                                  }`}
+                                >
+                                  {msg.text}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+
+                        {selectedSupportTicket.status === 'closed' ? (
+                          <div className="p-3.5 bg-[#f7f3ea] dark:bg-[#0b1411] border-t border-[#0f6b4f]/15 text-xs text-[#5c6862] flex items-center justify-center gap-2 font-semibold">
+                            <Lock className="w-4 h-4 text-[#c9a44c]" />
+                            <span>
+                              {lang === 'ar'
+                                ? 'هذه التذكرة مغلقة. أعد فتحها إذا أردت إرسال رد جديد.'
+                                : 'This ticket is closed. Reopen it to send another reply.'}
+                            </span>
+                          </div>
+                        ) : (
+                          <form
+                            onSubmit={handleAdminReplySubmit}
+                            className="p-3.5 bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border-t border-[#0f6b4f]/12 flex items-center gap-2"
+                          >
+                            <input
+                              type="text"
+                              maxLength={3000}
+                              value={adminReplyText}
+                              onChange={(e) => setAdminReplyText(e.target.value)}
+                              disabled={sendingAdminReply}
+                              placeholder={lang === 'ar' ? 'اكتب رد المشرف المباشر هنا...' : 'Write admin reply...'}
+                              className="flex-1 min-h-[42px] px-4 rounded-full bg-white dark:bg-[#13201b] border border-[#0f6b4f]/20 text-xs focus:outline-none focus:border-[#0f6b4f]"
+                            />
+                            <button
+                              type="submit"
+                              disabled={sendingAdminReply || !adminReplyText.trim()}
+                              className="min-h-[42px] px-5 rounded-full bg-[#0f6b4f] text-white text-xs font-bold flex items-center gap-1.5 hover:bg-[#0a4e39] disabled:opacity-50 shrink-0"
+                            >
+                              <Send className="w-4 h-4" />
+                              <span>{lang === 'ar' ? 'إرسال الرد' : 'Send Reply'}</span>
+                            </button>
+                          </form>
+                        )}
+                      </>
+                    )}
+                  </div>
+                </div>
+              </>
+            )}
           </div>
         )}
 

@@ -6,10 +6,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { AnimatePresence, motion } from 'motion/react';
-import { Bell, BookOpen, CheckCircle2, Clock, Compass, Headphones, HeartHandshake, Home, Library, Loader2, MailCheck, Menu, Moon, RefreshCw, Share2, ShieldCheck, Smartphone, Square, Sun, User, Volume2, X } from 'lucide-react';
+import { Bell, CheckCircle2, Compass, ExternalLink, HeartHandshake, Loader2, MailCheck, Menu, Moon, RefreshCw, Rocket, Share2, ShieldCheck, Smartphone, Sparkles, Square, Sun, Volume2, X } from 'lucide-react';
 import {
   AppAppearance,
   AppTab,
+  AppUpdateConfig,
   AudioTrack,
   AuthStage,
   Chapter,
@@ -29,6 +30,7 @@ import {
   AUTH_VERIFICATION_STATUS_EVENT,
   checkIsAdmin,
   DEFAULT_APP_APPEARANCE,
+  DEFAULT_APP_UPDATE_CONFIG,
   deleteCurrentAccount,
   fetchFavoriteRadios,
   fetchMemorizationItems,
@@ -41,6 +43,7 @@ import {
   removeVerseBookmark,
   resendVerificationEmail,
   subscribeToAppAppearance,
+  subscribeToAppUpdate,
   subscribeToAuth,
   subscribeToReciterPortraits,
   syncUserProfilePatch,
@@ -50,6 +53,7 @@ import {
   upsertVerseBookmark,
   waitForPendingSignUp,
 } from './services/firebase';
+import { CURRENT_APP_VERSION, doesAppRequireUpdate } from './config/appVersion';
 import {
   fetchAyahAudioUrl,
   fetchChapters,
@@ -74,6 +78,7 @@ import { AdminDashboard } from './components/AdminDashboard';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { PrayerNotificationBoard } from './components/PrayerNotificationBoard';
 import { PrivacyPolicyView } from './components/PrivacyPolicyView';
+import { NourAiAssistantModal } from './components/NourAiAssistantModal';
 import { shareNourApp } from './utils/shareApp';
 import {
   checkAndNotifyExactPrayerTime,
@@ -266,11 +271,14 @@ function NourRoot() {
     return normalizePathname(window.location.pathname) === '/tafsir';
   });
   const [moreDrawerOpen, setMoreDrawerOpen] = useState(false);
+  const [aiModalOpen, setAiModalOpen] = useState(false);
   const [openReciterId, setOpenReciterId] = useState<number | null>(null);
   const [listenSubTab, setListenSubTab] = useState<'reciters' | 'radios' | null>(null);
   const [worshipSectionTab, setWorshipSectionTab] = useState<WorshipSectionTab | null>(null);
   const [worshipAdhkarTab, setWorshipAdhkarTab] = useState<'morning' | 'evening' | 'ruqyah' | null>(null);
   const [appearance, setAppearance] = useState<AppAppearance>(DEFAULT_APP_APPEARANCE);
+  const [appUpdateConfig, setAppUpdateConfig] = useState<AppUpdateConfig>(DEFAULT_APP_UPDATE_CONFIG);
+  const [updatingAppNow, setUpdatingAppNow] = useState(false);
   const [showPrayerBoard, setShowPrayerBoard] = useState<boolean>(() => isInAppPrayerBoardVisible());
   const [athanPlaying, setAthanPlaying] = useState<boolean>(() => isPrayerAudioPlaying());
   const [athanAlertLabel, setAthanAlertLabel] = useState<string | null>(null);
@@ -418,9 +426,10 @@ function NourRoot() {
     }
   }, []);
 
-  // Subscribe to global appearance config, custom reciter portraits & record anonymous visit
+  // Subscribe to global appearance config, forced update config, custom reciter portraits & record anonymous visit
   useEffect(() => {
     const unsubAppearance = subscribeToAppAppearance(setAppearance);
+    const unsubAppUpdate = subscribeToAppUpdate(setAppUpdateConfig);
     const unsubPortraits = subscribeToReciterPortraits((portraits) => {
       setCustomReciterPortraitsMap(portraits);
     });
@@ -429,6 +438,7 @@ function NourRoot() {
     }
     return () => {
       unsubAppearance();
+      unsubAppUpdate();
       unsubPortraits();
     };
   }, []);
@@ -1725,6 +1735,7 @@ function NourRoot() {
       <AdminDashboard
         lang={lang}
         currentAppearance={appearance}
+        currentAppUpdate={appUpdateConfig}
         onExitAdmin={() => {
           window.history.pushState(null, '', '/');
           setIsAdminRoute(false);
@@ -1735,6 +1746,129 @@ function NourRoot() {
       />
     );
   }
+
+  const handleApplyAppUpdateNow = async () => {
+    setUpdatingAppNow(true);
+    try {
+      if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
+        const regs = await navigator.serviceWorker.getRegistrations();
+        await Promise.all(regs.map((r) => r.update().catch(() => {})));
+      }
+      if (typeof window !== 'undefined' && 'caches' in window) {
+        const keys = await caches.keys();
+        await Promise.all(
+          keys
+            .filter((k) => !k.includes('quran') && !k.includes('mp3quran'))
+            .map((k) => caches.delete(k).catch(() => false))
+        );
+      }
+    } catch {
+      // Proceed to reload even if cache inspection fails
+    } finally {
+      window.location.reload();
+    }
+  };
+
+  const requiresForceUpdate = !showLaunchSplash && doesAppRequireUpdate(appUpdateConfig);
+  const forceUpdateOverlay = requiresForceUpdate ? (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="nour-force-update-title"
+      className="fixed inset-0 z-[90] bg-[#0b1411]/88 backdrop-blur-md flex items-center justify-center p-4"
+    >
+      <div className="w-full max-w-md rounded-3xl mushaf-frame bg-[#fdfaf3] dark:bg-[#121f1a] border border-[#c9a44c]/60 p-6 sm:p-7 text-center space-y-5 shadow-2xl">
+        <div className="relative w-16 h-16 mx-auto rounded-full bg-[#fdfaf3] border-2 border-[#c9a44c]/65 p-2 flex items-center justify-center shadow-md">
+          <img
+            src={SPLASH_EMBLEM}
+            alt={lang === 'ar' ? 'شعار نور' : 'Nour emblem'}
+            className="w-full h-full object-contain"
+          />
+          <span className="absolute -bottom-1 -end-1 w-7 h-7 rounded-full bg-[#0f6b4f] text-[#c9a44c] border border-[#c9a44c]/70 flex items-center justify-center shadow-xs">
+            <Rocket className="w-3.5 h-3.5" />
+          </span>
+        </div>
+
+        <div className="space-y-2">
+          <h2
+            id="nour-force-update-title"
+            className="text-xl font-bold text-[#0f6b4f] dark:text-[#c9a44c]"
+          >
+            {(lang === 'ar' ? appUpdateConfig.titleAr : appUpdateConfig.titleEn) ||
+              (lang === 'ar' ? DEFAULT_APP_UPDATE_CONFIG.titleAr : DEFAULT_APP_UPDATE_CONFIG.titleEn)}
+          </h2>
+          <p className="text-xs font-bold text-[#5c6862] dark:text-[#98a69f] tabular-nums">
+            {lang === 'ar'
+              ? `إصدارك الحالي: v${CURRENT_APP_VERSION} ← الإصدار المطلوب: v${appUpdateConfig.minVersion}`
+              : `Your Version: v${CURRENT_APP_VERSION} → Required: v${appUpdateConfig.minVersion}`}
+          </p>
+          <p className="text-sm text-[#17211d] dark:text-[#ede7da] leading-relaxed pt-1">
+            {(lang === 'ar' ? appUpdateConfig.messageAr : appUpdateConfig.messageEn) ||
+              (lang === 'ar' ? DEFAULT_APP_UPDATE_CONFIG.messageAr : DEFAULT_APP_UPDATE_CONFIG.messageEn)}
+          </p>
+        </div>
+
+        <div className="space-y-2.5 pt-1">
+          {appUpdateConfig.updateUrl ? (
+            <>
+              <a
+                href={appUpdateConfig.updateUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="w-full min-h-[48px] px-5 rounded-full bg-[#0f6b4f] text-white text-sm font-bold flex items-center justify-center gap-2 hover:bg-[#0a4e39] shadow-md transition-colors"
+              >
+                <ExternalLink className="w-4 h-4 text-[#c9a44c]" />
+                <span>{lang === 'ar' ? 'تحديث التطبيق الآن' : 'Update App Now'}</span>
+              </a>
+              <button
+                type="button"
+                disabled={updatingAppNow}
+                onClick={() => void handleApplyAppUpdateNow()}
+                className="w-full min-h-[42px] px-4 rounded-full border border-[#0f6b4f]/25 text-xs font-bold text-[#0f6b4f] dark:text-[#c9a44c] flex items-center justify-center gap-1.5 hover:bg-[#0f6b4f]/10 disabled:opacity-60"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${updatingAppNow ? 'animate-spin' : ''}`} />
+                <span>{lang === 'ar' ? 'إعادة فحص النسخة' : 'Re-check Version'}</span>
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              disabled={updatingAppNow}
+              onClick={() => void handleApplyAppUpdateNow()}
+              className="w-full min-h-[48px] px-5 rounded-full bg-[#0f6b4f] text-white text-sm font-bold flex items-center justify-center gap-2 hover:bg-[#0a4e39] shadow-md transition-colors disabled:opacity-60"
+            >
+              <RefreshCw className={`w-4 h-4 text-[#c9a44c] ${updatingAppNow ? 'animate-spin' : ''}`} />
+              <span>
+                {updatingAppNow
+                  ? lang === 'ar'
+                    ? 'جاري التحديث...'
+                    : 'Updating...'
+                  : lang === 'ar'
+                  ? 'تحديث التطبيق الآن'
+                  : 'Update App Now'}
+              </span>
+            </button>
+          )}
+        </div>
+
+        <button
+          type="button"
+          onClick={() => {
+            if (typeof window !== 'undefined') {
+              window.history.pushState(null, '', '/admin');
+            }
+            setIsAdminRoute(true);
+            setIsPrivacyPolicyRoute(false);
+            setIsNotFoundRoute(false);
+            applyRouteDocumentMeta('/admin', true, false);
+          }}
+          className="text-[11px] font-semibold text-[#5c6862]/75 dark:text-[#98a69f]/75 hover:text-[#0f6b4f] dark:hover:text-[#c9a44c]"
+        >
+          {lang === 'ar' ? 'إدارة التحديثات (للمشرف)' : 'Admin Console'}
+        </button>
+      </div>
+    </div>
+  ) : null;
 
   const launchSplashOverlay = (
     <AnimatePresence>
@@ -1748,6 +1882,7 @@ function NourRoot() {
     return (
       <div className="relative min-h-screen bg-[#f7f3ea] dark:bg-[#0b1411] geometric-pattern">
         {launchSplashOverlay}
+        {forceUpdateOverlay}
         {stage !== 'splash' && <AppBackdrop appearance={appearance} />}
         <div className="relative z-10">
           <AuthFlow
@@ -1778,22 +1913,22 @@ function NourRoot() {
   }
 
   const copy = t(lang);
-  const desktopNavItems: { id: AppTab; label: string; Icon: typeof Home; href?: string }[] = [
-    { id: 'home', label: copy.navHome, Icon: Home, href: '/' },
-    { id: 'quran', label: copy.navQuran, Icon: BookOpen, href: '/quran' },
-    { id: 'listen', label: copy.navListen, Icon: Headphones, href: '/recitations' },
-    { id: 'library', label: copy.navLibrary, Icon: Library, href: '/library' },
-    { id: 'worship', label: copy.navWorship, Icon: Clock, href: '/prayer-times' },
-    { id: 'profile', label: copy.navProfile, Icon: User },
+  const desktopNavItems: { id: AppTab; label: string; iconSrc: string; href?: string }[] = [
+    { id: 'home', label: copy.navHome, iconSrc: '/src/assets/images/icons/home.png', href: '/' },
+    { id: 'quran', label: copy.navQuran, iconSrc: '/src/assets/images/icons/book.png', href: '/quran' },
+    { id: 'listen', label: copy.navListen, iconSrc: '/src/assets/images/icons/music-headphone.png', href: '/recitations' },
+    { id: 'library', label: copy.navLibrary, iconSrc: '/src/assets/images/icons/library.png', href: '/library' },
+    { id: 'worship', label: copy.navWorship, iconSrc: '/src/assets/images/icons/man.png', href: '/prayer-times' },
+    { id: 'profile', label: copy.navProfile, iconSrc: '/src/assets/images/icons/profile.png' },
   ];
 
   // Clean 5-tab mobile bottom bar: الرئيسية | المصحف | استماع | المكتبة | عبادات
-  const mobileNavItems: { id: AppTab; label: string; Icon: typeof Home; href?: string }[] = [
-    { id: 'home', label: lang === 'ar' ? 'الرئيسية' : copy.navHome, Icon: Home, href: '/' },
-    { id: 'quran', label: lang === 'ar' ? 'المصحف' : copy.navQuran, Icon: BookOpen, href: '/quran' },
-    { id: 'listen', label: lang === 'ar' ? 'استماع' : copy.navListen, Icon: Headphones, href: '/recitations' },
-    { id: 'library', label: lang === 'ar' ? 'المكتبة' : copy.navLibrary, Icon: Library, href: '/library' },
-    { id: 'worship', label: lang === 'ar' ? 'عبادات' : copy.navWorship, Icon: Clock, href: '/prayer-times' },
+  const mobileNavItems: { id: AppTab; label: string; iconSrc: string; href?: string }[] = [
+    { id: 'home', label: lang === 'ar' ? 'الرئيسية' : copy.navHome, iconSrc: '/src/assets/images/icons/home.png', href: '/' },
+    { id: 'quran', label: lang === 'ar' ? 'المصحف' : copy.navQuran, iconSrc: '/src/assets/images/icons/book.png', href: '/quran' },
+    { id: 'listen', label: lang === 'ar' ? 'استماع' : copy.navListen, iconSrc: '/src/assets/images/icons/music-headphone.png', href: '/recitations' },
+    { id: 'library', label: lang === 'ar' ? 'المكتبة' : copy.navLibrary, iconSrc: '/src/assets/images/icons/library.png', href: '/library' },
+    { id: 'worship', label: lang === 'ar' ? 'عبادات' : copy.navWorship, iconSrc: '/src/assets/images/icons/man.png', href: '/prayer-times' },
   ];
 
   const handleLinkClick = (e: React.MouseEvent<HTMLAnchorElement>, tab: AppTab, href?: string) => {
@@ -1805,6 +1940,7 @@ function NourRoot() {
   return (
     <>
       {launchSplashOverlay}
+      {forceUpdateOverlay}
       <div className="relative min-h-dvh bg-[#f7f3ea] dark:bg-[#0b1411] text-[#17211d] dark:text-[#ede7da] geometric-pattern flex flex-col lg:flex-row">
       <AppBackdrop appearance={appearance} />
       {/* Desktop Side Rail */}
@@ -1836,8 +1972,7 @@ function NourRoot() {
           <nav aria-label={lang === 'ar' ? 'التنقل الرئيسي' : 'Main Navigation'} className="space-y-1.5">
             {desktopNavItems.map((item) => {
               const active = !isNotFoundRoute && !isPrivacyPolicyRoute && !isTafsirRoute && activeTab === item.id;
-              const NavIcon = item.Icon;
-              const sharedClass = `w-full min-h-[48px] px-3 rounded-2xl flex items-center gap-3 text-sm font-semibold transition-all duration-150 ${
+              const sharedClass = `w-full min-h-[48px] px-3 rounded-2xl flex items-center gap-3 text-sm font-semibold transition-all duration-150 group ${
                 active
                   ? 'bg-[#0f6b4f] text-white shadow-sm'
                   : 'text-[#5c6862] dark:text-[#98a69f] hover:bg-[#0f6b4f]/10 hover:text-[#17211d] dark:hover:text-[#ede7da]'
@@ -1845,13 +1980,13 @@ function NourRoot() {
               const inner = (
                 <>
                   <span
-                    className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 transition-colors ${
+                    className={`w-9 h-9 rounded-xl p-1.5 flex items-center justify-center shrink-0 transition-all ${
                       active
-                        ? 'bg-white/15 text-[#c9a44c]'
-                        : 'bg-[#0f6b4f]/8 dark:bg-white/5 text-[#0f6b4f] dark:text-[#c9a44c]'
+                        ? 'bg-[#fdfaf3] ring-1 ring-[#c9a44c]/70 shadow-xs'
+                        : 'bg-[#fdfaf3]/85 dark:bg-white/10 ring-1 ring-[#0f6b4f]/10 dark:ring-white/10 group-hover:scale-105'
                     }`}
                   >
-                    <NavIcon className="w-[18px] h-[18px]" strokeWidth={active ? 2.25 : 1.9} />
+                    <img src={item.iconSrc} alt="" className="w-full h-full object-contain" />
                   </span>
                   <span className="truncate">{item.label}</span>
                 </>
@@ -1886,20 +2021,20 @@ function NourRoot() {
             <a
               href="/tafsir"
               onClick={(e) => handleLinkClick(e, 'quran', '/tafsir')}
-              className={`w-full min-h-[46px] px-3 rounded-2xl flex items-center gap-3 text-xs font-semibold transition-all duration-150 ${
+              className={`w-full min-h-[46px] px-3 rounded-2xl flex items-center gap-3 text-xs font-semibold transition-all duration-150 group ${
                 isTafsirRoute
                   ? 'bg-[#c9a44c]/22 text-[#0f6b4f] dark:text-[#c9a44c] border border-[#c9a44c]/40'
                   : 'text-[#5c6862] dark:text-[#98a69f] hover:bg-[#0f6b4f]/10 hover:text-[#17211d] dark:hover:text-[#ede7da]'
               }`}
             >
               <span
-                className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 transition-colors ${
+                className={`w-9 h-9 rounded-xl p-1.5 flex items-center justify-center shrink-0 transition-all ${
                   isTafsirRoute
-                    ? 'bg-[#c9a44c]/20 text-[#0f6b4f] dark:text-[#c9a44c]'
-                    : 'bg-[#c9a44c]/12 text-[#8f6a16] dark:text-[#c9a44c]'
+                    ? 'bg-[#fdfaf3] ring-1 ring-[#c9a44c]/70 shadow-xs'
+                    : 'bg-[#fdfaf3]/85 dark:bg-white/10 ring-1 ring-[#c9a44c]/25 group-hover:scale-105'
                 }`}
               >
-                <BookOpen className="w-[18px] h-[18px]" strokeWidth={isTafsirRoute ? 2.25 : 1.9} />
+                <img src="/assets/aistudio/quran_01fb2fd7.png" alt="" className="w-full h-full object-contain" />
               </span>
               <span className="truncate">{lang === 'ar' ? 'التفسير والتدبر' : 'Tafsir & Study'}</span>
             </a>
@@ -1907,6 +2042,14 @@ function NourRoot() {
         </div>
 
         <div className="space-y-2.5">
+          <button
+            type="button"
+            onClick={() => setAiModalOpen(true)}
+            className="w-full min-h-[42px] px-3.5 rounded-full border border-[#c9a44c]/45 bg-[#c9a44c]/14 text-xs font-bold text-[#0f6b4f] dark:text-[#e6c773] flex items-center justify-center gap-2 hover:bg-[#c9a44c]/24 transition-colors"
+          >
+            <Sparkles className="w-4 h-4 text-[#c9a44c]" />
+            <span>{lang === 'ar' ? 'المساعد الذكي العام' : 'Smart AI Assistant'}</span>
+          </button>
           <button
             type="button"
             onClick={() => void shareNourApp(lang)}
@@ -2062,6 +2205,14 @@ function NourRoot() {
                 <span className="truncate">{copy.navProfile}</span>
               </button>
               <a
+                href="/library"
+                onClick={(e) => handleLinkClick(e, 'library', '/library')}
+                className="min-h-[56px] rounded-2xl border border-[#0f6b4f]/15 bg-[#f7f3ea]/85 dark:bg-[#0b1411]/85 px-3.5 py-2.5 flex items-center gap-2.5 text-xs font-bold hover:border-[#0f6b4f]/45 transition-colors"
+              >
+                <img src="/src/assets/images/icons/library.png" alt="" className="w-6 h-6 object-contain shrink-0" />
+                <span className="truncate">{copy.navLibrary}</span>
+              </a>
+              <a
                 href="/tafsir"
                 onClick={(e) => handleLinkClick(e, 'quran', '/tafsir')}
                 className="min-h-[56px] rounded-2xl border border-[#0f6b4f]/15 bg-[#f7f3ea]/85 dark:bg-[#0b1411]/85 px-3.5 py-2.5 flex items-center gap-2.5 text-xs font-bold hover:border-[#0f6b4f]/45 transition-colors"
@@ -2087,10 +2238,26 @@ function NourRoot() {
                   setWorshipAdhkarTab('morning');
                   navigateToTab('worship', '/adhkar');
                 }}
-                className="min-h-[56px] rounded-2xl border border-[#0f6b4f]/15 bg-[#f7f3ea]/85 dark:bg-[#0b1411]/85 px-3.5 py-2.5 flex items-center gap-2.5 text-xs font-bold hover:border-[#0f6b4f]/45 transition-colors text-start"
+                className="col-span-2 min-h-[52px] rounded-2xl border border-[#0f6b4f]/15 bg-[#f7f3ea]/85 dark:bg-[#0b1411]/85 px-3.5 py-2.5 flex items-center gap-2.5 text-xs font-bold hover:border-[#0f6b4f]/45 transition-colors text-start"
               >
                 <HeartHandshake className="w-5 h-5 text-[#0f6b4f] dark:text-[#c9a44c] shrink-0" />
                 <span className="truncate">{lang === 'ar' ? 'الأذكار والرقية' : 'Adhkar & Ruqyah'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMoreDrawerOpen(false);
+                  setAiModalOpen(true);
+                }}
+                className="col-span-2 min-h-[52px] rounded-2xl border border-[#c9a44c]/45 bg-[#c9a44c]/12 px-3.5 py-2.5 flex items-center justify-between gap-2.5 text-xs font-bold text-[#0f6b4f] dark:text-[#e6c773] hover:bg-[#c9a44c]/22 transition-colors text-start"
+              >
+                <span className="flex items-center gap-2.5 truncate">
+                  <Sparkles className="w-5 h-5 text-[#c9a44c] shrink-0" />
+                  <span className="truncate">{lang === 'ar' ? 'المساعد الذكي (عام · أحلام · ديني)' : 'Smart AI Assistant'}</span>
+                </span>
+                <span className="text-[10px] font-semibold opacity-80 shrink-0">
+                  {lang === 'ar' ? '٥ نقاط/يوم' : '5 pts/day'}
+                </span>
               </button>
               <a
                 href="/privacy-policy"
@@ -2414,6 +2581,7 @@ function NourRoot() {
                       setWorshipSectionTab('qibla');
                       navigateToTab('worship', '/prayer-times');
                     }}
+                    onOpenAiAssistant={() => setAiModalOpen(true)}
                   />
                 )}
 
@@ -2698,20 +2866,19 @@ function NourRoot() {
       <nav aria-label={lang === 'ar' ? 'التنقل السفلي' : 'Mobile Navigation'} className="lg:hidden fixed bottom-0 inset-x-0 z-40 min-h-16 pb-safe crystal-nav border-t border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 grid grid-cols-5 items-center py-1 px-1">
         {mobileNavItems.map((item) => {
           const active = !isNotFoundRoute && !isPrivacyPolicyRoute && activeTab === item.id;
-          const NavIcon = item.Icon;
           const sharedClass = `relative min-h-[52px] flex flex-col items-center justify-center gap-0.5 px-1 text-[11px] font-semibold transition-colors ${
             active ? 'text-[#0f6b4f] dark:text-[#c9a44c]' : 'text-[#5c6862] dark:text-[#98a69f]'
           }`;
           const inner = (
             <>
               <span
-                className={`w-10 h-7 rounded-full flex items-center justify-center transition-all duration-150 ${
+                className={`w-10 h-7 rounded-xl p-1 flex items-center justify-center transition-all duration-150 ${
                   active
-                    ? 'bg-[#0f6b4f]/12 dark:bg-[#c9a44c]/18 text-[#0f6b4f] dark:text-[#c9a4c]'
-                    : 'text-[#5c6862] dark:text-[#98a69f]'
+                    ? 'bg-[#0f6b4f]/14 dark:bg-[#c9a44c]/22 ring-1 ring-[#0f6b4f]/30 dark:ring-[#c9a44c]/55 scale-105 shadow-xs'
+                    : 'bg-transparent opacity-80'
                 }`}
               >
-                <NavIcon className="w-[20px] h-[20px]" strokeWidth={active ? 2.35 : 1.85} />
+                <img src={item.iconSrc} alt="" className="w-5 h-5 object-contain" />
               </span>
               <span className="truncate max-w-full leading-tight">{item.label}</span>
             </>
@@ -2746,6 +2913,11 @@ function NourRoot() {
       </nav>
 
       <OfflineIndicator lang={lang} hasAudioBar={!!activeTrack} />
+      <NourAiAssistantModal
+        open={aiModalOpen}
+        lang={lang}
+        onClose={() => setAiModalOpen(false)}
+      />
       <AuthActionModal
         action={pendingAuthAction}
         lang={lang}

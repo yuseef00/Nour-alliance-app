@@ -1,5 +1,16 @@
 import React, { useEffect, useState } from 'react';
-import { Bookmark, Check, Copy, Download, HardDriveDownload, Loader2, Play, X } from 'lucide-react';
+import {
+  Bookmark,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Copy,
+  Download,
+  HardDriveDownload,
+  Loader2,
+  Play,
+  X,
+} from 'lucide-react';
 import { HighlightColor, Language, TafsirSlug, Verse, VerseBookmark } from '../types/nour';
 import { formatNumber, t } from '../i18n/translations';
 import { fetchAyahAudioUrl, fetchTafsirByAyah } from '../services/quranApi';
@@ -10,6 +21,9 @@ interface VerseSheetProps {
   surahName: string;
   lang: Language;
   existingBookmark?: VerseBookmark;
+  canStepPrev?: boolean;
+  canStepNext?: boolean;
+  onStepVerse?: (delta: -1 | 1) => void;
   onClose: () => void;
   onSaveBookmark: (color: HighlightColor, note: string) => void;
   onPlayVerse: (verse: Verse) => void;
@@ -28,6 +42,9 @@ export const VerseSheet: React.FC<VerseSheetProps> = ({
   surahName,
   lang,
   existingBookmark,
+  canStepPrev = false,
+  canStepNext = false,
+  onStepVerse,
   onClose,
   onSaveBookmark,
   onPlayVerse,
@@ -42,6 +59,7 @@ export const VerseSheet: React.FC<VerseSheetProps> = ({
   const [color, setColor] = useState<HighlightColor>('gold');
   const [note, setNote] = useState('');
   const [copied, setCopied] = useState(false);
+  const [copiedWithTafsir, setCopiedWithTafsir] = useState(false);
   const [savingAudio, setSavingAudio] = useState(false);
   const [savedAudioUrl, setSavedAudioUrl] = useState<string | null>(null);
 
@@ -94,6 +112,16 @@ export const VerseSheet: React.FC<VerseSheetProps> = ({
     window.setTimeout(() => setCopied(false), 1800);
   };
 
+  const handleCopyWithTafsir = async () => {
+    if (!tafsirText) return;
+    const src = tafsirResourceName || (tafsirSlug === 'saadi' ? copy.tafsirSaadi : copy.tafsirMuyassar);
+    await navigator.clipboard.writeText(
+      `﴿${verse.text_uthmani}﴾ [${surahName}: ${verse.verse_number}]\n\n${src}:\n${tafsirText}`
+    );
+    setCopiedWithTafsir(true);
+    window.setTimeout(() => setCopiedWithTafsir(false), 2000);
+  };
+
   const handleToggleOfflineVerse = async () => {
     if (savedAudioUrl) {
       await removeOfflineAudio(savedAudioUrl);
@@ -133,22 +161,48 @@ export const VerseSheet: React.FC<VerseSheetProps> = ({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    ctx.fillStyle = '#0f6b4f';
+    const grad = ctx.createLinearGradient(0, 0, 1080, 1080);
+    grad.addColorStop(0, '#117556');
+    grad.addColorStop(0.55, '#0d5c43');
+    grad.addColorStop(1, '#083a2a');
+    ctx.fillStyle = grad;
     ctx.fillRect(0, 0, 1080, 1080);
+
+    // Double gold hairline border & corner diamonds
     ctx.strokeStyle = '#c9a44c';
-    ctx.lineWidth = 6;
-    ctx.strokeRect(48, 48, 984, 984);
+    ctx.lineWidth = 5;
+    ctx.strokeRect(44, 44, 992, 992);
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = 'rgba(201, 164, 76, 0.45)';
+    ctx.strokeRect(64, 64, 952, 952);
+
+    const drawDiamond = (cx: number, cy: number, size: number) => {
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(Math.PI / 4);
+      ctx.fillStyle = '#c9a44c';
+      ctx.fillRect(-size / 2, -size / 2, size, size);
+      ctx.restore();
+    };
+    drawDiamond(64, 64, 14);
+    drawDiamond(1016, 64, 14);
+    drawDiamond(64, 1016, 14);
+    drawDiamond(1016, 1016, 14);
+
+    ctx.fillStyle = '#c9a44c';
+    ctx.textAlign = 'center';
+    ctx.font = 'bold 30px Amiri, serif';
+    ctx.fillText('﷽', 540, 160);
 
     ctx.fillStyle = '#f7f3ea';
-    ctx.textAlign = 'center';
-    ctx.font = 'bold 42px Amiri, serif';
+    ctx.font = 'bold 44px Amiri, serif';
 
     const words = verse.text_uthmani.split(' ');
     const lines: string[] = [];
     let current = '';
     for (const w of words) {
       const test = current ? `${current} ${w}` : w;
-      if (ctx.measureText(test).width > 840) {
+      if (ctx.measureText(test).width > 820) {
         lines.push(current);
         current = w;
       } else {
@@ -157,14 +211,14 @@ export const VerseSheet: React.FC<VerseSheetProps> = ({
     }
     if (current) lines.push(current);
 
-    const startY = 520 - (lines.length * 64) / 2;
+    const startY = 530 - (lines.length * 66) / 2;
     lines.forEach((line, i) => {
-      ctx.fillText(line, 540, startY + i * 68);
+      ctx.fillText(line, 540, startY + i * 72);
     });
 
     ctx.fillStyle = '#c9a44c';
     ctx.font = '600 28px Cairo, sans-serif';
-    ctx.fillText(`${surahName} · آية ${verse.verse_number} — نور`, 540, 940);
+    ctx.fillText(`${surahName} · آية ${verse.verse_number} — نور`, 540, 938);
 
     const link = document.createElement('a');
     link.download = `nour-${verse.verse_key.replace(':', '-')}.png`;
@@ -173,25 +227,52 @@ export const VerseSheet: React.FC<VerseSheetProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
-      <div className="w-full max-w-2xl max-h-[88vh] overflow-y-auto rounded-t-3xl sm:rounded-3xl crystal-card border border-[#0f6b4f]/20 dark:border-[#c9a44c]/25 p-5 sm:p-7 pb-safe space-y-5 shadow-2xl">
+    <div className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={onClose}>
+      <div
+        className="w-full max-w-2xl max-h-[88vh] overflow-y-auto rounded-t-3xl sm:rounded-3xl crystal-card border border-[#0f6b4f]/20 dark:border-[#c9a44c]/25 p-5 sm:p-7 pb-safe space-y-5 shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="w-10 h-1.5 rounded-full bg-[#0f6b4f]/25 mx-auto sm:hidden" />
 
-        <div className="flex items-center justify-between gap-3">
-          <div className="text-xs font-semibold text-[#0f6b4f] dark:text-[#c9a44c]">
-            {surahName} · {copy.ayah} {verse.verse_number} · {copy.page} {verse.page_number}
+        <div className="flex items-center justify-between gap-2">
+          <div className="text-xs font-bold text-[#0f6b4f] dark:text-[#c9a44c] tabular-nums">
+            {surahName} · {copy.ayah} {formatNumber(verse.verse_number, lang)} · {copy.page} {formatNumber(verse.page_number, lang)}
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close"
-            className="w-10 h-10 rounded-full flex items-center justify-center bg-[#f7f3ea] dark:bg-[#0b1411] hover:bg-[#0f6b4f]/10"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {onStepVerse && (
+              <>
+                <button
+                  type="button"
+                  disabled={!canStepPrev}
+                  onClick={() => onStepVerse(-1)}
+                  aria-label={lang === 'ar' ? 'الآية السابقة' : 'Previous Ayah'}
+                  className="w-9 h-9 rounded-full border border-[#0f6b4f]/20 flex items-center justify-center hover:bg-[#0f6b4f]/10 disabled:opacity-35"
+                >
+                  {lang === 'ar' ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
+                </button>
+                <button
+                  type="button"
+                  disabled={!canStepNext}
+                  onClick={() => onStepVerse(1)}
+                  aria-label={lang === 'ar' ? 'الآية التالية' : 'Next Ayah'}
+                  className="w-9 h-9 rounded-full border border-[#0f6b4f]/20 flex items-center justify-center hover:bg-[#0f6b4f]/10 disabled:opacity-35"
+                >
+                  {lang === 'ar' ? <ChevronLeft className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
+                </button>
+              </>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close"
+              className="w-9 h-9 rounded-full flex items-center justify-center bg-[#f7f3ea] dark:bg-[#0b1411] hover:bg-[#0f6b4f]/10"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
-        <p className="font-quran text-2xl sm:text-3xl leading-[2.1] text-center py-3 px-2 rounded-2xl bg-[#f7f3ea] dark:bg-[#0b1411]">
+        <p className="font-quran text-2xl sm:text-3xl leading-[2.15] text-center py-4 px-3 rounded-2xl bg-[#f7f3ea] dark:bg-[#0b1411] border border-[#c9a44c]/25" dir="rtl">
           {verse.text_uthmani}
         </p>
 
@@ -201,7 +282,7 @@ export const VerseSheet: React.FC<VerseSheetProps> = ({
             onClick={() => onPlayVerse(verse)}
             className="min-h-[42px] px-4 rounded-full bg-[#0f6b4f] text-white text-xs font-semibold flex items-center gap-2 hover:bg-[#0a4e39]"
           >
-            <Play className="w-4 h-4" />
+            <Play className="w-4 h-4 fill-current" />
             <span>{copy.playFromHere}</span>
           </button>
           <button
@@ -242,7 +323,7 @@ export const VerseSheet: React.FC<VerseSheetProps> = ({
           <button
             type="button"
             onClick={handleShareCard}
-            className="min-h-[42px] px-4 rounded-full border border-[#c9a44c]/40 text-xs font-semibold flex items-center gap-2 hover:bg-[#c9a44c]/15"
+            className="min-h-[42px] px-4 rounded-full border border-[#c9a44c]/45 text-xs font-semibold flex items-center gap-2 hover:bg-[#c9a44c]/15"
           >
             <Download className="w-4 h-4 text-[#c9a44c]" />
             <span>{copy.shareCard}</span>
@@ -315,9 +396,27 @@ export const VerseSheet: React.FC<VerseSheetProps> = ({
             </div>
           </div>
           <div className="p-4 rounded-2xl bg-[#f7f3ea] dark:bg-[#0b1411] border border-[#0f6b4f]/10 text-sm leading-[1.9] min-h-[100px] space-y-2">
-            <p className="text-xs font-bold text-[#0f6b4f] dark:text-[#c9a44c]">
-              {tafsirResourceName || (tafsirSlug === 'saadi' ? copy.tafsirSaadi : copy.tafsirMuyassar)}
-            </p>
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-bold text-[#0f6b4f] dark:text-[#c9a44c]">
+                {tafsirResourceName || (tafsirSlug === 'saadi' ? copy.tafsirSaadi : copy.tafsirMuyassar)}
+              </p>
+              {tafsirText && !loadingTafsir && !tafsirError && (
+                <button
+                  type="button"
+                  onClick={handleCopyWithTafsir}
+                  className="text-[11px] font-semibold text-[#0f6b4f] dark:text-[#c9a44c] flex items-center gap-1 hover:underline"
+                >
+                  {copiedWithTafsir ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                  <span>
+                    {copiedWithTafsir
+                      ? copy.copied
+                      : lang === 'ar'
+                      ? 'نسخ الآية والتفسير'
+                      : 'Copy with Tafsir'}
+                  </span>
+                </button>
+              )}
+            </div>
             {loadingTafsir ? (
               <div className="flex items-center gap-2 text-xs text-[#5c6862] dark:text-[#98a69f] py-2">
                 <Loader2 className="w-4 h-4 animate-spin text-[#0f6b4f] dark:text-[#c9a44c]" />

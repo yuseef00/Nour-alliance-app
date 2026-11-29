@@ -4,6 +4,32 @@ import { idbClearWithPrefix, idbCountWithPrefix, idbGet, idbSet } from './offlin
 const QURAN_API_BASE = 'https://api.quran.com/api/v4';
 const CACHE_PREFIX = 'nour_quran_cache_v1_';
 
+let bundledPagesPromise: Promise<Record<string, Verse[]> | null> | null = null;
+const bundledChaptersPromises: Partial<Record<Language, Promise<Chapter[] | null>>> = {};
+
+async function loadBundledMushafPages(): Promise<Record<string, Verse[]> | null> {
+  if (!bundledPagesPromise) {
+    bundledPagesPromise = fetch('/data/mushaf-pages.json')
+      .then((res) => (res.ok ? (res.json() as Promise<Record<string, Verse[]>>) : null))
+      .catch(() => null);
+  }
+  return bundledPagesPromise;
+}
+
+async function loadBundledChapters(lang: Language): Promise<Chapter[] | null> {
+  if (!bundledChaptersPromises[lang]) {
+    bundledChaptersPromises[lang] = fetch(`/data/chapters-${lang}.json`)
+      .then((res) => (res.ok ? (res.json() as Promise<Chapter[]>) : null))
+      .catch(() => null);
+  }
+  return bundledChaptersPromises[lang] || null;
+}
+
+export async function isBuiltInQuranReady(): Promise<boolean> {
+  const pages = await loadBundledMushafPages();
+  return Boolean(pages && Object.keys(pages).length >= 604);
+}
+
 function readLocalCache<T>(key: string): T | null {
   try {
     const raw = localStorage.getItem(CACHE_PREFIX + key);
@@ -53,6 +79,12 @@ export async function fetchChapters(lang: Language): Promise<Chapter[]> {
   const cached = await readCache<Chapter[]>(cacheKey);
   if (cached && cached.length === 114) return cached;
 
+  const bundled = await loadBundledChapters(lang);
+  if (bundled && bundled.length === 114) {
+    await writeCache(cacheKey, bundled, true);
+    return bundled;
+  }
+
   const res = await fetch(`${QURAN_API_BASE}/chapters?language=${lang}`);
   if (!res.ok) throw new Error('Failed to load Quran chapters');
   const json = await res.json();
@@ -67,13 +99,35 @@ export async function fetchVersesByPage(page: number): Promise<Verse[]> {
   const cached = await readCache<Verse[]>(cacheKey);
   if (cached && cached.length > 0) return cached;
 
-  const url = `${QURAN_API_BASE}/verses/by_page/${safePage}?fields=text_uthmani,text_uthmani_tajweed,verse_key,page_number,juz_number,hizb_number,rub_el_hizb_number&per_page=50`;
-  const res = await fetch(url);
-  if (!res.ok) throw new Error('Failed to load Mushaf page');
-  const json = await res.json();
-  const verses = (json.verses || []) as Verse[];
-  await writeCache(cacheKey, verses, safePage <= 5);
-  return verses;
+  const tryBundled = async (): Promise<Verse[] | null> => {
+    const pages = await loadBundledMushafPages();
+    const list = pages?.[String(safePage)];
+    if (list && list.length > 0) return list;
+    return null;
+  };
+
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    const offlineList = await tryBundled();
+    if (offlineList) return offlineList;
+  }
+
+  try {
+    const url = `${QURAN_API_BASE}/verses/by_page/${safePage}?fields=text_uthmani,text_uthmani_tajweed,verse_key,page_number,juz_number,hizb_number,rub_el_hizb_number&per_page=50`;
+    const res = await fetch(url);
+    if (!res.ok) throw new Error('Failed to load Mushaf page');
+    const json = await res.json();
+    const verses = (json.verses || []) as Verse[];
+    if (verses.length > 0) {
+      await writeCache(cacheKey, verses, safePage <= 5);
+      return verses;
+    }
+  } catch {
+    // Fallback cleanly to built-in 604-page Mushaf data
+  }
+
+  const bundled = await tryBundled();
+  if (bundled) return bundled;
+  throw new Error('Failed to load Mushaf page');
 }
 
 export async function getCachedMushafPagesCount(): Promise<number> {
@@ -88,7 +142,9 @@ export async function getCachedMushafPagesCount(): Promise<number> {
   } catch {
     // ignore
   }
-  return Math.min(604, lsCount);
+  if (lsCount > 0) return Math.min(604, lsCount);
+  const builtIn = await isBuiltInQuranReady();
+  return builtIn ? 604 : 0;
 }
 
 export async function clearCachedMushafPages(): Promise<void> {
@@ -147,16 +203,46 @@ export async function fetchVersesByChapter(chapterId: number, page = 1, perPage 
   const cached = await readCache<{ verses: Verse[]; totalPages: number }>(cacheKey);
   if (cached && cached.verses.length > 0) return cached;
 
-  const url = `${QURAN_API_BASE}/verses/by_chapter/${chapterId}?fields=text_uthmani,text_uthmani_tajweed,verse_key,page_number,juz_number,hizb_number,rub_el_hizb_number&page=${page}&per_page=${perPage}`;
-  const res = await fetch(url);
-  if (!res.ok) throw new Error('Failed to load Surah verses');
-  const json = await res.json();
-  const payload = {
-    verses: (json.verses || []) as Verse[],
-    totalPages: json.pagination?.total_pages || 1,
+  const fromBundled = async (): Promise<{ verses: Verse[]; totalPages: number } | null> => {
+    const pages = await loadBundledMushafPages();
+    if (!pages) return null;
+    const allSurahVerses: Verse[] = [];
+    const prefix = `${chapterId}:`;
+    for (let p = 1; p <= 604; p++) {
+      const list = pages[String(p)];
+      if (!list) continue;
+      for (const v of list) {
+        if (v.verse_key.startsWith(prefix)) allSurahVerses.push(v);
+      }
+    }
+    if (allSurahVerses.length === 0) return null;
+    allSurahVerses.sort((a, b) => a.verse_number - b.verse_number);
+    const totalPages = Math.max(1, Math.ceil(allSurahVerses.length / perPage));
+    const slice = allSurahVerses.slice((page - 1) * perPage, page * perPage);
+    return { verses: slice, totalPages };
   };
-  await writeCache(cacheKey, payload);
-  return payload;
+
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    const offline = await fromBundled();
+    if (offline) return offline;
+  }
+
+  try {
+    const url = `${QURAN_API_BASE}/verses/by_chapter/${chapterId}?fields=text_uthmani,text_uthmani_tajweed,verse_key,page_number,juz_number,hizb_number,rub_el_hizb_number&page=${page}&per_page=${perPage}`;
+    const res = await fetch(url);
+    if (!res.ok) throw new Error('Failed to load Surah verses');
+    const json = await res.json();
+    const payload = {
+      verses: (json.verses || []) as Verse[],
+      totalPages: json.pagination?.total_pages || 1,
+    };
+    await writeCache(cacheKey, payload);
+    return payload;
+  } catch {
+    const fallback = await fromBundled();
+    if (fallback) return fallback;
+    throw new Error('Failed to load Surah verses');
+  }
 }
 
 export async function fetchTafsirByAyah(verseKey: string, slug: TafsirSlug): Promise<{ text: string; resourceName: string }> {
@@ -286,10 +372,26 @@ export async function fetchChapterAyahAudioUrls(
   return map;
 }
 
+async function findVerseInBundle(verseKey: string): Promise<Verse | null> {
+  const pages = await loadBundledMushafPages();
+  if (!pages) return null;
+  for (let p = 1; p <= 604; p++) {
+    const list = pages[String(p)];
+    if (!list) continue;
+    const hit = list.find((v) => v.verse_key === verseKey);
+    if (hit) return hit;
+  }
+  return null;
+}
+
 export async function fetchVerseByKey(verseKey: string): Promise<Verse | null> {
   const cacheKey = `vkey_${verseKey}`;
   const cached = await readCache<Verse>(cacheKey);
   if (cached) return cached;
+
+  const bundledHit = await findVerseInBundle(verseKey);
+  if (bundledHit) return bundledHit;
+
   try {
     const res = await fetch(
       `${QURAN_API_BASE}/verses/by_key/${encodeURIComponent(verseKey)}?fields=text_uthmani,verse_key,page_number,juz_number,hizb_number,rub_el_hizb_number`
@@ -308,6 +410,9 @@ export async function fetchVersePageNumber(verseKey: string): Promise<number | n
   const cacheKey = `vpage_${verseKey}`;
   const cached = await readCache<number>(cacheKey);
   if (typeof cached === 'number' && cached >= 1 && cached <= 604) return cached;
+
+  const bundledHit = await findVerseInBundle(verseKey);
+  if (bundledHit?.page_number) return bundledHit.page_number;
 
   try {
     const res = await fetch(`${QURAN_API_BASE}/verses/by_key/${encodeURIComponent(verseKey)}?fields=page_number`);
@@ -333,8 +438,9 @@ export interface SearchHit {
 async function searchCachedPagesOffline(normalizedQuery: string): Promise<SearchHit[]> {
   if (!normalizedQuery) return [];
   const hits: SearchHit[] = [];
+  const bundled = await loadBundledMushafPages();
   for (let p = 1; p <= 604; p++) {
-    const verses = await readCache<Verse[]>(`page_${p}`);
+    const verses = bundled?.[String(p)] || (await readCache<Verse[]>(`page_${p}`));
     if (!verses) continue;
     for (const v of verses) {
       const clean = stripArabicDiacritics(v.text_uthmani || '');
@@ -356,6 +462,9 @@ export async function searchQuranGlobal(queryText: string, lang: Language): Prom
   const normalized = stripArabicDiacritics(trimmed);
 
   try {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      return searchCachedPagesOffline(normalized);
+    }
     const url = `${QURAN_API_BASE}/search?q=${encodeURIComponent(normalized)}&size=25&page=1&language=${lang}`;
     const res = await fetch(url);
     if (!res.ok) throw new Error('Search request failed');
@@ -366,7 +475,7 @@ export async function searchQuranGlobal(queryText: string, lang: Language): Prom
       text: decodeAndStripHtml(r.text || ''),
     }));
   } catch {
-    // Offline fallback: search locally cached Mushaf pages
+    // Offline fallback: search built-in 604-page Mushaf data & local cache
     return searchCachedPagesOffline(normalized);
   }
 }
@@ -402,6 +511,19 @@ export async function fetchVerseOfTheDay(): Promise<{ verseKey: string; text: st
   const cacheKey = `votd_${verseKey}`;
   const cached = await readCache<{ verseKey: string; text: string; pageNumber: number; surahNumber: number }>(cacheKey);
   if (cached) return cached;
+
+  const bundledHit = await findVerseInBundle(verseKey);
+  if (bundledHit) {
+    const surahNumber = Number(verseKey.split(':')[0]);
+    const data = {
+      verseKey,
+      text: bundledHit.text_uthmani,
+      pageNumber: bundledHit.page_number,
+      surahNumber,
+    };
+    await writeCache(cacheKey, data, true);
+    return data;
+  }
 
   try {
     const res = await fetch(`${QURAN_API_BASE}/verses/by_key/${encodeURIComponent(verseKey)}?fields=text_uthmani,page_number`);

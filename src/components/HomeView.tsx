@@ -68,6 +68,7 @@ interface HomeViewProps {
   onOpenRadios?: () => void;
   onOpenWorshipSection?: (section: 'prayer' | 'adhkar' | 'ruqyah') => void;
   onOpenQibla?: () => void;
+  onOpenAiAssistant?: () => void;
 }
 
 const WELCOME_DISMISSED_KEY = 'nour_welcome_dismissed_v1';
@@ -88,6 +89,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   onOpenRadios,
   onOpenWorshipSection,
   onOpenQibla,
+  onOpenAiAssistant,
 }) => {
   const copy = t(lang);
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -361,12 +363,30 @@ export const HomeView: React.FC<HomeViewProps> = ({
         onOpenWorshipSection ? onOpenWorshipSection('ruqyah') : onNavigateTab('worship', '/adhkar'),
     },
     {
+      id: 'library',
+      title: lang === 'ar' ? 'المكتبة والتنزيلات' : 'Library & Offline',
+      meta: lang === 'ar' ? 'المفضلة والحفظ' : 'Saved & Offline',
+      Icon: BookOpen,
+      action: () => onNavigateTab('library', '/library'),
+    },
+    {
       id: 'qibla',
       title: lang === 'ar' ? 'اتجاه القبلة' : 'Qibla Compass',
       meta: lang === 'ar' ? 'بوصلة ذكية' : 'Live Direction',
       Icon: Compass,
       action: () => (onOpenQibla ? onOpenQibla() : onNavigateTab('worship', '/prayer-times')),
     },
+    ...(onOpenAiAssistant
+      ? [
+          {
+            id: 'ai_assistant',
+            title: lang === 'ar' ? 'المساعد الذكي' : 'Smart Assistant',
+            meta: lang === 'ar' ? 'عام · أحلام · ديني' : 'General · Dreams · Q&A',
+            Icon: Sparkles,
+            action: () => onOpenAiAssistant(),
+          },
+        ]
+      : []),
     {
       id: 'baqarah',
       title: lang === 'ar' ? 'سورة البقرة' : 'Al-Baqarah',
@@ -606,7 +626,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
       {/* 3. Primary Fold: Continue Reading Hero + Verse of the Day & Last Listened */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
-        <div className="lg:col-span-7 rounded-3xl hero-emerald-surface text-[#f7f3ea] border border-[#c9a44c]/40 p-5 sm:p-7 flex flex-col justify-between gap-5">
+        <div className="lg:col-span-7 rounded-3xl hero-emerald-surface card-lift text-[#f7f3ea] border border-[#c9a44c]/40 p-5 sm:p-7 flex flex-col justify-between gap-5">
           <div className="flex items-start justify-between gap-4">
             <div className="space-y-1.5 min-w-0">
               <p className="text-xs font-semibold text-[#c9a44c]">{copy.continueReading}</p>
@@ -678,7 +698,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
         </div>
 
         {/* Paired Secondary Card: Last Listened + Verse of the Day */}
-        <div className="lg:col-span-5 rounded-3xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-5 flex flex-col justify-between gap-4">
+        <div className="lg:col-span-5 rounded-3xl crystal-card card-lift border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-5 flex flex-col justify-between gap-4">
           {lastListened && (
             <div className="flex items-center justify-between gap-3 pb-3.5 border-b border-[#0f6b4f]/10 dark:border-[#c9a44c]/15">
               <div className="flex items-center gap-3 min-w-0">
@@ -709,15 +729,15 @@ export const HomeView: React.FC<HomeViewProps> = ({
             </div>
           )}
 
-          <div className="space-y-1.5 flex-1 flex flex-col justify-center">
+          <div className="space-y-2 flex-1 flex flex-col justify-center rounded-2xl bg-[#f7f3ea]/75 dark:bg-[#0b1411]/65 border border-[#c9a44c]/25 p-4">
             <p className="text-xs font-bold text-[#0f6b4f] dark:text-[#c9a44c]">{copy.verseOfTheDay}</p>
             {votd ? (
               <button
                 type="button"
                 onClick={() => onOpenMushafPage(votd.pageNumber)}
-                className="text-start space-y-1 group w-full"
+                className="text-start space-y-1.5 group w-full"
               >
-                <p className="font-quran text-xl leading-relaxed group-hover:text-[#0f6b4f] dark:group-hover:text-[#c9a44c] transition-colors">
+                <p className="font-quran text-xl leading-[2.05] group-hover:text-[#0f6b4f] dark:group-hover:text-[#c9a44c] transition-colors">
                   {votd.text}
                 </p>
                 <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f] tabular-nums">
@@ -796,15 +816,29 @@ export const HomeView: React.FC<HomeViewProps> = ({
         <div className="flex items-stretch gap-2.5 overflow-x-auto pb-1 px-1 lg:grid lg:grid-cols-4 lg:overflow-visible">
           {quickDestinations.map((item) => {
             const ItemIcon = item.Icon;
+            const customImg =
+              item.id === 'tafsir'
+                ? '/assets/aistudio/quran_01fb2fd7.png'
+                : item.id === 'radios'
+                ? '/src/assets/images/icons/music-headphone.png'
+                : item.id === 'library'
+                ? '/src/assets/images/icons/library.png'
+                : item.id === 'baqarah' || item.id === 'kahf' || item.id === 'yasin' || item.id === 'mulk'
+                ? '/src/assets/images/icons/book.png'
+                : null;
             return (
               <button
                 key={item.id}
                 type="button"
                 onClick={item.action}
-                className="min-w-[155px] lg:min-w-0 min-h-[72px] rounded-2xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 px-3.5 py-3 flex items-center gap-3 text-start hover:border-[#0f6b4f] dark:hover:border-[#c9a44c] transition-colors shrink-0"
+                className="min-w-[155px] lg:min-w-0 min-h-[72px] rounded-2xl crystal-card card-lift border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 px-3.5 py-3 flex items-center gap-3 text-start hover:border-[#0f6b4f] dark:hover:border-[#c9a44c] transition-colors shrink-0"
               >
-                <span className="w-9 h-9 rounded-full bg-[#0f6b4f]/10 dark:bg-[#c9a44c]/15 text-[#0f6b4f] dark:text-[#c9a44c] flex items-center justify-center shrink-0">
-                  <ItemIcon className="w-4 h-4" />
+                <span className="w-9 h-9 rounded-full bg-[#fdfaf3] dark:bg-[#0f6b4f]/20 border border-[#c9a44c]/30 flex items-center justify-center shrink-0 p-1.5">
+                  {customImg ? (
+                    <img src={customImg} alt="" className="w-full h-full object-contain" />
+                  ) : (
+                    <ItemIcon className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c]" />
+                  )}
                 </span>
                 <div className="min-w-0">
                   <p className="text-xs sm:text-sm font-bold truncate">{item.title}</p>
@@ -817,7 +851,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
       </section>
 
       {/* 6. Unified Daily Tracker Card (Khatma / Memorization / Weekly Activity) */}
-      <section className="rounded-3xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-5 sm:p-6 space-y-4">
+      <section className="rounded-3xl crystal-card card-lift border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-5 sm:p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-base font-bold text-[#0f6b4f] dark:text-[#c9a44c]">
             {lang === 'ar' ? 'متابعة الختمة والحفظ والنشاط' : 'Khatma, Memorization & Activity'}

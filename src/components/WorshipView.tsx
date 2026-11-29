@@ -712,7 +712,7 @@ export const WorshipView: React.FC<WorshipViewProps> = ({
               return (
                 <div
                   key={p.key}
-                  className={`rounded-2xl border p-3 transition-colors ${
+                  className={`rounded-2xl card-lift border p-3 transition-colors ${
                     isNext
                       ? 'bg-[#0f6b4f] border-[#0f6b4f] text-white shadow-sm'
                       : 'bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border-[#0f6b4f]/12'
@@ -910,6 +910,33 @@ export const WorshipView: React.FC<WorshipViewProps> = ({
           </div>
         </div>
 
+        {/* Overall Adhkar Completion Progress Bar */}
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between text-[11px] font-semibold text-[#5c6862] dark:text-[#98a69f] tabular-nums">
+            <span>{lang === 'ar' ? 'نسبة الإنجاز اليومي' : 'Daily Completion'}</span>
+            <span className="text-[#0f6b4f] dark:text-[#c9a44c] font-bold">
+              {formatNumber(
+                visibleAdhkar.length > 0
+                  ? Math.round((completedAdhkarCount / visibleAdhkar.length) * 100)
+                  : 0,
+                lang
+              )}%
+            </span>
+          </div>
+          <div className="h-2 rounded-full bg-[#0f6b4f]/12 overflow-hidden">
+            <div
+              className="h-full rounded-full bg-gradient-to-l from-[#0f6b4f] to-[#c9a44c] transition-all duration-300"
+              style={{
+                width: `${
+                  visibleAdhkar.length > 0
+                    ? Math.round((completedAdhkarCount / visibleAdhkar.length) * 100)
+                    : 0
+                }%`,
+              }}
+            />
+          </div>
+        </div>
+
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
           {visibleAdhkar.map((item) => {
             const current = counts[item.id] || 0;
@@ -929,7 +956,7 @@ export const WorshipView: React.FC<WorshipViewProps> = ({
                     [item.id]: Math.min(item.targetCount, (prev[item.id] || 0) + 1),
                   }));
                 }}
-                className={`text-start rounded-2xl border p-4 sm:p-5 space-y-3 transition-all active:scale-[0.99] flex flex-col justify-between ${
+                className={`text-start rounded-2xl card-lift border p-4 sm:p-5 space-y-3 transition-all active:scale-[0.99] flex flex-col justify-between ${
                   completed
                     ? 'border-[#0f6b4f] bg-[#0f6b4f]/10'
                     : 'border-[#0f6b4f]/12 bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 hover:border-[#0f6b4f]/40'
@@ -972,9 +999,9 @@ export const WorshipView: React.FC<WorshipViewProps> = ({
       {activeSection === 'qibla' && (
         <section
           id="qibla-compass-section"
-          className="rounded-3xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/25 p-5 sm:p-7 flex flex-col items-center justify-between gap-5 max-w-2xl mx-auto"
+          className="rounded-3xl crystal-card border-2 border-[#c9a44c]/35 dark:border-[#c9a44c]/35 p-5 sm:p-7 flex flex-col items-center justify-between gap-5 max-w-2xl mx-auto shadow-md"
         >
-          <div className="w-full flex items-center justify-between gap-2">
+          <div className="w-full flex items-center justify-between gap-2 pb-3 border-b border-[#0f6b4f]/10">
             <div className="flex items-center gap-2.5">
               <span className="w-9 h-9 rounded-full bg-[#0f6b4f]/12 flex items-center justify-center">
                 <Compass className="w-5 h-5 text-[#0f6b4f] dark:text-[#c9a44c]" />
@@ -986,7 +1013,7 @@ export const WorshipView: React.FC<WorshipViewProps> = ({
                 </p>
               </div>
             </div>
-            <div className="text-end tabular-nums">
+            <div className="text-end tabular-nums px-3 py-1.5 rounded-2xl bg-[#f7f3ea] dark:bg-[#0b1411] border border-[#c9a44c]/35">
               <p className="text-lg font-extrabold text-[#0f6b4f] dark:text-[#c9a44c]">
                 {schedule.qiblaBearing.toFixed(1)}°
               </p>

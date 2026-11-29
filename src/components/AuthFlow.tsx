@@ -249,7 +249,7 @@ export const AuthFlow: React.FC<AuthFlowProps> = ({
 
       <main className="flex-1 flex items-center justify-center px-4 py-6">
         {stage === 'onboarding' ? (
-          <div className="w-full max-w-4xl grid grid-cols-1 lg:grid-cols-12 gap-8 items-center crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 rounded-3xl p-6 sm:p-10">
+          <div className="w-full max-w-4xl grid grid-cols-1 lg:grid-cols-12 gap-8 items-center crystal-card mushaf-frame border border-[#0f6b4f]/15 dark:border-[#c9a44c]/25 rounded-3xl p-6 sm:p-10 shadow-xl">
             <div className="lg:col-span-6">
               <div className="aspect-[4/3] w-full rounded-2xl overflow-hidden bg-[#0f6b4f]/10 border border-[#c9a44c]/25">
                 <AnimatePresence mode="wait">
@@ -313,16 +313,17 @@ export const AuthFlow: React.FC<AuthFlowProps> = ({
             </div>
           </div>
         ) : (
-          <div className="w-full max-w-5xl grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 rounded-3xl p-6 sm:p-10">
-            <div className="hidden lg:flex lg:col-span-5 flex-col justify-between rounded-2xl bg-[#0f6b4f] text-[#f7f3ea] p-8 relative overflow-hidden">
-              <div className="space-y-4">
+          <div className="w-full max-w-5xl grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch crystal-card mushaf-frame border border-[#0f6b4f]/15 dark:border-[#c9a44c]/25 rounded-3xl p-6 sm:p-10 shadow-xl">
+            <div className="hidden lg:flex lg:col-span-5 flex-col justify-between rounded-2xl hero-emerald-surface text-[#f7f3ea] p-8 relative overflow-hidden border border-[#c9a44c]/45 shadow-lg">
+              <div className="pointer-events-none absolute inset-2.5 rounded-xl border border-[#c9a44c]/25" aria-hidden="true" />
+              <div className="space-y-4 relative z-10">
                 <p className="text-xs font-semibold text-[#c9a44c]">{copy.appTagline}</p>
-                <h2 className="font-quran text-3xl leading-relaxed">
+                <h2 className="font-quran text-3xl leading-[1.9]">
                   ﴿إِنَّ هَٰذَا الْقُرْآنَ يَهْدِي لِلَّتِي هِيَ أَقْوَمُ﴾
                 </h2>
-                <p className="text-xs text-[#f7f3ea]/75">سورة الإسراء · الآية ٩</p>
+                <p className="text-xs text-[#f7f3ea]/80">سورة الإسراء · الآية ٩</p>
               </div>
-              <div className="rounded-xl overflow-hidden border border-[#c9a44c]/30 aspect-[4/3]">
+              <div className="rounded-xl overflow-hidden border border-[#c9a44c]/40 aspect-[4/3] relative z-10 shadow-md">
                 <img
                   src={ONBOARDING_IMAGES[0]}
                   alt="مصحف القرآن الكريم — قراءة القرآن بتدبر وخشوع"

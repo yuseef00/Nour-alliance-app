@@ -19,18 +19,22 @@ import {
   LogOut,
   MailCheck,
   Moon,
+  Pencil,
   Play,
   RefreshCw,
   Share2,
   ShieldCheck,
+  Smartphone,
+  Sparkles,
   Sun,
+  Target,
   Trash2,
   UserCheck,
   UserPlus,
   WifiOff,
   X,
 } from 'lucide-react';
-import { AudioTrack, Chapter, Language, ThemeMode, UserProfile, VerseBookmark } from '../types/nour';
+import { AudioTrack, Chapter, Language, Reciter, ThemeMode, UserProfile, VerseBookmark } from '../types/nour';
 import { formatNumber, t } from '../i18n/translations';
 import {
   mapFirebaseAuthError,
@@ -44,8 +48,10 @@ import {
   clearCachedMushafPages,
   downloadMushafRangeOffline,
   getCachedMushafPagesCount,
+  isBuiltInQuranReady,
 } from '../services/quranApi';
 import {
+  fetchReciters,
   getOfflineTracksMeta,
   OFFLINE_UPDATED_EVENT,
   OfflineTrackMeta,
@@ -53,6 +59,40 @@ import {
 } from '../services/mp3QuranApi';
 import { readUserScoped, writeUserScoped } from '../utils/userStorage';
 import { shareNourApp } from '../utils/shareApp';
+import { SupportTicketsPanel } from './SupportTicketsPanel';
+
+type AvatarAccent = 'gold' | 'emerald' | 'royal' | 'rose';
+
+const AVATAR_RING_STYLES: Record<AvatarAccent, { border: string; ring: string; dot: string; labelAr: string; labelEn: string }> = {
+  gold: {
+    border: 'border-[#c9a44c]',
+    ring: 'ring-[#c9a44c]/25',
+    dot: 'bg-[#c9a44c]',
+    labelAr: 'ذهبي',
+    labelEn: 'Gold',
+  },
+  emerald: {
+    border: 'border-[#0f6b4f]',
+    ring: 'ring-[#0f6b4f]/25',
+    dot: 'bg-[#0f6b4f]',
+    labelAr: 'زمردي',
+    labelEn: 'Emerald',
+  },
+  royal: {
+    border: 'border-[#2563eb]',
+    ring: 'ring-[#2563eb]/25',
+    dot: 'bg-[#2563eb]',
+    labelAr: 'أزرق ملكي',
+    labelEn: 'Royal Blue',
+  },
+  rose: {
+    border: 'border-[#be123c]',
+    ring: 'ring-[#be123c]/25',
+    dot: 'bg-[#be123c]',
+    labelAr: 'ياقوتي',
+    labelEn: 'Ruby',
+  },
+};
 
 interface ProfileViewProps {
   lang: Language;
@@ -60,8 +100,13 @@ interface ProfileViewProps {
   profile: UserProfile;
   chapters: Chapter[];
   bookmarks: VerseBookmark[];
+  flipToSilenceOn?: boolean;
   onToggleLang: () => void;
   onToggleTheme: () => void;
+  onToggleFlipToSilence?: () => void;
+  onUpdateDisplayName?: (name: string) => Promise<void> | void;
+  onUpdateKhatma?: (targetDays: number, logPages?: number) => void;
+  onSelectDefaultReciter?: (reciterId: number) => void;
   onOpenBookmarkPage: (page: number) => void;
   onRemoveBookmark: (verseKey: string) => void;
   onRefreshVerification: () => Promise<boolean>;
@@ -79,8 +124,13 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   profile,
   chapters,
   bookmarks,
+  flipToSilenceOn = true,
   onToggleLang,
   onToggleTheme,
+  onToggleFlipToSilence,
+  onUpdateDisplayName,
+  onUpdateKhatma,
+  onSelectDefaultReciter,
   onOpenBookmarkPage,
   onRemoveBookmark,
   onRefreshVerification,
@@ -92,12 +142,20 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   onDeleteAccount,
 }) => {
   const copy = t(lang);
-  const [profileTab, setProfileTab] = useState<'overview' | 'settings' | 'offline'>('overview');
+  const [profileTab, setProfileTab] = useState<'overview' | 'settings' | 'offline' | 'support'>('overview');
   const [syncingCloud, setSyncingCloud] = useState(false);
   const [syncModalResult, setSyncModalResult] = useState<'success' | 'error' | null>(null);
   const [notificationsOn, setNotificationsOn] = useState<boolean>(() =>
     readUserScoped<boolean>(profile.uid, 'notif_enabled', false)
   );
+  const [avatarAccent, setAvatarAccent] = useState<AvatarAccent>(() =>
+    readUserScoped<AvatarAccent>(profile.uid, 'avatar_accent', 'gold')
+  );
+  const [editingName, setEditingName] = useState(false);
+  const [draftName, setDraftName] = useState(profile.displayName);
+  const [savingName, setSavingName] = useState(false);
+  const [recitersCatalog, setRecitersCatalog] = useState<Reciter[]>([]);
+  const [builtInOfflineReady, setBuiltInOfflineReady] = useState(true);
   const [verifyCooldown, setVerifyCooldown] = useState(0);
   const [resendingVerify, setResendingVerify] = useState(false);
   const [checkingVerify, setCheckingVerify] = useState(false);
@@ -113,17 +171,37 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const abortRef = useRef<AbortController | null>(null);
 
   const refreshOfflineStatus = async () => {
-    const count = await getCachedMushafPagesCount();
+    const [count, ready] = await Promise.all([
+      getCachedMushafPagesCount(),
+      isBuiltInQuranReady(),
+    ]);
     setCachedPagesCount(count);
+    setBuiltInOfflineReady(ready);
     setOfflineTracks(getOfflineTracksMeta());
   };
 
   useEffect(() => {
     setNotificationsOn(readUserScoped<boolean>(profile.uid, 'notif_enabled', false));
+    setAvatarAccent(readUserScoped<AvatarAccent>(profile.uid, 'avatar_accent', 'gold'));
+    setDraftName(profile.displayName);
+    setEditingName(false);
     setAuthNotice(null);
     setVerifyCooldown(0);
     setResetCooldown(0);
-  }, [profile.uid]);
+  }, [profile.uid, profile.displayName]);
+
+  useEffect(() => {
+    if (profileTab !== 'settings' || recitersCatalog.length > 0) return;
+    let cancelled = false;
+    fetchReciters(lang)
+      .then((list) => {
+        if (!cancelled) setRecitersCatalog(list);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [profileTab, lang, recitersCatalog.length]);
 
   useEffect(() => {
     if (verifyCooldown <= 0) return;
@@ -377,29 +455,73 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
   const maxWeekly = Math.max(10, ...profile.weeklyPages);
   const totalPagesRead = profile.weeklyPages.reduce((acc, v) => acc + v, 0);
+  const todayIdx = (new Date().getDay() + 1) % 7;
+
+  const khatmaTarget = Math.max(1, profile.khatmaTargetDays || 30);
+  const khatmaPage = Math.max(1, Math.min(604, profile.khatmaCurrentPage || 1));
+  const khatmaPct = Math.min(100, Math.round((khatmaPage / 604) * 100));
+  const khatmaDailyPortion = Math.max(1, Math.ceil(604 / khatmaTarget));
+  const khatmaDaysLeft = Math.ceil(Math.max(0, 604 - khatmaPage) / khatmaDailyPortion);
 
   const achievements = [
     {
       id: 'first_page',
       title: lang === 'ar' ? 'البداية المباركة' : 'First Steps',
+      subtitle: lang === 'ar' ? 'أول صفحة في المصحف' : 'Opened the Mushaf',
       unlocked: profile.khatmaCurrentPage >= 1,
     },
     {
       id: 'streak_3',
       title: lang === 'ar' ? 'مواظبة ٣ أيام' : '3-Day Streak',
+      subtitle: lang === 'ar' ? 'قراءة متتالية' : 'Consistent reading',
       unlocked: profile.streakDays >= 3,
+    },
+    {
+      id: 'streak_7',
+      title: lang === 'ar' ? 'ورد أسبوع كامل' : '7-Day Streak',
+      subtitle: lang === 'ar' ? '٧ أيام متصلة' : 'Full week habit',
+      unlocked: profile.streakDays >= 7,
     },
     {
       id: 'juz_1',
       title: lang === 'ar' ? 'إتمام جزء' : 'First Juz',
+      subtitle: lang === 'ar' ? 'تجاوز ٢٠ صفحة' : '20+ pages read',
       unlocked: profile.khatmaCurrentPage >= 21,
     },
     {
-      id: 'note_keeper',
-      title: lang === 'ar' ? 'متدبر الآيات' : 'Reflection Keeper',
-      unlocked: bookmarks.length >= 1,
+      id: 'khatma_half',
+      title: lang === 'ar' ? 'منتصف المصحف' : 'Halfway Khatma',
+      subtitle: lang === 'ar' ? 'بلوغ الصفحة ٣٠٢' : 'Reached page 302',
+      unlocked: profile.khatmaCurrentPage >= 302,
+    },
+    {
+      id: 'note_keeper_5',
+      title: lang === 'ar' ? 'حافظ التدبر' : 'Reflection Keeper',
+      subtitle: lang === 'ar' ? '٥ علامات وملاحظات' : '5+ saved bookmarks',
+      unlocked: bookmarks.length >= 5,
     },
   ];
+
+  const handleSaveDisplayName = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    const cleaned = draftName.trim();
+    if (!cleaned || !onUpdateDisplayName) {
+      setEditingName(false);
+      return;
+    }
+    setSavingName(true);
+    try {
+      await onUpdateDisplayName(cleaned);
+      setEditingName(false);
+    } finally {
+      setSavingName(false);
+    }
+  };
+
+  const handleSelectAvatarAccent = (accent: AvatarAccent) => {
+    setAvatarAccent(accent);
+    writeUserScoped(profile.uid, 'avatar_accent', accent);
+  };
 
   const handleToggleNotif = async () => {
     if (!notificationsOn && 'Notification' in window) {
@@ -430,12 +552,62 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       {/* User Card + Account Overview */}
       <div className="crystal-card rounded-3xl border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-6 space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-4">
-            <div className="w-16 h-16 rounded-full bg-[#fdfaf3] border-2 border-[#c9a44c]/75 p-1 flex items-center justify-center shadow-sm overflow-hidden shrink-0">
+          <div className="flex items-center gap-4 min-w-0 flex-1">
+            <div
+              className={`w-16 h-16 rounded-full bg-[#fdfaf3] border-2 ${AVATAR_RING_STYLES[avatarAccent].border} ring-4 ${AVATAR_RING_STYLES[avatarAccent].ring} p-1 flex items-center justify-center shadow-sm overflow-hidden shrink-0 transition-all`}
+            >
               <img src="/src/assets/images/icons/profile.png" alt={profile.displayName} className="w-full h-full object-contain" />
             </div>
-            <div className="space-y-0.5">
-              <h2 className="text-xl font-bold">{profile.displayName}</h2>
+            <div className="space-y-1 min-w-0 flex-1">
+              {editingName ? (
+                <form onSubmit={handleSaveDisplayName} className="flex flex-wrap items-center gap-2">
+                  <input
+                    type="text"
+                    value={draftName}
+                    onChange={(e) => setDraftName(e.target.value)}
+                    maxLength={40}
+                    autoFocus
+                    aria-label={lang === 'ar' ? 'الاسم المعروض' : 'Display name'}
+                    className="min-h-[38px] px-3 rounded-xl bg-[#f7f3ea] dark:bg-[#0b1411] border border-[#0f6b4f]/30 text-sm font-bold focus:outline-none focus:border-[#0f6b4f]"
+                  />
+                  <button
+                    type="submit"
+                    disabled={savingName || !draftName.trim()}
+                    className="min-h-[38px] px-3.5 rounded-xl bg-[#0f6b4f] text-white text-xs font-bold flex items-center gap-1 disabled:opacity-50"
+                  >
+                    {savingName ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
+                    <span>{lang === 'ar' ? 'حفظ' : 'Save'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDraftName(profile.displayName);
+                      setEditingName(false);
+                    }}
+                    className="min-h-[38px] px-3 rounded-xl border border-[#0f6b4f]/20 text-xs font-semibold hover:bg-[#0f6b4f]/8"
+                  >
+                    {lang === 'ar' ? 'إلغاء' : 'Cancel'}
+                  </button>
+                </form>
+              ) : (
+                <div className="flex items-center gap-2 min-w-0">
+                  <h2 className="text-xl font-bold truncate">{profile.displayName}</h2>
+                  {onUpdateDisplayName && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDraftName(profile.displayName);
+                        setEditingName(true);
+                      }}
+                      aria-label={lang === 'ar' ? 'تعديل الاسم' : 'Edit name'}
+                      className="w-8 h-8 rounded-full flex items-center justify-center text-[#0f6b4f] dark:text-[#c9a44c] hover:bg-[#0f6b4f]/10 shrink-0"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              )}
+
               <p className="text-xs text-[#5c6862] dark:text-[#98a69f]">
                 {profile.isGuest
                   ? lang === 'ar'
@@ -443,20 +615,43 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     : 'Guest Mode · Isolated Local Profile'
                   : profile.email || 'Firebase Cloud Sync'}
               </p>
-              <p className="text-[11px] font-semibold text-[#0f6b4f] dark:text-[#c9a44c] flex items-center gap-1.5">
-                {!profile.isGuest && profile.emailVerified !== false && (
-                  <Cloud className="w-3.5 h-3.5 shrink-0" />
-                )}
-                <span>
-                  {!profile.isGuest && profile.emailVerified !== false
-                    ? lang === 'ar'
-                      ? 'المزامنة السحابية نشطة · بيانات الحساب محفوظة بشكل مستقل'
-                      : 'Cloud Sync Active · Account data isolated'
-                    : lang === 'ar'
-                    ? 'نشاط هذا الحساب وعلاماته محفوظة بشكل مستقل تماماً'
-                    : 'Activity & bookmarks are isolated per account'}
-                </span>
-              </p>
+
+              <div className="flex flex-wrap items-center gap-3 pt-0.5">
+                <p className="text-[11px] font-semibold text-[#0f6b4f] dark:text-[#c9a44c] flex items-center gap-1.5">
+                  {!profile.isGuest && profile.emailVerified !== false && (
+                    <Cloud className="w-3.5 h-3.5 shrink-0" />
+                  )}
+                  <span>
+                    {!profile.isGuest && profile.emailVerified !== false
+                      ? lang === 'ar'
+                        ? 'المزامنة السحابية نشطة'
+                        : 'Cloud Sync Active'
+                      : lang === 'ar'
+                      ? 'حساب محفوظ محلياً باستقلالية'
+                      : 'Isolated local account'}
+                  </span>
+                </p>
+
+                <div className="flex items-center gap-1.5" role="group" aria-label={lang === 'ar' ? 'لون إطار الحساب' : 'Profile ring color'}>
+                  {(Object.keys(AVATAR_RING_STYLES) as AvatarAccent[]).map((accentKey) => {
+                    const st = AVATAR_RING_STYLES[accentKey];
+                    const selected = avatarAccent === accentKey;
+                    return (
+                      <button
+                        key={accentKey}
+                        type="button"
+                        onClick={() => handleSelectAvatarAccent(accentKey)}
+                        title={lang === 'ar' ? st.labelAr : st.labelEn}
+                        aria-label={lang === 'ar' ? `لون ${st.labelAr}` : `${st.labelEn} ring`}
+                        aria-pressed={selected}
+                        className={`w-4 h-4 rounded-full ${st.dot} transition-transform ${
+                          selected ? 'scale-125 ring-2 ring-offset-2 ring-[#0f6b4f]/40 dark:ring-[#c9a44c]/60' : 'opacity-70 hover:opacity-100'
+                        }`}
+                      />
+                    );
+                  })}
+                </div>
+              </div>
             </div>
           </div>
 
@@ -489,7 +684,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
         {/* Compact Profile Sub-Tabs */}
         <div className="pt-3 border-t border-[#0f6b4f]/10 flex flex-wrap items-center gap-2">
-          <div className="w-full sm:w-auto inline-flex p-1 rounded-2xl bg-[#f7f3ea] dark:bg-[#0b1411] border border-[#0f6b4f]/15 gap-1">
+          <div className="w-full sm:w-auto flex flex-wrap p-1 rounded-2xl bg-[#f7f3ea] dark:bg-[#0b1411] border border-[#0f6b4f]/15 gap-1">
             {(
               [
                 {
@@ -504,13 +699,17 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   id: 'offline',
                   label: lang === 'ar' ? 'التخزين دون اتصال' : 'Offline Storage',
                 },
+                {
+                  id: 'support',
+                  label: lang === 'ar' ? 'الدعم المباشر' : 'Live Support',
+                },
               ] as const
             ).map((tabItem) => (
               <button
                 key={tabItem.id}
                 type="button"
                 onClick={() => setProfileTab(tabItem.id)}
-                className={`flex-1 sm:flex-initial min-h-[38px] px-3.5 rounded-xl text-xs font-bold transition-colors ${
+                className={`flex-1 sm:flex-initial min-h-[38px] px-3.5 rounded-xl text-xs font-bold transition-colors whitespace-nowrap ${
                   profileTab === tabItem.id
                     ? 'bg-[#0f6b4f] text-white shadow-sm'
                     : 'text-[#5c6862] dark:text-[#98a69f] hover:text-[#17211d] dark:hover:text-[#ede7da]'
@@ -534,36 +733,128 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         </div>
       </div>
 
-      {/* Account Isolated Metrics + Instant Cloud Sync (Overview Tab) */}
+      {/* Account Isolated Metrics + Interactive Khatma + Instant Cloud Sync (Overview Tab) */}
       {profileTab === 'overview' && (
         <>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <div className="crystal-card rounded-2xl border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-3.5 text-center">
+            <div className="crystal-card card-lift rounded-2xl border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-3.5 text-center space-y-1">
+              <span className="w-7 h-7 mx-auto rounded-full bg-[#c9a44c]/18 flex items-center justify-center">
+                <Flame className="w-3.5 h-3.5 text-[#c9a44c]" />
+              </span>
               <p className="text-lg font-bold text-[#0f6b4f] dark:text-[#c9a44c] tabular-nums">
                 {formatNumber(profile.streakDays, lang)}
               </p>
               <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f]">{copy.streakDays}</p>
             </div>
-            <div className="crystal-card rounded-2xl border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-3.5 text-center">
+            <div className="crystal-card card-lift rounded-2xl border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-3.5 text-center space-y-1">
+              <span className="w-7 h-7 mx-auto rounded-full bg-[#0f6b4f]/12 flex items-center justify-center">
+                <BookOpen className="w-3.5 h-3.5 text-[#0f6b4f] dark:text-[#c9a44c]" />
+              </span>
               <p className="text-lg font-bold tabular-nums">{formatNumber(totalPagesRead, lang)}</p>
               <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f]">
                 {lang === 'ar' ? 'صفحات الأسبوع' : 'Weekly Pages'}
               </p>
             </div>
-            <div className="crystal-card rounded-2xl border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-3.5 text-center">
-              <p className="text-lg font-bold tabular-nums">{formatNumber(profile.khatmaCurrentPage, lang)}</p>
+            <div className="crystal-card card-lift rounded-2xl border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-3.5 text-center space-y-1">
+              <span className="w-7 h-7 mx-auto rounded-full bg-[#c9a44c]/18 flex items-center justify-center">
+                <Target className="w-3.5 h-3.5 text-[#c9a44c]" />
+              </span>
+              <p className="text-lg font-bold tabular-nums">{formatNumber(khatmaPage, lang)}</p>
               <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f]">
                 {lang === 'ar' ? 'صفحة الختمة' : 'Khatma Page'}
               </p>
             </div>
-            <div className="crystal-card rounded-2xl border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-3.5 text-center">
+            <div className="crystal-card card-lift rounded-2xl border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-3.5 text-center space-y-1">
+              <span className="w-7 h-7 mx-auto rounded-full bg-[#0f6b4f]/12 flex items-center justify-center">
+                <Bookmark className="w-3.5 h-3.5 text-[#0f6b4f] dark:text-[#c9a44c]" />
+              </span>
               <p className="text-lg font-bold tabular-nums">{formatNumber(bookmarks.length, lang)}</p>
               <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f]">{copy.savedBookmarks}</p>
             </div>
           </div>
 
+          {/* Interactive Khatma Progress Card */}
+          <div className="crystal-card card-lift rounded-3xl border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-5 sm:p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div className="flex items-center gap-4">
+                <div className="relative w-16 h-16 shrink-0 flex items-center justify-center">
+                  <svg className="w-16 h-16 -rotate-90" viewBox="0 0 64 64" aria-hidden="true">
+                    <circle cx="32" cy="32" r="26" fill="none" stroke="currentColor" strokeOpacity="0.12" strokeWidth="5" />
+                    <circle
+                      cx="32"
+                      cy="32"
+                      r="26"
+                      fill="none"
+                      stroke="#0f6b4f"
+                      strokeWidth="5"
+                      strokeDasharray={2 * Math.PI * 26}
+                      strokeDashoffset={2 * Math.PI * 26 * (1 - khatmaPct / 100)}
+                      strokeLinecap="round"
+                    />
+                  </svg>
+                  <span className="absolute text-xs font-extrabold text-[#0f6b4f] dark:text-[#c9a44c] tabular-nums">
+                    {formatNumber(khatmaPct, lang)}%
+                  </span>
+                </div>
+                <div className="space-y-0.5">
+                  <h3 className="text-base font-bold">{copy.khatmaPlan}</h3>
+                  <p className="text-xs text-[#5c6862] dark:text-[#98a69f] tabular-nums">
+                    {lang === 'ar'
+                      ? `الصفحة ${formatNumber(khatmaPage, lang)} من ٦٠٤ · الورد اليومي ${formatNumber(khatmaDailyPortion, lang)} صفحة · متبقي ${formatNumber(khatmaDaysLeft, lang)} يوم`
+                      : `Page ${khatmaPage} / 604 · ${khatmaDailyPortion} pages/day · ${khatmaDaysLeft} days left`}
+                  </p>
+                </div>
+              </div>
+
+              {onUpdateKhatma && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onOpenBookmarkPage(khatmaPage)}
+                    className="min-h-[40px] px-4 rounded-full border border-[#0f6b4f]/25 text-xs font-semibold hover:bg-[#0f6b4f]/10 whitespace-nowrap"
+                  >
+                    {lang === 'ar' ? 'فتح المصحف' : 'Open Mushaf'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onUpdateKhatma(khatmaTarget, khatmaDailyPortion)}
+                    className="min-h-[40px] px-4 rounded-full bg-[#c9a44c] text-[#17211d] text-xs font-bold hover:brightness-105 whitespace-nowrap"
+                  >
+                    {lang === 'ar'
+                      ? `تسجيل ورد اليوم (+${formatNumber(khatmaDailyPortion, lang)})`
+                      : `Log Wird (+${khatmaDailyPortion})`}
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {onUpdateKhatma && (
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-[#0f6b4f]/10">
+                <span className="text-xs font-semibold text-[#5c6862] dark:text-[#98a69f]">
+                  {lang === 'ar' ? 'مدة الختمة المستهدفة:' : 'Target Khatma Duration:'}
+                </span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {[15, 30, 60, 90].map((d) => (
+                    <button
+                      key={d}
+                      type="button"
+                      onClick={() => onUpdateKhatma(d)}
+                      className={`min-h-[34px] px-3 rounded-full text-xs font-bold transition-colors whitespace-nowrap ${
+                        khatmaTarget === d
+                          ? 'bg-[#0f6b4f] text-white'
+                          : 'bg-[#f7f3ea] dark:bg-[#0b1411] text-[#5c6862] dark:text-[#98a69f] hover:bg-[#0f6b4f]/10'
+                      }`}
+                    >
+                      {formatNumber(d, lang)} {lang === 'ar' ? 'يوم' : 'd'}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+
           {!profile.isGuest && onSyncCloudNow && (
-            <div className="crystal-card rounded-3xl border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-5 flex flex-wrap items-center justify-between gap-4">
+            <div className="crystal-card card-lift rounded-3xl border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-5 flex flex-wrap items-center justify-between gap-4">
               <div className="flex items-center gap-3.5 min-w-0">
                 <span className="w-11 h-11 rounded-full bg-[#0f6b4f]/12 text-[#0f6b4f] dark:text-[#c9a44c] flex items-center justify-center shrink-0">
                   <Cloud className="w-5 h-5" />
@@ -897,7 +1188,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       {profileTab === 'overview' && (
         <>
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
-            <div className="lg:col-span-7 crystal-card rounded-3xl border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-6 flex flex-col justify-between gap-5">
+            <div className="lg:col-span-6 crystal-card card-lift rounded-3xl border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-6 flex flex-col justify-between gap-5">
               <div className="flex items-center justify-between">
                 <div>
                   <h3 className="text-base font-bold">{copy.weeklyActivity}</h3>
@@ -918,18 +1209,31 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               <div className="grid grid-cols-7 gap-2 sm:gap-3 items-end h-40 pt-2">
                 {profile.weeklyPages.map((val, idx) => {
                   const pct = Math.max(12, Math.round((val / maxWeekly) * 100));
+                  const isToday = idx === todayIdx;
                   return (
                     <div key={idx} className="flex flex-col items-center gap-2 h-full justify-end">
                       <span className="text-[11px] font-bold text-[#5c6862] dark:text-[#98a69f] tabular-nums">
                         {formatNumber(val, lang)}
                       </span>
-                      <div className="w-6 sm:w-7 flex-1 rounded-full bg-[#0f6b4f]/10 dark:bg-[#c9a44c]/12 p-0.5 flex items-end overflow-hidden">
+                      <div
+                        className={`w-6 sm:w-7 flex-1 rounded-full p-0.5 flex items-end overflow-hidden ${
+                          isToday
+                            ? 'bg-[#c9a44c]/25 ring-1 ring-[#c9a44c]/55'
+                            : 'bg-[#0f6b4f]/10 dark:bg-[#c9a44c]/12'
+                        }`}
+                      >
                         <div
                           className="w-full rounded-full bg-gradient-to-t from-[#0f6b4f] to-[#1a8a67] dark:from-[#c9a44c] dark:to-[#e0bd66] transition-all duration-300"
                           style={{ height: `${pct}%` }}
                         />
                       </div>
-                      <span className="w-7 h-7 rounded-full bg-[#f7f3ea] dark:bg-[#0b1411] border border-[#0f6b4f]/15 flex items-center justify-center text-[11px] font-bold">
+                      <span
+                        className={`w-7 h-7 rounded-full border flex items-center justify-center text-[11px] font-bold ${
+                          isToday
+                            ? 'bg-[#0f6b4f] border-[#0f6b4f] text-white'
+                            : 'bg-[#f7f3ea] dark:bg-[#0b1411] border-[#0f6b4f]/15'
+                        }`}
+                      >
                         {weekdayLabels[idx]}
                       </span>
                     </div>
@@ -938,38 +1242,44 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               </div>
             </div>
 
-            <div className="lg:col-span-5 crystal-card rounded-3xl border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-6 space-y-4">
-              <h3 className="text-base font-bold flex items-center gap-2.5">
-                <span className="w-8 h-8 rounded-full bg-[#c9a44c]/18 flex items-center justify-center">
-                  <Award className="w-4 h-4 text-[#c9a44c]" />
+            <div className="lg:col-span-6 crystal-card card-lift rounded-3xl border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-6 space-y-4">
+              <div className="flex items-center justify-between">
+                <h3 className="text-base font-bold flex items-center gap-2.5">
+                  <span className="w-8 h-8 rounded-full bg-[#c9a44c]/18 flex items-center justify-center">
+                    <Award className="w-4 h-4 text-[#c9a44c]" />
+                  </span>
+                  <span>{copy.achievements}</span>
+                </h3>
+                <span className="text-xs font-bold text-[#0f6b4f] dark:text-[#c9a44c] tabular-nums">
+                  {formatNumber(achievements.filter((a) => a.unlocked).length, lang)} / {formatNumber(achievements.length, lang)}
                 </span>
-                <span>{copy.achievements}</span>
-              </h3>
-              <div className="grid grid-cols-2 gap-3">
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
                 {achievements.map((a) => (
                   <div
                     key={a.id}
-                    className={`rounded-2xl border p-3.5 text-center space-y-2 ${
+                    className={`rounded-2xl border p-3 text-center space-y-1.5 transition-colors ${
                       a.unlocked
                         ? 'border-[#c9a44c] bg-[#c9a44c]/12'
-                        : 'border-[#0f6b4f]/10 bg-[#f7f3ea]/70 dark:bg-[#0b1411]/70 opacity-55'
+                        : 'border-[#0f6b4f]/10 bg-[#f7f3ea]/70 dark:bg-[#0b1411]/70 opacity-60'
                     }`}
                   >
                     <div
-                      className={`w-10 h-10 mx-auto rounded-full flex items-center justify-center ${
+                      className={`w-9 h-9 mx-auto rounded-full flex items-center justify-center ${
                         a.unlocked ? 'bg-[#c9a44c]/25 text-[#c9a44c]' : 'bg-[#0f6b4f]/10 text-[#5c6862]'
                       }`}
                     >
-                      {a.unlocked ? <CheckCircle2 className="w-5 h-5" /> : <Award className="w-5 h-5" />}
+                      {a.unlocked ? <CheckCircle2 className="w-4 h-4" /> : <Award className="w-4 h-4" />}
                     </div>
-                    <p className="text-xs font-bold">{a.title}</p>
+                    <p className="text-xs font-bold leading-snug">{a.title}</p>
+                    <p className="text-[10px] text-[#5c6862] dark:text-[#98a69f] leading-tight">{a.subtitle}</p>
                   </div>
                 ))}
               </div>
             </div>
           </div>
 
-          <div className="crystal-card rounded-3xl border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-6 space-y-4">
+          <div className="crystal-card card-lift rounded-3xl border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-6 space-y-4">
             <h3 className="text-base font-bold flex items-center gap-2.5">
               <span className="w-8 h-8 rounded-full bg-[#0f6b4f]/12 flex items-center justify-center">
                 <Bookmark className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c]" />
@@ -986,26 +1296,38 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 max-h-72 overflow-y-auto">
                 {bookmarks.map((bm) => {
                   const ch = chapters.find((c) => c.id === bm.surahNumber);
+                  const swatchColor =
+                    bm.highlightColor === 'emerald'
+                      ? 'bg-[#0f6b4f]'
+                      : bm.highlightColor === 'sky'
+                      ? 'bg-sky-500'
+                      : bm.highlightColor === 'rose'
+                      ? 'bg-rose-500'
+                      : 'bg-[#c9a44c]';
                   return (
                     <div
                       key={bm.verseKey}
-                      className="rounded-2xl border border-[#0f6b4f]/12 bg-[#f7f3ea]/75 dark:bg-[#0b1411]/75 p-3 flex items-center justify-between gap-2"
+                      className="rounded-2xl border border-[#0f6b4f]/12 bg-[#f7f3ea]/75 dark:bg-[#0b1411]/75 p-3 flex items-center justify-between gap-2 hover:border-[#c9a44c]/60 transition-colors"
                     >
                       <button
                         type="button"
                         onClick={() => onOpenBookmarkPage(bm.pageNumber)}
-                        className="text-start flex-1 min-w-0"
+                        className="text-start flex-1 min-w-0 flex items-start gap-2.5"
                       >
-                        <p className="font-bold text-xs">
-                          {ch ? (lang === 'ar' ? ch.name_arabic : ch.name_simple) : bm.surahNumber} ·{' '}
-                          {bm.verseKey}
-                        </p>
-                        {bm.note && <p className="text-[11px] text-[#5c6862] truncate">{bm.note}</p>}
+                        <span className={`w-2.5 h-2.5 rounded-full ${swatchColor} shrink-0 mt-1`} aria-hidden="true" />
+                        <div className="min-w-0">
+                          <p className="font-bold text-xs">
+                            {ch ? (lang === 'ar' ? ch.name_arabic : ch.name_simple) : bm.surahNumber} ·{' '}
+                            {bm.verseKey}
+                          </p>
+                          {bm.note && <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f] truncate">{bm.note}</p>}
+                        </div>
                       </button>
                       <button
                         type="button"
                         onClick={() => onRemoveBookmark(bm.verseKey)}
-                        className="w-9 h-9 rounded-full flex items-center justify-center text-red-500 hover:bg-red-500/10"
+                        aria-label={lang === 'ar' ? 'حذف العلامة' : 'Delete bookmark'}
+                        className="w-9 h-9 rounded-full flex items-center justify-center text-red-500 hover:bg-red-500/10 shrink-0"
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
@@ -1018,19 +1340,17 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         </>
       )}
 
-      {/* Settings Tab */}
+      {/* Categorized Settings Tab */}
       {profileTab === 'settings' && (
-        <div className="crystal-card rounded-3xl border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-6 space-y-3">
-          <h3 className="text-base font-bold mb-2">{copy.settingsTitle}</h3>
-
+        <div className="space-y-4">
           {onOpenAdmin && (
             <button
               type="button"
               onClick={onOpenAdmin}
-              className="w-full min-h-[54px] px-4 rounded-2xl bg-[#c9a44c]/15 border border-[#c9a44c]/40 flex items-center justify-between text-xs font-bold hover:bg-[#c9a44c]/25 transition-colors"
+              className="w-full min-h-[56px] px-5 rounded-3xl bg-[#c9a44c]/18 border border-[#c9a44c]/45 flex items-center justify-between text-xs font-bold hover:bg-[#c9a44c]/28 transition-colors"
             >
               <span className="flex items-center gap-3">
-                <span className="w-8 h-8 rounded-full bg-[#c9a44c]/25 flex items-center justify-center">
+                <span className="w-9 h-9 rounded-full bg-[#c9a44c]/25 flex items-center justify-center">
                   <ShieldCheck className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c]" />
                 </span>
                 <span>{lang === 'ar' ? 'لوحة تحكم المشرف · إدارة صور القراء' : 'Admin Dashboard · Manage Reciter Portraits'}</span>
@@ -1041,143 +1361,220 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             </button>
           )}
 
-          <button
-            type="button"
-            onClick={onToggleLang}
-            className="w-full min-h-[52px] px-4 rounded-2xl bg-[#f7f3ea]/75 dark:bg-[#0b1411]/75 flex items-center justify-between text-xs font-semibold hover:bg-[#0f6b4f]/8 transition-colors"
-          >
-            <span className="flex items-center gap-3">
-              <span className="w-8 h-8 rounded-full bg-[#0f6b4f]/12 flex items-center justify-center">
-                <Globe className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c]" />
-              </span>
-              <span>{copy.languageLabel}</span>
-            </span>
-            <span>{lang === 'ar' ? 'العربية (RTL)' : 'English (LTR)'}</span>
-          </button>
+          {/* Group 1: Appearance & Language */}
+          <div className="crystal-card rounded-3xl border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-5 sm:p-6 space-y-3">
+            <h3 className="text-sm font-bold text-[#0f6b4f] dark:text-[#c9a44c] flex items-center gap-2">
+              <Sparkles className="w-4 h-4" />
+              <span>{lang === 'ar' ? 'المظهر واللغة' : 'Appearance & Language'}</span>
+            </h3>
 
-          <button
-            type="button"
-            onClick={onToggleTheme}
-            className="w-full min-h-[52px] px-4 rounded-2xl bg-[#f7f3ea]/75 dark:bg-[#0b1411]/75 flex items-center justify-between text-xs font-semibold hover:bg-[#0f6b4f]/8 transition-colors"
-          >
-            <span className="flex items-center gap-3">
-              <span className="w-8 h-8 rounded-full bg-[#c9a44c]/18 flex items-center justify-center">
-                {theme === 'light' ? (
-                  <Sun className="w-4 h-4 text-[#c9a44c]" />
-                ) : (
-                  <Moon className="w-4 h-4 text-[#c9a44c]" />
-                )}
-              </span>
-              <span>{copy.themeLabel}</span>
-            </span>
-            <span>{theme === 'light' ? copy.lightMode : copy.darkMode}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={handleToggleNotif}
-            className="w-full min-h-[52px] px-4 rounded-2xl bg-[#f7f3ea]/75 dark:bg-[#0b1411]/75 flex items-center justify-between text-xs font-semibold hover:bg-[#0f6b4f]/8 transition-colors"
-          >
-            <span className="flex items-center gap-3">
-              <span className="w-8 h-8 rounded-full bg-[#0f6b4f]/12 flex items-center justify-center">
-                <Bell className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c]" />
-              </span>
-              <span>{copy.notificationsLabel}</span>
-            </span>
-            <span>{notificationsOn ? (lang === 'ar' ? 'مفعّل' : 'On') : lang === 'ar' ? 'متوقف' : 'Off'}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={handleExportBackup}
-            className="w-full min-h-[52px] px-4 rounded-2xl bg-[#f7f3ea]/75 dark:bg-[#0b1411]/75 flex items-center justify-between text-xs font-semibold hover:bg-[#0f6b4f]/8 transition-colors"
-          >
-            <span className="flex items-center gap-3">
-              <span className="w-8 h-8 rounded-full bg-[#0f6b4f]/12 flex items-center justify-center">
-                <Download className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c]" />
-              </span>
-              <span>{copy.backupExport}</span>
-            </span>
-            <span>JSON</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => void shareNourApp(lang)}
-            className="w-full min-h-[52px] px-4 rounded-2xl bg-[#f7f3ea]/75 dark:bg-[#0b1411]/75 flex items-center justify-between text-xs font-semibold hover:bg-[#0f6b4f]/8 transition-colors"
-          >
-            <span className="flex items-center gap-3">
-              <span className="w-8 h-8 rounded-full bg-[#0f6b4f]/12 flex items-center justify-center">
-                <Share2 className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c]" />
-              </span>
-              <span>{lang === 'ar' ? 'مشاركة تطبيق نور' : 'Share Nour App'}</span>
-            </span>
-            <span className="text-[#0f6b4f] dark:text-[#c9a44c]">
-              {lang === 'ar' ? 'مشاركة' : 'Share'}
-            </span>
-          </button>
-
-          <div className="w-full min-h-[52px] px-4 rounded-2xl bg-[#f7f3ea]/75 dark:bg-[#0b1411]/75 flex items-center justify-between text-xs font-semibold">
-            <span className="flex items-center gap-3">
-              <span className="w-8 h-8 rounded-full bg-[#c9a44c]/18 flex items-center justify-center">
-                <Info className="w-4 h-4 text-[#c9a44c]" />
-              </span>
-              <span>{lang === 'ar' ? 'عن تطبيق نور' : 'About Nour'}</span>
-            </span>
-            <span className="text-[#5c6862] dark:text-[#98a69f]">
-              {lang === 'ar' ? 'الإصدار ١.١ · عالمي' : 'v1.1 · Global'}
-            </span>
-          </div>
-
-          {!profile.isGuest && profile.email && (
             <button
               type="button"
-              disabled={sendingReset || resetCooldown > 0}
-              onClick={() => void handleSendProfilePasswordReset()}
-              className="w-full min-h-[52px] px-4 rounded-2xl bg-[#f7f3ea]/75 dark:bg-[#0b1411]/75 flex items-center justify-between text-xs font-semibold hover:bg-[#0f6b4f]/8 disabled:opacity-60 transition-colors"
+              onClick={onToggleLang}
+              className="w-full min-h-[52px] px-4 rounded-2xl bg-[#f7f3ea]/75 dark:bg-[#0b1411]/75 flex items-center justify-between text-xs font-semibold hover:bg-[#0f6b4f]/8 transition-colors"
             >
               <span className="flex items-center gap-3">
                 <span className="w-8 h-8 rounded-full bg-[#0f6b4f]/12 flex items-center justify-center">
-                  {sendingReset ? (
-                    <Loader2 className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c] animate-spin" />
-                  ) : (
-                    <KeyRound className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c]" />
-                  )}
+                  <Globe className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c]" />
                 </span>
-                <span>
-                  {lang === 'ar' ? 'استعادة أو تغيير كلمة المرور' : 'Reset / Change Password'}
-                </span>
+                <span>{copy.languageLabel}</span>
               </span>
-              <span className="text-[#0f6b4f] dark:text-[#c9a44c]">
-                {resetCooldown > 0
-                  ? lang === 'ar'
-                    ? `أُرسل (${resetCooldown}ث)`
-                    : `Sent (${resetCooldown}s)`
-                  : lang === 'ar'
-                  ? 'إرسال رابط'
-                  : 'Send Link'}
-              </span>
+              <span>{lang === 'ar' ? 'العربية (RTL)' : 'English (LTR)'}</span>
             </button>
-          )}
 
-          <div className="pt-2 flex flex-wrap gap-2">
             <button
               type="button"
-              onClick={onLogout}
-              className="flex-1 min-h-[44px] px-4 rounded-full border border-[#0f6b4f]/25 text-xs font-semibold flex items-center justify-center gap-2 hover:bg-[#0f6b4f]/8 transition-colors"
+              onClick={onToggleTheme}
+              className="w-full min-h-[52px] px-4 rounded-2xl bg-[#f7f3ea]/75 dark:bg-[#0b1411]/75 flex items-center justify-between text-xs font-semibold hover:bg-[#0f6b4f]/8 transition-colors"
             >
-              <LogOut className="w-4 h-4" />
-              <span>{copy.logout}</span>
+              <span className="flex items-center gap-3">
+                <span className="w-8 h-8 rounded-full bg-[#c9a44c]/18 flex items-center justify-center">
+                  {theme === 'light' ? (
+                    <Sun className="w-4 h-4 text-[#c9a44c]" />
+                  ) : (
+                    <Moon className="w-4 h-4 text-[#c9a44c]" />
+                  )}
+                </span>
+                <span>{copy.themeLabel}</span>
+              </span>
+              <span>{theme === 'light' ? copy.lightMode : copy.darkMode}</span>
             </button>
-            {!profile.isGuest && (
+          </div>
+
+          {/* Group 2: Recitation, Audio & Alerts */}
+          <div className="crystal-card rounded-3xl border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-5 sm:p-6 space-y-3">
+            <h3 className="text-sm font-bold text-[#0f6b4f] dark:text-[#c9a44c] flex items-center gap-2">
+              <Bell className="w-4 h-4" />
+              <span>{lang === 'ar' ? 'التلاوة والصوت والتنبيهات' : 'Recitation, Audio & Alerts'}</span>
+            </h3>
+
+            {onSelectDefaultReciter && (
+              <div className="w-full min-h-[56px] px-4 py-2.5 rounded-2xl bg-[#f7f3ea]/75 dark:bg-[#0b1411]/75 flex flex-wrap items-center justify-between gap-3 text-xs font-semibold">
+                <span className="flex items-center gap-3">
+                  <span className="w-8 h-8 rounded-full bg-[#0f6b4f]/12 flex items-center justify-center shrink-0">
+                    <BookOpen className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c]" />
+                  </span>
+                  <span>{lang === 'ar' ? 'القارئ الافتراضي للتشغيل' : 'Default Preferred Reciter'}</span>
+                </span>
+                <select
+                  value={profile.defaultReciterId || 7}
+                  onChange={(e) => onSelectDefaultReciter(Number(e.target.value))}
+                  aria-label={lang === 'ar' ? 'اختيار القارئ الافتراضي' : 'Select default reciter'}
+                  className="min-h-[38px] max-w-[210px] px-3 rounded-xl bg-white dark:bg-[#13201b] border border-[#0f6b4f]/20 text-xs font-bold"
+                >
+                  {recitersCatalog.length > 0 ? (
+                    recitersCatalog.slice(0, 60).map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {r.name}
+                      </option>
+                    ))
+                  ) : (
+                    <option value={profile.defaultReciterId || 7}>
+                      {lang === 'ar' ? `قارئ رقم ${formatNumber(profile.defaultReciterId || 7, lang)}` : `Reciter #${profile.defaultReciterId || 7}`}
+                    </option>
+                  )}
+                </select>
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={handleToggleNotif}
+              className="w-full min-h-[52px] px-4 rounded-2xl bg-[#f7f3ea]/75 dark:bg-[#0b1411]/75 flex items-center justify-between text-xs font-semibold hover:bg-[#0f6b4f]/8 transition-colors"
+            >
+              <span className="flex items-center gap-3">
+                <span className="w-8 h-8 rounded-full bg-[#0f6b4f]/12 flex items-center justify-center">
+                  <Bell className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c]" />
+                </span>
+                <span>{copy.notificationsLabel}</span>
+              </span>
+              <span className={notificationsOn ? 'text-[#0f6b4f] dark:text-[#34d399] font-bold' : ''}>
+                {notificationsOn ? (lang === 'ar' ? 'مفعّل' : 'On') : lang === 'ar' ? 'متوقف' : 'Off'}
+              </span>
+            </button>
+
+            {onToggleFlipToSilence && (
               <button
                 type="button"
-                onClick={onDeleteAccount}
-                className="min-h-[44px] px-4 rounded-full border border-red-500/30 text-red-600 dark:text-red-400 text-xs font-semibold hover:bg-red-500/10 transition-colors"
+                onClick={onToggleFlipToSilence}
+                className="w-full min-h-[52px] px-4 rounded-2xl bg-[#f7f3ea]/75 dark:bg-[#0b1411]/75 flex items-center justify-between text-xs font-semibold hover:bg-[#0f6b4f]/8 transition-colors"
               >
-                {copy.deleteAccount}
+                <span className="flex items-center gap-3 text-start">
+                  <span className="w-8 h-8 rounded-full bg-[#c9a44c]/18 flex items-center justify-center shrink-0">
+                    <Smartphone className="w-4 h-4 text-[#c9a44c]" />
+                  </span>
+                  <span>
+                    {lang === 'ar'
+                      ? 'كتم الأذان عند قلب الهاتف'
+                      : 'Flip Phone to Silence Athan'}
+                  </span>
+                </span>
+                <span className={flipToSilenceOn ? 'text-[#0f6b4f] dark:text-[#34d399] font-bold' : ''}>
+                  {flipToSilenceOn ? (lang === 'ar' ? 'مفعّل' : 'On') : lang === 'ar' ? 'متوقف' : 'Off'}
+                </span>
               </button>
             )}
+          </div>
+
+          {/* Group 3: Data, Security & Account */}
+          <div className="crystal-card rounded-3xl border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-5 sm:p-6 space-y-3">
+            <h3 className="text-sm font-bold text-[#0f6b4f] dark:text-[#c9a44c] flex items-center gap-2">
+              <KeyRound className="w-4 h-4" />
+              <span>{lang === 'ar' ? 'البيانات والأمان والحساب' : 'Data, Security & Account'}</span>
+            </h3>
+
+            <button
+              type="button"
+              onClick={handleExportBackup}
+              className="w-full min-h-[52px] px-4 rounded-2xl bg-[#f7f3ea]/75 dark:bg-[#0b1411]/75 flex items-center justify-between text-xs font-semibold hover:bg-[#0f6b4f]/8 transition-colors"
+            >
+              <span className="flex items-center gap-3">
+                <span className="w-8 h-8 rounded-full bg-[#0f6b4f]/12 flex items-center justify-center">
+                  <Download className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c]" />
+                </span>
+                <span>{copy.backupExport}</span>
+              </span>
+              <span>JSON</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => void shareNourApp(lang)}
+              className="w-full min-h-[52px] px-4 rounded-2xl bg-[#f7f3ea]/75 dark:bg-[#0b1411]/75 flex items-center justify-between text-xs font-semibold hover:bg-[#0f6b4f]/8 transition-colors"
+            >
+              <span className="flex items-center gap-3">
+                <span className="w-8 h-8 rounded-full bg-[#0f6b4f]/12 flex items-center justify-center">
+                  <Share2 className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c]" />
+                </span>
+                <span>{lang === 'ar' ? 'مشاركة تطبيق نور' : 'Share Nour App'}</span>
+              </span>
+              <span className="text-[#0f6b4f] dark:text-[#c9a44c]">
+                {lang === 'ar' ? 'مشاركة' : 'Share'}
+              </span>
+            </button>
+
+            <div className="w-full min-h-[52px] px-4 rounded-2xl bg-[#f7f3ea]/75 dark:bg-[#0b1411]/75 flex items-center justify-between text-xs font-semibold">
+              <span className="flex items-center gap-3">
+                <span className="w-8 h-8 rounded-full bg-[#c9a44c]/18 flex items-center justify-center">
+                  <Info className="w-4 h-4 text-[#c9a44c]" />
+                </span>
+                <span>{lang === 'ar' ? 'عن تطبيق نور' : 'About Nour'}</span>
+              </span>
+              <span className="text-[#5c6862] dark:text-[#98a69f]">
+                {lang === 'ar' ? 'الإصدار ١.١ · عالمي' : 'v1.1 · Global'}
+              </span>
+            </div>
+
+            {!profile.isGuest && profile.email && (
+              <button
+                type="button"
+                disabled={sendingReset || resetCooldown > 0}
+                onClick={() => void handleSendProfilePasswordReset()}
+                className="w-full min-h-[52px] px-4 rounded-2xl bg-[#f7f3ea]/75 dark:bg-[#0b1411]/75 flex items-center justify-between text-xs font-semibold hover:bg-[#0f6b4f]/8 disabled:opacity-60 transition-colors"
+              >
+                <span className="flex items-center gap-3">
+                  <span className="w-8 h-8 rounded-full bg-[#0f6b4f]/12 flex items-center justify-center">
+                    {sendingReset ? (
+                      <Loader2 className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c] animate-spin" />
+                    ) : (
+                      <KeyRound className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c]" />
+                    )}
+                  </span>
+                  <span>
+                    {lang === 'ar' ? 'استعادة أو تغيير كلمة المرور' : 'Reset / Change Password'}
+                  </span>
+                </span>
+                <span className="text-[#0f6b4f] dark:text-[#c9a44c]">
+                  {resetCooldown > 0
+                    ? lang === 'ar'
+                      ? `أُرسل (${resetCooldown}ث)`
+                      : `Sent (${resetCooldown}s)`
+                    : lang === 'ar'
+                    ? 'إرسال رابط'
+                    : 'Send Link'}
+                </span>
+              </button>
+            )}
+
+            <div className="pt-2 flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={onLogout}
+                className="flex-1 min-h-[44px] px-4 rounded-full border border-[#0f6b4f]/25 text-xs font-semibold flex items-center justify-center gap-2 hover:bg-[#0f6b4f]/8 transition-colors"
+              >
+                <LogOut className="w-4 h-4" />
+                <span>{copy.logout}</span>
+              </button>
+              {!profile.isGuest && (
+                <button
+                  type="button"
+                  onClick={onDeleteAccount}
+                  className="min-h-[44px] px-4 rounded-full border border-red-500/30 text-red-600 dark:text-red-400 text-xs font-semibold hover:bg-red-500/10 transition-colors"
+                >
+                  {copy.deleteAccount}
+                </button>
+              )}
+            </div>
           </div>
         </div>
       )}
@@ -1192,10 +1589,14 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             </span>
             <div>
               <h3 className="text-base font-bold">
-                {lang === 'ar' ? 'الوصول دون إنترنت والتنزيلات' : 'Offline Reading & Downloads'}
+                {lang === 'ar' ? 'العمل دون إنترنت والتلاوات المحفوظة' : 'Offline Quran & Audio Vault'}
               </h3>
               <p className="text-xs text-[#5c6862] dark:text-[#98a69f]">
-                {lang === 'ar'
+                {builtInOfflineReady
+                  ? lang === 'ar'
+                    ? 'المصحف الشريف (٦٠٤ صفحة) مدمج داخل التطبيق ويعمل تلقائياً بدون إنترنت وبدون تحميل.'
+                    : 'All 604 Quran pages are built-in and ready offline automatically with zero downloads.'
+                  : lang === 'ar'
                   ? 'احفظ صفحات المصحف والتلاوات الصوتية على جهازك للقراءة والاستماع بلا اتصال.'
                   : 'Save Mushaf pages and audio recitations locally for full offline access.'}
               </p>
@@ -1209,22 +1610,31 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               <button
                 type="button"
                 onClick={onOpenLibrary}
-                className="min-h-[38px] px-4 rounded-full bg-[#0f6b4f]/12 text-[#0f6b4f] dark:text-[#c9a44c] text-xs font-bold hover:bg-[#0f6b4f]/20 transition-colors"
+                className="min-h-[38px] px-4 rounded-full bg-[#0f6b4f]/12 text-[#0f6b4f] dark:text-[#c9a44c] text-xs font-bold hover:bg-[#0f6b4f]/20 transition-colors inline-flex items-center gap-2"
               >
-                {lang === 'ar' ? 'فتح المكتبة ←' : 'Open Library →'}
+                <img src="/src/assets/images/icons/library.png" alt="" className="w-4 h-4 object-contain shrink-0" />
+                <span>{lang === 'ar' ? 'فتح المكتبة ←' : 'Open Library →'}</span>
               </button>
             )}
           </div>
         </div>
 
-        {/* Mushaf Offline Progress & Pack Buttons */}
+        {/* Mushaf Offline Status + Optional Tajweed Pack */}
         <div className="rounded-2xl bg-[#f7f3ea]/75 dark:bg-[#0b1411]/75 border border-[#0f6b4f]/12 p-4 space-y-3">
           <div className="flex items-center justify-between text-xs font-semibold">
             <span className="flex items-center gap-2">
               <BookOpen className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c]" />
-              <span>{lang === 'ar' ? 'جاهزية المصحف الشريف دون اتصال' : 'Offline Mushaf Readiness'}</span>
+              <span>
+                {builtInOfflineReady
+                  ? lang === 'ar'
+                    ? 'المصحف الشريف مدمج وجاهز دون إنترنت'
+                    : 'Built-in Mushaf Ready Offline'
+                  : lang === 'ar'
+                  ? 'جاهزية المصحف الشريف دون اتصال'
+                  : 'Offline Mushaf Readiness'}
+              </span>
             </span>
-            <span className="tabular-nums text-[#5c6862] dark:text-[#98a69f]">
+            <span className="tabular-nums text-[#0f6b4f] dark:text-[#c9a44c] font-bold">
               {formatNumber(Math.round((cachedPagesCount / 604) * 100), lang)}%
             </span>
           </div>
@@ -1259,7 +1669,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 className="min-h-[42px] px-4 rounded-full border border-[#0f6b4f]/25 text-xs font-semibold flex items-center gap-2 hover:bg-[#0f6b4f]/10 transition-colors"
               >
                 <Download className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c]" />
-                <span>{lang === 'ar' ? 'تحميل جزء عمّ (٢٣ صفحة)' : 'Download Juz 30 (23 pages)'}</span>
+                <span>{lang === 'ar' ? 'تخزين ألوان التجويد لجزء عمّ' : 'Cache Tajweed Colors (Juz 30)'}</span>
               </button>
               <button
                 type="button"
@@ -1267,15 +1677,15 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 className="min-h-[42px] px-5 rounded-full bg-[#0f6b4f] text-white text-xs font-semibold flex items-center gap-2 hover:bg-[#0a4e39] transition-colors shadow-sm"
               >
                 <HardDriveDownload className="w-4 h-4" />
-                <span>{lang === 'ar' ? 'تحميل المصحف كاملاً (٦٠٤ صفحة)' : 'Download Full Quran (604 pages)'}</span>
+                <span>{lang === 'ar' ? 'تخزين ألوان التجويد كاملة (اختياري)' : 'Cache Full Tajweed Colors (Optional)'}</span>
               </button>
-              {cachedPagesCount > 0 && (
+              {cachedPagesCount > 0 && !builtInOfflineReady && (
                 <button
                   type="button"
                   onClick={() => void handleClearMushafCache()}
                   className="min-h-[42px] px-4 rounded-full border border-red-500/25 text-red-600 dark:text-red-400 text-xs font-semibold hover:bg-red-500/10 transition-colors"
                 >
-                  {lang === 'ar' ? 'مسح صفحات المصحف المحفوظة' : 'Clear Cached Pages'}
+                  {lang === 'ar' ? 'مسح الذاكرة المؤقتة' : 'Clear Cache'}
                 </button>
               )}
             </div>
@@ -1298,8 +1708,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           {offlineTracks.length === 0 ? (
             <p className="text-xs text-[#5c6862] dark:text-[#98a69f]">
               {lang === 'ar'
-                ? 'يمكنك تحميل أي سورة من قسم «استماع» لتشغيلها لاحقاً دون اتصال بالإنترنت.'
-                : 'Download any Surah from the Listen tab to play it offline anytime.'}
+                ? 'يمكنك تحميل أي سورة أو آية من قسم «استماع» لتشغيلها لاحقاً دون اتصال بالإنترنت.'
+                : 'Download any Surah or Ayah from the Listen tab to play it offline anytime.'}
             </p>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
@@ -1344,6 +1754,19 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           )}
         </div>
       </div>
+      )}
+
+      {profileTab === 'support' && (
+        <SupportTicketsPanel
+          lang={lang}
+          profile={profile}
+          onRequestSignIn={() => {
+            setProfileTab('overview');
+            setAuthMode('signup');
+            setShowAuthModal(true);
+            setAuthNotice(null);
+          }}
+        />
       )}
     </div>
   );

@@ -10,6 +10,8 @@ import {
   List,
   Loader2,
   LocateFixed,
+  Maximize2,
+  Minimize2,
   Minus,
   Moon,
   Play,
@@ -72,6 +74,18 @@ function highlightBgClass(color?: HighlightColor): string {
 }
 
 const MUSHAF_FONT_SIZE_KEY = 'nour_mushaf_font_size_v1';
+const MUSHAF_PAPER_KEY = 'nour_mushaf_paper_v1';
+type MushafPaperTone = 'warm' | 'ivory' | 'sepia';
+
+function getSavedPaperTone(): MushafPaperTone {
+  try {
+    const val = localStorage.getItem(MUSHAF_PAPER_KEY);
+    if (val === 'warm' || val === 'ivory' || val === 'sepia') return val;
+  } catch {
+    // ignore
+  }
+  return 'warm';
+}
 
 function getResponsiveMushafFontSize(): number {
   if (typeof window === 'undefined') return 25;
@@ -122,12 +136,24 @@ export const MushafView: React.FC<MushafViewProps> = ({
   const [surahIndexLayout, setSurahIndexLayout] = useState<'list' | 'cards'>('list');
   const [selectedVerse, setSelectedVerse] = useState<Verse | null>(null);
   const [pageInput, setPageInput] = useState(String(currentPage));
-  const [warmPaper, setWarmPaper] = useState(true);
+  const [inlinePageJumpOpen, setInlinePageJumpOpen] = useState(false);
+  const [paperTone, setPaperTone] = useState<MushafPaperTone>(() => getSavedPaperTone());
+  const [focusMode, setFocusMode] = useState(false);
   const [pageBookmarkFeedback, setPageBookmarkFeedback] = useState(false);
   const [trackedVerseKey, setTrackedVerseKey] = useState<string>('');
   const [autoScrollTrack, setAutoScrollTrack] = useState(true);
   const verseNodesRef = useRef<Map<string, HTMLElement>>(new Map());
   const userScrolledPageRef = useRef(false);
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+
+  const updatePaperTone = (tone: MushafPaperTone) => {
+    setPaperTone(tone);
+    try {
+      localStorage.setItem(MUSHAF_PAPER_KEY, tone);
+    } catch {
+      // ignore
+    }
+  };
 
   const updateFontSize = (next: number) => {
     const clamped = Math.min(44, Math.max(16, next));
@@ -460,42 +486,147 @@ export const MushafView: React.FC<MushafViewProps> = ({
     handleSelectTrackedVerse(verses[0], true);
   };
 
+  const paperSurfaceClass =
+    paperTone === 'ivory'
+      ? 'bg-[#ffffff]/96 dark:bg-[#0e1915]/96'
+      : paperTone === 'sepia'
+      ? 'bg-[#f2e4c8]/96 dark:bg-[#18211b]/96'
+      : 'bg-[#fcf5e5]/95 dark:bg-[#13201b]/95';
+
+  const selectedVerseIndex = selectedVerse
+    ? verses.findIndex((v) => v.verse_key === selectedVerse.verse_key)
+    : -1;
+
+  const handleArticleTouchStart = (e: React.TouchEvent<HTMLElement>) => {
+    const touch = e.touches[0];
+    if (!touch) return;
+    touchStartRef.current = { x: touch.clientX, y: touch.clientY };
+  };
+
+  const handleArticleTouchEnd = (e: React.TouchEvent<HTMLElement>) => {
+    const start = touchStartRef.current;
+    touchStartRef.current = null;
+    if (!start || jumpOpen || selectedVerse) return;
+    const touch = e.changedTouches[0];
+    if (!touch) return;
+    const dx = touch.clientX - start.x;
+    const dy = touch.clientY - start.y;
+    if (Math.abs(dx) > 64 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+      // Swipe left (dx < 0) advances forward in RTL Arabic Mushaf
+      const next =
+        dx < 0
+          ? lang === 'ar'
+            ? currentPage + 1
+            : currentPage - 1
+          : lang === 'ar'
+          ? currentPage - 1
+          : currentPage + 1;
+      if (next >= 1 && next <= 604) onChangePage(next);
+    }
+  };
+
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-        <h1 className="text-lg sm:text-xl font-bold text-[#0f6b4f] dark:text-[#c9a44c]">
-          {tafsirOpen
-            ? lang === 'ar'
-              ? 'التفسير والقرآن الكريم'
-              : 'Quran & Tafsir'
-            : lang === 'ar'
-            ? 'القرآن الكريم — مصحف المدينة'
-            : 'The Holy Quran — Madina Mushaf'}
-        </h1>
+      {!focusMode ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+          <h1 className="text-lg sm:text-xl font-bold text-[#0f6b4f] dark:text-[#c9a44c]">
+            {tafsirOpen
+              ? lang === 'ar'
+                ? 'التفسير والقرآن الكريم'
+                : 'Quran & Tafsir'
+              : lang === 'ar'
+              ? 'القرآن الكريم — مصحف المدينة'
+              : 'The Holy Quran — Madina Mushaf'}
+          </h1>
 
-        {anchorSavedPage !== currentPage && (
+          <div className="flex items-center gap-2">
+            {anchorSavedPage !== currentPage && (
+              <button
+                type="button"
+                onClick={() => onChangePage(anchorSavedPage)}
+                className="min-h-[38px] px-3.5 rounded-full bg-[#c9a44c]/20 border border-[#c9a44c] text-[#7c5c16] dark:text-[#e5c16a] text-xs font-bold flex items-center gap-1.5 hover:bg-[#c9a44c]/30 transition-colors"
+              >
+                <BookOpen className="w-3.5 h-3.5" />
+                <span>
+                  {lang === 'ar'
+                    ? `متابعة القراءة (ص ${formatNumber(anchorSavedPage, lang)})`
+                    : `Resume (p. ${anchorSavedPage})`}
+                </span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setFocusMode(true)}
+              title={lang === 'ar' ? 'وضع القراءة الهادئة' : 'Calm Focus Mode'}
+              className="min-h-[38px] px-3.5 rounded-full border border-[#0f6b4f]/20 dark:border-[#c9a44c]/25 crystal-card text-xs font-semibold flex items-center gap-1.5 hover:border-[#0f6b4f] transition-colors"
+            >
+              <Maximize2 className="w-3.5 h-3.5 text-[#0f6b4f] dark:text-[#c9a44c]" />
+              <span className="hidden sm:inline">{lang === 'ar' ? 'قراءة هادئة' : 'Focus'}</span>
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="sticky top-16 lg:top-3 z-20 flex items-center justify-between gap-2 rounded-full crystal-card border border-[#c9a44c]/45 px-3 py-1.5 shadow-md">
           <button
             type="button"
-            onClick={() => onChangePage(anchorSavedPage)}
-            className="min-h-[38px] px-3.5 rounded-full bg-[#c9a44c]/20 border border-[#c9a44c] text-[#7c5c16] dark:text-[#e5c16a] text-xs font-bold flex items-center gap-1.5 hover:bg-[#c9a44c]/30 transition-colors"
+            onClick={() => setFocusMode(false)}
+            className="min-h-[36px] px-3 rounded-full bg-[#0f6b4f] text-white text-xs font-bold flex items-center gap-1.5"
           >
-            <BookOpen className="w-3.5 h-3.5" />
-            <span>
-              {lang === 'ar'
-                ? `متابعة القراءة (ص ${formatNumber(anchorSavedPage, lang)})`
-                : `Resume (p. ${anchorSavedPage})`}
-            </span>
+            <Minimize2 className="w-3.5 h-3.5" />
+            <span>{lang === 'ar' ? 'إنهاء الهدوء' : 'Exit Focus'}</span>
           </button>
-        )}
-      </div>
+          <span className="text-xs font-bold text-[#0f6b4f] dark:text-[#c9a44c] tabular-nums">
+            {primaryChapter ? (lang === 'ar' ? `سورة ${primaryChapter.name_arabic}` : primaryChapter.name_simple) : ''}{' '}
+            · {copy.page} {formatNumber(currentPage, lang)}
+          </span>
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              disabled={currentPage <= 1}
+              onClick={() => onChangePage(currentPage - 1)}
+              aria-label={lang === 'ar' ? 'السابقة' : 'Previous'}
+              className="w-9 h-9 rounded-full border border-[#0f6b4f]/20 flex items-center justify-center disabled:opacity-35"
+            >
+              {lang === 'ar' ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
+            </button>
+            <button
+              type="button"
+              disabled={currentPage >= 604}
+              onClick={() => onChangePage(currentPage + 1)}
+              aria-label={lang === 'ar' ? 'التالية' : 'Next'}
+              className="w-9 h-9 rounded-full bg-[#0f6b4f] text-white flex items-center justify-center disabled:opacity-35"
+            >
+              {lang === 'ar' ? <ChevronLeft className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Pure Sacred Madina Mushaf Leaf */}
       <article
-        className={`rounded-2xl sm:rounded-[28px] crystal-card border-2 border-[#c9a44c]/55 p-1.5 sm:p-3.5 shadow-xl ${
+        onTouchStart={handleArticleTouchStart}
+        onTouchEnd={handleArticleTouchEnd}
+        className={`rounded-2xl sm:rounded-[28px] mushaf-frame crystal-card border-2 border-[#c9a44c]/55 p-1.5 sm:p-3.5 shadow-xl ${
           tajweed ? 'tajweed-enabled' : ''
-        } ${warmPaper ? 'bg-[#fcf5e5]/95 dark:bg-[#13201b]/95' : ''}`}
+        } ${paperSurfaceClass}`}
       >
-        <div className="rounded-xl sm:rounded-[22px] border border-[#c9a44c]/35 px-2.5 py-3.5 sm:px-9 sm:py-7 space-y-4 sm:space-y-5 relative">
+        <div className="rounded-xl sm:rounded-[22px] border border-[#c9a44c]/35 px-2.5 py-3.5 sm:px-9 sm:py-7 space-y-4 sm:space-y-5 relative overflow-hidden">
+          {/* Subtle Geometric Corner Ornaments */}
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 28 28"
+            className="w-5 h-5 absolute top-2 start-2 text-[#c9a44c]/45 pointer-events-none"
+          >
+            <path d="M2 16V2h14M2 8h6V2" fill="none" stroke="currentColor" strokeWidth="1.5" />
+          </svg>
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 28 28"
+            className="w-5 h-5 absolute top-2 end-2 text-[#c9a44c]/45 pointer-events-none -scale-x-100"
+          >
+            <path d="M2 16V2h14M2 8h6V2" fill="none" stroke="currentColor" strokeWidth="1.5" />
+          </svg>
+
           {/* Traditional Top Madina Running Header Inside the Mushaf Leaf */}
           <div className="flex items-center justify-between gap-3 pb-3 border-b border-[#c9a44c]/30 text-xs font-bold text-[#0f6b4f] dark:text-[#c9a44c]">
             <button
@@ -520,9 +651,16 @@ export const MushafView: React.FC<MushafViewProps> = ({
             </span>
 
             <div className="flex items-center gap-2">
-              <span className="tabular-nums text-[#5c6862] dark:text-[#98a69f]">
+              <button
+                type="button"
+                onClick={() => {
+                  setJumpTab('page');
+                  setJumpOpen(true);
+                }}
+                className="tabular-nums text-[#5c6862] dark:text-[#98a69f] hover:text-[#0f6b4f] dark:hover:text-[#c9a44c] underline-offset-4 hover:underline"
+              >
                 {copy.page} {formatNumber(currentPage, lang)}
-              </span>
+              </button>
               <button
                 type="button"
                 onClick={handleBookmarkCurrentPage}
@@ -539,7 +677,7 @@ export const MushafView: React.FC<MushafViewProps> = ({
           </div>
 
           {/* Compact Single-Line Verse Tracker Strip */}
-          {!loading && !error && verses.length > 0 && activeTrackedVerse && (
+          {!focusMode && !loading && !error && verses.length > 0 && activeTrackedVerse && (
             <div className="rounded-2xl bg-[#f7f3ea]/85 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/12 dark:border-[#c9a44c]/20 px-3 py-2 flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
                 <LocateFixed className="w-3.5 h-3.5 text-[#0f6b4f] dark:text-[#c9a44c] shrink-0" />
@@ -722,13 +860,36 @@ export const MushafView: React.FC<MushafViewProps> = ({
                       >
                         {renderVerseContent(v)}
                         <span
-                          className={`inline-flex items-center justify-center mx-1.5 text-[0.65em] font-ui font-bold rounded-full px-2 py-0.5 align-middle border ${
+                          className={`ayah-rosette text-[0.58em] font-bold ${
                             isPlaying || isTracked
-                              ? 'bg-[#0f6b4f] text-white border-[#0f6b4f]'
-                              : 'text-[#0f6b4f] dark:text-[#c9a44c] border-[#c9a44c]/65'
+                              ? 'text-[#0f6b4f] dark:text-[#34d399]'
+                              : 'text-[#0f6b4f] dark:text-[#c9a44c]'
                           }`}
                         >
-                          {v.verse_number.toLocaleString('ar-EG')}
+                          <svg
+                            viewBox="0 0 36 36"
+                            aria-hidden="true"
+                            className="w-full h-full pointer-events-none"
+                          >
+                            <polygon
+                              points="18,2 22.8,6.2 29.2,6.8 29.8,13.2 34,18 29.8,22.8 29.2,29.2 22.8,29.8 18,34 13.2,29.8 6.8,29.2 6.2,22.8 2,18 6.2,13.2 6.8,6.8 13.2,6.2"
+                              fill={isPlaying || isTracked ? 'rgba(15, 107, 79, 0.16)' : 'rgba(201, 164, 76, 0.12)'}
+                              stroke={isPlaying || isTracked ? '#0f6b4f' : '#c9a44c'}
+                              strokeWidth="1.6"
+                            />
+                            <circle
+                              cx="18"
+                              cy="18"
+                              r="11"
+                              fill="none"
+                              stroke={isPlaying || isTracked ? '#0f6b4f' : '#c9a44c'}
+                              strokeOpacity="0.45"
+                              strokeWidth="0.9"
+                            />
+                          </svg>
+                          <span className="absolute inset-0 flex items-center justify-center text-[0.72em] font-bold leading-none">
+                            {v.verse_number.toLocaleString('ar-EG')}
+                          </span>
                         </span>
                       </span>{' '}
                     </React.Fragment>
@@ -805,9 +966,47 @@ export const MushafView: React.FC<MushafViewProps> = ({
                 <span>{lang === 'ar' ? 'السابقة' : 'Previous'}</span>
               </button>
 
-              <span className="text-xs font-bold text-[#5c6862] dark:text-[#98a69f] tabular-nums">
-                {formatNumber(currentPage, lang)} / {formatNumber(604, lang)}
-              </span>
+              {inlinePageJumpOpen ? (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const num = Math.max(1, Math.min(604, Number(pageInput) || 1));
+                    onChangePage(num);
+                    setInlinePageJumpOpen(false);
+                  }}
+                  className="flex items-center gap-1.5"
+                >
+                  <input
+                    type="number"
+                    min={1}
+                    max={604}
+                    autoFocus
+                    value={pageInput}
+                    onChange={(e) => setPageInput(e.target.value)}
+                    onBlur={() => setInlinePageJumpOpen(false)}
+                    className="w-16 min-h-[34px] px-2 rounded-full bg-[#f7f3ea] dark:bg-[#0b1411] border border-[#0f6b4f] text-xs font-bold text-center tabular-nums"
+                  />
+                  <button
+                    type="submit"
+                    onMouseDown={(e) => e.preventDefault()}
+                    className="min-h-[34px] px-2.5 rounded-full bg-[#0f6b4f] text-white text-[11px] font-bold"
+                  >
+                    {lang === 'ar' ? 'انتقال' : 'Go'}
+                  </button>
+                </form>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPageInput(String(currentPage));
+                    setInlinePageJumpOpen(true);
+                  }}
+                  title={lang === 'ar' ? 'اضغط للانتقال السريع لأي صفحة' : 'Tap to jump to page'}
+                  className="min-h-[36px] px-3 rounded-full hover:bg-[#0f6b4f]/8 text-xs font-bold text-[#5c6862] dark:text-[#98a69f] tabular-nums transition-colors"
+                >
+                  {formatNumber(currentPage, lang)} / {formatNumber(604, lang)}
+                </button>
+              )}
 
               <button
                 type="button"
@@ -824,6 +1023,7 @@ export const MushafView: React.FC<MushafViewProps> = ({
       </article>
 
       {/* Tidy 4-Action Mushaf Dock */}
+      {!focusMode && (
       <div className="rounded-2xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-2 grid grid-cols-4 gap-1.5">
         <button
           type="button"
@@ -871,6 +1071,7 @@ export const MushafView: React.FC<MushafViewProps> = ({
           <span className="truncate">{lang === 'ar' ? 'العرض' : 'Display'}</span>
         </button>
       </div>
+      )}
 
       {/* Dedicated Inline Tafsir Study Card */}
       {tafsirOpen && (
@@ -1020,17 +1221,31 @@ export const MushafView: React.FC<MushafViewProps> = ({
                 <span>{copy.tajweedColors}</span>
               </button>
 
-              <button
-                type="button"
-                onClick={() => setWarmPaper(!warmPaper)}
-                className={`min-h-[40px] px-3.5 rounded-full border text-xs font-semibold ${
-                  warmPaper
-                    ? 'border-[#c9a44c]/60 bg-[#f7ebd2]/65 dark:bg-[#c9a44c]/15 text-[#785712] dark:text-[#d8b55f]'
-                    : 'border-[#0f6b4f]/20 text-[#5c6862]'
-                }`}
-              >
-                {lang === 'ar' ? 'قراءة مريحة' : 'Warm Paper'}
-              </button>
+              <div className="flex items-center gap-1 border border-[#0f6b4f]/20 dark:border-[#c9a44c]/20 rounded-full p-1 bg-[#f7f3ea] dark:bg-[#0b1411]">
+                <span className="text-[11px] font-semibold text-[#5c6862] dark:text-[#98a69f] px-2">
+                  {lang === 'ar' ? 'الورق' : 'Paper'}
+                </span>
+                {(
+                  [
+                    { id: 'warm', labelAr: 'دافئ', labelEn: 'Warm' },
+                    { id: 'ivory', labelAr: 'عاجي', labelEn: 'Ivory' },
+                    { id: 'sepia', labelAr: 'كريمي', labelEn: 'Sepia' },
+                  ] as const
+                ).map((tone) => (
+                  <button
+                    key={tone.id}
+                    type="button"
+                    onClick={() => updatePaperTone(tone.id)}
+                    className={`px-2.5 py-1 rounded-full text-[11px] font-semibold transition-colors ${
+                      paperTone === tone.id
+                        ? 'bg-[#0f6b4f] text-white'
+                        : 'text-[#5c6862] dark:text-[#98a69f]'
+                    }`}
+                  >
+                    {lang === 'ar' ? tone.labelAr : tone.labelEn}
+                  </button>
+                ))}
+              </div>
 
               {onToggleTheme && (
                 <button
@@ -1381,6 +1596,15 @@ export const MushafView: React.FC<MushafViewProps> = ({
         }
         lang={lang}
         existingBookmark={selectedVerse ? bookmarkMap.get(selectedVerse.verse_key) : undefined}
+        canStepPrev={selectedVerseIndex > 0}
+        canStepNext={selectedVerseIndex >= 0 && selectedVerseIndex < verses.length - 1}
+        onStepVerse={(delta) => {
+          const next = verses[selectedVerseIndex + delta];
+          if (next) {
+            handleSelectTrackedVerse(next, true);
+            setSelectedVerse(next);
+          }
+        }}
         onClose={() => setSelectedVerse(null)}
         onSaveBookmark={(color, note) => {
           if (selectedVerse) {

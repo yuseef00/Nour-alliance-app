@@ -212,3 +212,68 @@ export interface ReciterPortraitRecord {
   updatedBy?: string;
   updatedAt?: string;
 }
+
+export interface AppUpdateConfig {
+  enabled: boolean;
+  forceUpdate: boolean;
+  minVersion: string;
+  latestVersion: string;
+  minBuildNumber: number;
+  titleAr: string;
+  titleEn: string;
+  messageAr: string;
+  messageEn: string;
+  updateUrl: string;
+  updatedBy?: string;
+  updatedAt?: string;
+}
+
+export type AiAssistantMode = 'dream' | 'religious' | 'general';
+
+export interface AiQuotaStatus {
+  dailyLimit: number;
+  costPerRequest: number;
+  pointsUsed: number;
+  pointsRemaining: number;
+  dateKey: string;
+  resetAtIso: string;
+}
+
+export type SupportTicketCategory =
+  | 'technical'
+  | 'quran_audio'
+  | 'prayer_notifications'
+  | 'account_sync'
+  | 'suggestion';
+
+export type SupportTicketStatus = 'open' | 'answered' | 'closed';
+
+export interface SupportTicket {
+  id: string;
+  uid: string;
+  userName: string;
+  userEmail: string;
+  category: SupportTicketCategory;
+  title: string;
+  description: string;
+  wordCount: number;
+  status: SupportTicketStatus;
+  lastMessagePreview: string;
+  lastSenderRole: 'user' | 'admin';
+  closedBy?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SupportMessage {
+  id: string;
+  ticketId: string;
+  ticketOwnerUid: string;
+  senderUid: string;
+  senderName: string;
+  senderRole: 'user' | 'admin';
+  text: string;
+  createdAt: string;
+}
+
+

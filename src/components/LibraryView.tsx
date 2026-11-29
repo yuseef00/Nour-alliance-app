@@ -40,6 +40,7 @@ import {
   downloadMushafRangeOffline,
   fetchVerseByKey,
   getCachedMushafPagesCount,
+  isBuiltInQuranReady,
   stripArabicDiacritics,
 } from '../services/quranApi';
 import {
@@ -118,11 +119,16 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   const [audioSearch, setAudioSearch] = useState('');
   const [resolvedLastVerseText, setResolvedLastVerseText] = useState<string>('');
   const [recitersCatalog, setRecitersCatalog] = useState<Reciter[]>([]);
+  const [builtInOfflineReady, setBuiltInOfflineReady] = useState(true);
   const abortRef = useRef<AbortController | null>(null);
 
   const refreshOfflineState = async () => {
-    const pages = await getCachedMushafPagesCount();
+    const [pages, ready] = await Promise.all([
+      getCachedMushafPagesCount(),
+      isBuiltInQuranReady(),
+    ]);
     setCachedPagesCount(pages);
+    setBuiltInOfflineReady(ready);
     setOfflineTracks(getOfflineTracksMeta());
     setTotalBytes(getOfflineAudioTotalBytes());
   };
@@ -256,8 +262,8 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
       <div className="flex flex-col gap-3 px-1">
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
-            <span className="w-11 h-11 rounded-full bg-[#fdfaf3] border border-[#c9a44c]/55 p-2 flex items-center justify-center shrink-0 shadow-xs">
-              <img src="/assets/aistudio/music_02d469b8.png" alt="" className="w-full h-full object-contain" />
+            <span className="w-12 h-12 rounded-2xl bg-[#fdfaf3] border border-[#c9a44c]/60 p-1 flex items-center justify-center shrink-0 shadow-xs">
+              <img src="/src/assets/images/icons/library.png" alt="" className="w-full h-full object-contain" />
             </span>
             <div className="min-w-0">
               <h1 className="text-xl sm:text-2xl font-bold text-[#0f6b4f] dark:text-[#c9a44c] truncate">
@@ -384,8 +390,12 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                   className="w-full min-h-[56px] px-4 sm:px-5 py-3 flex items-center justify-between gap-3 text-start hover:bg-[#0f6b4f]/6 dark:hover:bg-[#c9a44c]/6 transition-colors"
                 >
                   <span className="flex items-center gap-3 min-w-0">
-                    <span className="w-9 h-9 rounded-full bg-[#0f6b4f]/10 dark:bg-[#c9a44c]/14 text-[#0f6b4f] dark:text-[#c9a44c] flex items-center justify-center shrink-0">
-                      <RowIcon className="w-4 h-4" />
+                    <span className="w-9 h-9 rounded-full bg-[#0f6b4f]/10 dark:bg-[#c9a44c]/14 text-[#0f6b4f] dark:text-[#c9a44c] flex items-center justify-center shrink-0 overflow-hidden">
+                      {row.id === 'downloads' ? (
+                        <img src="/src/assets/images/icons/library.png" alt="" className="w-6 h-6 object-contain" />
+                      ) : (
+                        <RowIcon className="w-4 h-4" />
+                      )}
                     </span>
                     <span className="text-sm font-bold truncate">{row.label}</span>
                   </span>
@@ -580,7 +590,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                 {favoriteRecitersList.map((rec) => (
                   <div
                     key={`fav_rec_${rec.id}`}
-                    className="rounded-2xl border border-[#0f6b4f]/15 bg-[#f7f3ea]/75 dark:bg-[#0b1411]/75 p-3.5 flex items-center justify-between gap-3"
+                    className="rounded-2xl card-lift border border-[#0f6b4f]/15 bg-[#f7f3ea]/75 dark:bg-[#0b1411]/75 p-3.5 flex items-center justify-between gap-3"
                   >
                     <button
                       type="button"
@@ -613,7 +623,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                   return (
                     <div
                       key={rad.id}
-                      className={`rounded-2xl border p-3.5 flex items-center justify-between gap-3 ${
+                      className={`rounded-2xl card-lift border p-3.5 flex items-center justify-between gap-3 ${
                         isThis
                           ? 'border-[#0f6b4f] bg-[#0f6b4f]/10'
                           : 'border-[#0f6b4f]/15 bg-[#f7f3ea]/75 dark:bg-[#0b1411]/75'
@@ -804,8 +814,36 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
       {/* TAB 3: OFFLINE VAULT */}
       {subTab === 'offline' && (
         <div className="space-y-5">
+          {/* Compact Offline Storage Summary Strip */}
+          <section className="rounded-3xl crystal-card card-lift border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-4 sm:p-5 grid grid-cols-3 gap-3 text-center">
+            <div className="space-y-0.5">
+              <p className="text-base sm:text-lg font-extrabold text-[#0f6b4f] dark:text-[#c9a44c] tabular-nums">
+                {formatNumber(cachedPagesCount, lang)} / {formatNumber(604, lang)}
+              </p>
+              <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f]">
+                {lang === 'ar' ? 'صفحات المصحف' : 'Mushaf Pages'}
+              </p>
+            </div>
+            <div className="space-y-0.5 border-x border-[#0f6b4f]/10">
+              <p className="text-base sm:text-lg font-extrabold tabular-nums">
+                {formatNumber(offlineTracks.length, lang)}
+              </p>
+              <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f]">
+                {lang === 'ar' ? 'تلاوة محفوظة' : 'Audio Tracks'}
+              </p>
+            </div>
+            <div className="space-y-0.5">
+              <p className="text-base sm:text-lg font-extrabold text-[#0f6b4f] dark:text-[#c9a44c] tabular-nums">
+                {totalBytes > 0 ? formatBytes(totalBytes, lang) : builtInOfflineReady ? (lang === 'ar' ? 'جاهز' : 'Ready') : '0 KB'}
+              </p>
+              <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f]">
+                {lang === 'ar' ? 'حجم الصوتيات' : 'Audio Size'}
+              </p>
+            </div>
+          </section>
+
           {/* Offline Mushaf Section */}
-          <section className="rounded-3xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-5 sm:p-6 space-y-4">
+          <section className="rounded-3xl crystal-card card-lift border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-5 sm:p-6 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-3">
                 <span className="w-10 h-10 rounded-full bg-[#0f6b4f]/12 flex items-center justify-center shrink-0">
@@ -816,7 +854,11 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                     {lang === 'ar' ? 'المصحف الشريف بدون إنترنت' : 'Offline Quran Mushaf'}
                   </h2>
                   <p className="text-xs text-[#5c6862] dark:text-[#98a69f]">
-                    {lang === 'ar'
+                    {builtInOfflineReady
+                      ? lang === 'ar'
+                        ? 'جميع صفحات المصحف (٦٠٤ صفحة) مدمجة داخل التطبيق وتعمل فوراً دون إنترنت، ويمكنك تخزين ألوان التجويد اختيارياً.'
+                        : 'All 604 Mushaf pages are bundled inside the app offline. Optionally cache Tajweed colors below.'
+                      : lang === 'ar'
                       ? 'احفظ صفحات مصحف المدينة بالكامل أو جزء عمّ على جهازك للقراءة في أي وقت.'
                       : 'Cache full 604 Mushaf pages or Juz 30 locally for offline reading.'}
                   </p>
@@ -870,7 +912,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                   className="min-h-[44px] px-4 rounded-full border border-[#0f6b4f]/25 text-xs font-semibold flex items-center gap-2 hover:bg-[#0f6b4f]/10 whitespace-nowrap"
                 >
                   <Download className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c]" />
-                  <span>{lang === 'ar' ? 'تحميل جزء عمّ (٢٣ صفحة)' : 'Download Juz 30'}</span>
+                  <span>{lang === 'ar' ? 'تخزين تجويد جزء عمّ' : 'Cache Tajweed Juz 30'}</span>
                 </button>
                 <button
                   type="button"
@@ -878,9 +920,9 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                   className="min-h-[44px] px-5 rounded-full bg-[#0f6b4f] text-white text-xs font-semibold flex items-center gap-2 hover:bg-[#0a4e39] whitespace-nowrap"
                 >
                   <HardDrive className="w-4 h-4" />
-                  <span>{lang === 'ar' ? 'تحميل المصحف كاملاً (٦٠٤ صفحة)' : 'Download Full Quran (604 pages)'}</span>
+                  <span>{lang === 'ar' ? 'تخزين ألوان التجويد كاملة' : 'Cache Full Tajweed'}</span>
                 </button>
-                {cachedPagesCount > 0 && (
+                {cachedPagesCount > 0 && !builtInOfflineReady && (
                   <button
                     type="button"
                     onClick={async () => {
@@ -1002,7 +1044,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                   return (
                     <div
                       key={item.url}
-                      className={`rounded-2xl border p-4 flex flex-col justify-between gap-3 transition-colors ${
+                      className={`rounded-2xl card-lift border p-4 flex flex-col justify-between gap-3 transition-colors ${
                         active
                           ? 'border-[#0f6b4f] bg-[#0f6b4f]/10'
                           : 'border-[#0f6b4f]/12 bg-[#f7f3ea]/75 dark:bg-[#0b1411]/75'
