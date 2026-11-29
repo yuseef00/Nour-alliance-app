@@ -66305,7 +66305,7 @@ var Weekday;
 	Weekday[Weekday["Saturday"] = 7] = "Saturday";
 })(Weekday || (Weekday = {}));
 // node_modules/@capacitor/local-notifications/dist/esm/index.js
-var LocalNotifications = registerPlugin("LocalNotifications", { web: () => __vitePreload(() => import("./web-XZFQDjGw.js").then((m) => new m.LocalNotificationsWeb()), []) });
+var LocalNotifications = registerPlugin("LocalNotifications", { web: () => __vitePreload(() => import("./web-B8mmAAdh.js").then((m) => new m.LocalNotificationsWeb()), []) });
 // src/services/nourNativeBridge.ts
 var NourNative = registerPlugin("NourNative");
 async function showNativePinnedPrayerBar(options) {
@@ -79919,7 +79919,7 @@ var PrivacyPolicyView = ({ lang, onNavigateHome }) => {
 };
 // src/services/aiAssistantService.ts
 var CLIENT_ID_KEY = "nour_ai_client_id_v1";
-var FALLBACK_PRODUCTION_API = "https://nouralqran.vercel.app";
+var FALLBACK_PRODUCTION_API = "https://ais-dev-vd72mreu5lwdxli3tpp34t-268599048625.us-east1.run.app";
 function getOrCreateClientId() {
 	try {
 		const existing = localStorage.getItem(CLIENT_ID_KEY);
@@ -79934,8 +79934,8 @@ function getOrCreateClientId() {
 function getApiBaseUrl() {
 	const custom = "".trim().replace(/\/+$/, "");
 	if (custom) return custom;
-	if (Capacitor.isNativePlatform()) return FALLBACK_PRODUCTION_API;
-	return "";
+	if (typeof window !== "undefined" && window.location && window.location.origin && window.location.origin.startsWith("http")) return window.location.origin;
+	return FALLBACK_PRODUCTION_API;
 }
 async function buildRequestHeaders() {
 	const headers = {

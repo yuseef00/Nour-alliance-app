@@ -3,7 +3,7 @@ import { AiAssistantMode, AiQuotaStatus, Language } from '../types/nour';
 import { getCurrentFirebaseIdToken } from './firebase';
 
 const CLIENT_ID_KEY = 'nour_ai_client_id_v1';
-const FALLBACK_PRODUCTION_API = 'https://nouralqran.vercel.app';
+const FALLBACK_PRODUCTION_API = 'https://ais-dev-vd72mreu5lwdxli3tpp34t-268599048625.us-east1.run.app';
 
 export interface AiChatTurn {
   role: 'user' | 'assistant';
@@ -32,10 +32,10 @@ function getOrCreateClientId(): string {
 function getApiBaseUrl(): string {
   const custom = (import.meta.env.VITE_API_BASE_URL || '').trim().replace(/\/+$/, '');
   if (custom) return custom;
-  if (Capacitor.isNativePlatform()) {
-    return FALLBACK_PRODUCTION_API;
+  if (typeof window !== 'undefined' && window.location && window.location.origin && window.location.origin.startsWith('http')) {
+    return window.location.origin;
   }
-  return '';
+  return FALLBACK_PRODUCTION_API;
 }
 
 async function buildRequestHeaders(): Promise<Record<string, string>> {
