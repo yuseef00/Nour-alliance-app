@@ -9,6 +9,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { Bell, CheckCircle2, Compass, ExternalLink, HeartHandshake, Loader2, MailCheck, Menu, Moon, RefreshCw, Rocket, Share2, ShieldCheck, Smartphone, Sparkles, Square, Sun, Volume2, X } from 'lucide-react';
 import {
   AppAppearance,
+  NavIconsConfig,
   AppTab,
   AppUpdateConfig,
   AudioTrack,
@@ -29,8 +30,10 @@ import { t } from './i18n/translations';
 import {
   AUTH_VERIFICATION_STATUS_EVENT,
   checkIsAdmin,
+  consumeGoogleRedirectResult,
   DEFAULT_APP_APPEARANCE,
   DEFAULT_APP_UPDATE_CONFIG,
+  DEFAULT_NAV_ICONS,
   deleteCurrentAccount,
   fetchFavoriteRadios,
   fetchMemorizationItems,
@@ -44,6 +47,7 @@ import {
   resendVerificationEmail,
   subscribeToAppAppearance,
   subscribeToAppUpdate,
+  subscribeToNavIcons,
   subscribeToAuth,
   subscribeToReciterPortraits,
   syncUserProfilePatch,
@@ -277,6 +281,7 @@ function NourRoot() {
   const [worshipSectionTab, setWorshipSectionTab] = useState<WorshipSectionTab | null>(null);
   const [worshipAdhkarTab, setWorshipAdhkarTab] = useState<'morning' | 'evening' | 'ruqyah' | null>(null);
   const [appearance, setAppearance] = useState<AppAppearance>(DEFAULT_APP_APPEARANCE);
+  const [navIcons, setNavIcons] = useState<NavIconsConfig>(DEFAULT_NAV_ICONS);
   const [appUpdateConfig, setAppUpdateConfig] = useState<AppUpdateConfig>(DEFAULT_APP_UPDATE_CONFIG);
   const [updatingAppNow, setUpdatingAppNow] = useState(false);
   const [showPrayerBoard, setShowPrayerBoard] = useState<boolean>(() => isInAppPrayerBoardVisible());
@@ -285,6 +290,8 @@ function NourRoot() {
   const [flipToSilenceOn, setFlipToSilenceOn] = useState<boolean>(() => isFlipToSilenceEnabled());
   const [flipStoppedNotice, setFlipStoppedNotice] = useState(false);
   const [pendingAuthAction, setPendingAuthAction] = useState<PendingAuthAction>(null);
+  const [authInitialMode, setAuthInitialMode] = useState<'login' | 'signup'>('login');
+  const [googleRedirectError, setGoogleRedirectError] = useState<string | null>(null);
   const [resetPrefillEmail, setResetPrefillEmail] = useState<string>('');
   const [verificationNotice, setVerificationNotice] = useState<{ type: 'info' | 'error'; text: string } | null>(null);
   const [verifyCooldown, setVerifyCooldown] = useState(0);
@@ -429,6 +436,7 @@ function NourRoot() {
   // Subscribe to global appearance config, forced update config, custom reciter portraits & record anonymous visit
   useEffect(() => {
     const unsubAppearance = subscribeToAppAppearance(setAppearance);
+    const unsubNavIcons = subscribeToNavIcons(setNavIcons);
     const unsubAppUpdate = subscribeToAppUpdate(setAppUpdateConfig);
     const unsubPortraits = subscribeToReciterPortraits((portraits) => {
       setCustomReciterPortraitsMap(portraits);
@@ -438,6 +446,7 @@ function NourRoot() {
     }
     return () => {
       unsubAppearance();
+      unsubNavIcons();
       unsubAppUpdate();
       unsubPortraits();
     };
@@ -448,6 +457,16 @@ function NourRoot() {
     fetchChapters(lang).then(setChapters).catch(() => {});
   }, [lang]);
 
+  // Complete any Google redirect sign-in on startup (mobile browsers / Android WebView)
+  useEffect(() => {
+    consumeGoogleRedirectResult(lang).then((res) => {
+      if (res.error) {
+        setGoogleRedirectError(res.error);
+        setStage('auth');
+      }
+    });
+  }, []);
+
   // Subscribe to Firebase Authentication (never auto-logout; strict per-UID account isolation)
   useEffect(() => {
     const unsub = subscribeToAuth(async (user) => {
@@ -455,6 +474,7 @@ function NourRoot() {
         setIsAdminUser(false);
         return;
       }
+      setGoogleRedirectError(null);
       void checkIsAdmin(user).then(setIsAdminUser).catch(() => setIsAdminUser(false));
       await waitForPendingSignUp();
       try {
@@ -1890,10 +1910,22 @@ function NourRoot() {
             lang={lang}
             theme={theme}
             initialEmail={resetPrefillEmail}
+            initialAuthMode={authInitialMode}
+            initialAuthError={googleRedirectError}
             onToggleLang={toggleLanguage}
             onToggleTheme={toggleTheme}
             onChangeStage={setStage}
             onGuestContinue={handleGuestContinue}
+            onOpenPrivacyPolicy={() => {
+              if (typeof window !== 'undefined') {
+                window.history.pushState(null, '', '/privacy-policy');
+              }
+              setIsPrivacyPolicyRoute(true);
+              setIsAdminRoute(false);
+              setIsNotFoundRoute(false);
+              setStage('app');
+              applyRouteDocumentMeta('/privacy-policy', false, true);
+            }}
           />
         </div>
         <AuthActionModal
@@ -1914,21 +1946,21 @@ function NourRoot() {
 
   const copy = t(lang);
   const desktopNavItems: { id: AppTab; label: string; iconSrc: string; href?: string }[] = [
-    { id: 'home', label: copy.navHome, iconSrc: '/src/assets/images/icons/home.png', href: '/' },
-    { id: 'quran', label: copy.navQuran, iconSrc: '/src/assets/images/icons/book.png', href: '/quran' },
-    { id: 'listen', label: copy.navListen, iconSrc: '/src/assets/images/icons/music-headphone.png', href: '/recitations' },
-    { id: 'library', label: copy.navLibrary, iconSrc: '/src/assets/images/icons/library.png', href: '/library' },
-    { id: 'worship', label: copy.navWorship, iconSrc: '/src/assets/images/icons/man.png', href: '/prayer-times' },
-    { id: 'profile', label: copy.navProfile, iconSrc: '/src/assets/images/icons/profile.png' },
+    { id: 'home', label: copy.navHome, iconSrc: navIcons.home || DEFAULT_NAV_ICONS.home!, href: '/' },
+    { id: 'quran', label: copy.navQuran, iconSrc: navIcons.quran || DEFAULT_NAV_ICONS.quran!, href: '/quran' },
+    { id: 'listen', label: copy.navListen, iconSrc: navIcons.listen || DEFAULT_NAV_ICONS.listen!, href: '/recitations' },
+    { id: 'library', label: copy.navLibrary, iconSrc: navIcons.library || DEFAULT_NAV_ICONS.library!, href: '/library' },
+    { id: 'worship', label: copy.navWorship, iconSrc: navIcons.worship || DEFAULT_NAV_ICONS.worship!, href: '/prayer-times' },
+    { id: 'profile', label: copy.navProfile, iconSrc: navIcons.profile || DEFAULT_NAV_ICONS.profile! },
   ];
 
   // Clean 5-tab mobile bottom bar: الرئيسية | المصحف | استماع | المكتبة | عبادات
   const mobileNavItems: { id: AppTab; label: string; iconSrc: string; href?: string }[] = [
-    { id: 'home', label: lang === 'ar' ? 'الرئيسية' : copy.navHome, iconSrc: '/src/assets/images/icons/home.png', href: '/' },
-    { id: 'quran', label: lang === 'ar' ? 'المصحف' : copy.navQuran, iconSrc: '/src/assets/images/icons/book.png', href: '/quran' },
-    { id: 'listen', label: lang === 'ar' ? 'استماع' : copy.navListen, iconSrc: '/src/assets/images/icons/music-headphone.png', href: '/recitations' },
-    { id: 'library', label: lang === 'ar' ? 'المكتبة' : copy.navLibrary, iconSrc: '/src/assets/images/icons/library.png', href: '/library' },
-    { id: 'worship', label: lang === 'ar' ? 'عبادات' : copy.navWorship, iconSrc: '/src/assets/images/icons/man.png', href: '/prayer-times' },
+    { id: 'home', label: lang === 'ar' ? 'الرئيسية' : copy.navHome, iconSrc: navIcons.home || DEFAULT_NAV_ICONS.home!, href: '/' },
+    { id: 'quran', label: lang === 'ar' ? 'المصحف' : copy.navQuran, iconSrc: navIcons.quran || DEFAULT_NAV_ICONS.quran!, href: '/quran' },
+    { id: 'listen', label: lang === 'ar' ? 'استماع' : copy.navListen, iconSrc: navIcons.listen || DEFAULT_NAV_ICONS.listen!, href: '/recitations' },
+    { id: 'library', label: lang === 'ar' ? 'المكتبة' : copy.navLibrary, iconSrc: navIcons.library || DEFAULT_NAV_ICONS.library!, href: '/library' },
+    { id: 'worship', label: lang === 'ar' ? 'عبادات' : copy.navWorship, iconSrc: navIcons.worship || DEFAULT_NAV_ICONS.worship!, href: '/prayer-times' },
   ];
 
   const handleLinkClick = (e: React.MouseEvent<HTMLAnchorElement>, tab: AppTab, href?: string) => {
@@ -2916,7 +2948,13 @@ function NourRoot() {
       <NourAiAssistantModal
         open={aiModalOpen}
         lang={lang}
+        isGuest={Boolean(profile.isGuest) || profile.uid === 'guest'}
         onClose={() => setAiModalOpen(false)}
+        onOpenAuth={(mode) => {
+          setAiModalOpen(false);
+          setAuthInitialMode(mode);
+          setStage('auth');
+        }}
       />
       <AuthActionModal
         action={pendingAuthAction}

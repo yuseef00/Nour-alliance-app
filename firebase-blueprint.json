@@ -218,6 +218,22 @@
       },
       "required": ["backgroundType", "backgroundUrl", "backgroundOpacity", "backgroundBlur", "updatedBy", "updatedAt"]
     },
+    "NavIconsConfig": {
+      "title": "NavIconsConfig",
+      "description": "Custom icons for navigation bars managed by Admin.",
+      "type": "object",
+      "properties": {
+        "home": { "type": "string", "maxLength": 400000 },
+        "quran": { "type": "string", "maxLength": 400000 },
+        "listen": { "type": "string", "maxLength": 400000 },
+        "library": { "type": "string", "maxLength": 400000 },
+        "worship": { "type": "string", "maxLength": 400000 },
+        "profile": { "type": "string", "maxLength": 400000 },
+        "updatedBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["updatedBy", "updatedAt"]
+    },
     "VisitRecord": {
       "title": "VisitRecord",
       "description": "Anonymous session visit metadata (country, device, language) for Admin analytics.",
@@ -254,6 +270,14 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 120
+        },
+        "appVersion": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "buildNumber": {
+          "type": "number"
         },
         "createdAt": {
           "type": "string",
@@ -385,7 +409,7 @@
     },
     "AiQuota": {
       "title": "AiQuota",
-      "description": "Daily AI assistant usage points ledger per user (5 points/day, 2 points/request).",
+      "description": "Daily AI assistant usage points ledger per user (10 points/day, 2 points/request).",
       "type": "object",
       "properties": {
         "uid": {
@@ -556,7 +580,7 @@
     },
     "/users/{uid}/aiQuota/{dateKey}": {
       "schema": { "$ref": "#/entities/AiQuota" },
-      "description": "User daily AI assistant points consumption (5 points/day)."
+      "description": "User daily AI assistant points consumption (10 points/day)."
     },
     "/appConfig/{configId}": {
       "schema": { "$ref": "#/entities/AppAppearance" },

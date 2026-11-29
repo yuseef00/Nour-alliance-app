@@ -60,6 +60,7 @@ import {
 import { readUserScoped, writeUserScoped } from '../utils/userStorage';
 import { shareNourApp } from '../utils/shareApp';
 import { SupportTicketsPanel } from './SupportTicketsPanel';
+import { GoogleBrandIcon } from './GoogleBrandIcon';
 
 type AvatarAccent = 'gold' | 'emerald' | 'royal' | 'rose';
 
@@ -274,30 +275,35 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [showPass, setShowPass] = useState(false);
   const [acceptedTerms, setAcceptedTerms] = useState(true);
   const [busyAuth, setBusyAuth] = useState(false);
+  const [googleBusy, setGoogleBusy] = useState(false);
+
+  const guestPasswordStrength = (() => {
+    let score = 0;
+    if (password.length >= 8) score++;
+    if (/[A-Z0-9]/.test(password)) score++;
+    if (/[^A-Za-z0-9]/.test(password)) score++;
+    return score;
+  })();
 
   const handleUpgradeGoogle = async () => {
     setAuthNotice(null);
-    setBusyAuth(true);
+    setGoogleBusy(true);
     try {
-      await signInGoogle();
+      await signInGoogle(lang);
       setShowAuthModal(false);
     } catch (err: unknown) {
       const code = (err as { code?: string })?.code || '';
       const msg = err instanceof Error ? err.message : String(err);
-      if (
-        code === 'auth/popup-closed-by-user' ||
-        code === 'auth/cancelled-popup-request' ||
-        msg.includes('popup-closed-by-user') ||
-        msg.includes('cancelled-popup-request')
-      ) {
+      if (code === 'auth/cancelled-popup-request' || msg.includes('cancelled-popup-request')) {
         return;
       }
       setAuthNotice({ type: 'error', text: mapFirebaseAuthError(err, lang) });
     } finally {
-      setBusyAuth(false);
+      setGoogleBusy(false);
     }
   };
 
@@ -313,12 +319,35 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       return;
     }
 
-    if (authMode === 'signup' && !acceptedTerms) {
-      setAuthNotice({
-        type: 'error',
-        text: lang === 'ar' ? 'يرجى الموافقة على شروط الاستخدام أولاً.' : 'Please accept the terms first.',
-      });
-      return;
+    if (authMode === 'signup') {
+      if (name.trim().length < 2) {
+        setAuthNotice({
+          type: 'error',
+          text: lang === 'ar' ? 'يرجى إدخال الاسم الكامل (حرفان على الأقل).' : 'Please enter your full name (at least 2 characters).',
+        });
+        return;
+      }
+      if (password.length < 6) {
+        setAuthNotice({
+          type: 'error',
+          text: lang === 'ar' ? 'كلمة المرور يجب أن تتكون من ٦ أحرف على الأقل.' : 'Password must be at least 6 characters.',
+        });
+        return;
+      }
+      if (password !== confirmPassword) {
+        setAuthNotice({
+          type: 'error',
+          text: lang === 'ar' ? 'كلمتا المرور غير متطابقتين، يرجى التأكد.' : 'Passwords do not match.',
+        });
+        return;
+      }
+      if (!acceptedTerms) {
+        setAuthNotice({
+          type: 'error',
+          text: lang === 'ar' ? 'يرجى الموافقة على شروط الاستخدام أولاً.' : 'Please accept the terms first.',
+        });
+        return;
+      }
     }
 
     setBusyAuth(true);
@@ -338,7 +367,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       }
       if (authMode === 'signup') {
         const res = await signUpEmail(
-          name.trim() || (lang === 'ar' ? 'قارئ نور' : 'Nour Reader'),
+          name.trim(),
           cleanEmail,
           password,
           lang
@@ -672,10 +701,14 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               <button
                 type="button"
                 onClick={handleUpgradeGoogle}
-                disabled={busyAuth}
-                className="min-h-[44px] px-4 rounded-full border border-[#0f6b4f]/25 text-xs font-semibold flex items-center gap-2 hover:bg-[#0f6b4f]/10 transition-colors"
+                disabled={busyAuth || googleBusy}
+                className="min-h-[44px] px-4 rounded-full border border-[#0f6b4f]/25 bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 text-xs font-bold flex items-center gap-2 hover:border-[#0f6b4f] disabled:opacity-60 transition-colors"
               >
-                <UserCheck className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c]" />
+                {googleBusy ? (
+                  <Loader2 className="w-4 h-4 animate-spin text-[#0f6b4f]" />
+                ) : (
+                  <GoogleBrandIcon className="w-4 h-4" />
+                )}
                 <span>Google</span>
               </button>
             </div>
@@ -973,34 +1006,44 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     ? 'أدخل بريدك الإلكتروني لإرسال رابط استعادة كلمة المرور باسم «نور».'
                     : 'Enter your email to receive a Nour password reset link.'
                   : lang === 'ar'
-                  ? 'يبدأ كل حساب جديد بمساحة مستقلة لحفظ القراءة والعلامات دون التداخل مع الضيف أو أي حساب آخر.'
-                  : 'Every account keeps its own isolated reading history, bookmarks, and khatma progress.'}
+                  ? 'افتح المساعد الذكي «نور» (١٠ نقاط يومياً) والمزامنة السحابية للختمة والعلامات.'
+                  : 'Unlock Nour Smart Assistant (10 pts/day) and isolated cloud sync for your Khatma and bookmarks.'}
               </p>
             </div>
-            <div className="flex p-1 rounded-full bg-[#f7f3ea] dark:bg-[#0b1411] border border-[#0f6b4f]/15">
+            <div className="flex items-center gap-2">
+              <div className="flex p-1 rounded-full bg-[#f7f3ea] dark:bg-[#0b1411] border border-[#0f6b4f]/15">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuthMode('signup');
+                    setAuthNotice(null);
+                  }}
+                  className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors ${
+                    authMode === 'signup' ? 'bg-[#0f6b4f] text-white' : 'text-[#5c6862]'
+                  }`}
+                >
+                  {copy.createAccount}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuthMode('login');
+                    setAuthNotice(null);
+                  }}
+                  className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors ${
+                    authMode === 'login' || authMode === 'forgot' ? 'bg-[#0f6b4f] text-white' : 'text-[#5c6862]'
+                  }`}
+                >
+                  {copy.signIn}
+                </button>
+              </div>
               <button
                 type="button"
-                onClick={() => {
-                  setAuthMode('signup');
-                  setAuthNotice(null);
-                }}
-                className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors ${
-                  authMode === 'signup' ? 'bg-[#0f6b4f] text-white' : 'text-[#5c6862]'
-                }`}
+                onClick={() => setShowAuthModal(false)}
+                aria-label={lang === 'ar' ? 'إغلاق' : 'Close'}
+                className="w-8 h-8 rounded-full border border-[#0f6b4f]/20 flex items-center justify-center hover:bg-[#0f6b4f]/10"
               >
-                {copy.createAccount}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setAuthMode('login');
-                  setAuthNotice(null);
-                }}
-                className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors ${
-                  authMode === 'login' || authMode === 'forgot' ? 'bg-[#0f6b4f] text-white' : 'text-[#5c6862]'
-                }`}
-              >
-                {copy.signIn}
+                <X className="w-4 h-4" />
               </button>
             </div>
           </div>
@@ -1012,13 +1055,16 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 <input
                   type="text"
                   required
+                  minLength={2}
+                  maxLength={80}
                   value={name}
                   onChange={(e) => setName(e.target.value)}
+                  placeholder={lang === 'ar' ? 'مثال: محمد عبدالله' : 'e.g. Muhammad Ali'}
                   className="w-full min-h-[44px] px-3.5 rounded-xl bg-[#f7f3ea] dark:bg-[#0b1411] border border-[#0f6b4f]/20 text-sm focus:outline-none focus:border-[#0f6b4f]"
                 />
               </label>
             )}
-            <label className={`block space-y-1 ${authMode === 'forgot' ? 'sm:col-span-2' : ''}`}>
+            <label className={`block space-y-1 ${authMode === 'forgot' || authMode === 'signup' ? 'sm:col-span-2' : ''}`}>
               <span className="text-xs font-semibold">{copy.email}</span>
               <input
                 type="email"
@@ -1051,6 +1097,69 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   </button>
                 </div>
               </label>
+            )}
+            {authMode === 'signup' && (
+              <label className="block space-y-1">
+                <span className="text-xs font-semibold">
+                  {lang === 'ar' ? 'تأكيد كلمة المرور' : 'Confirm Password'}
+                </span>
+                <input
+                  type={showPass ? 'text' : 'password'}
+                  required
+                  minLength={6}
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  className="w-full min-h-[44px] px-3.5 rounded-xl bg-[#f7f3ea] dark:bg-[#0b1411] border border-[#0f6b4f]/20 text-sm focus:outline-none focus:border-[#0f6b4f]"
+                />
+              </label>
+            )}
+
+            {authMode === 'signup' && (password.length > 0 || confirmPassword.length > 0) && (
+              <div className="sm:col-span-2 space-y-1.5">
+                <div className="flex items-center justify-between text-[11px] text-[#5c6862] dark:text-[#98a69f]">
+                  <span>{copy.passwordStrength}</span>
+                  <span>
+                    {guestPasswordStrength >= 3
+                      ? copy.strong
+                      : guestPasswordStrength === 2
+                      ? copy.medium
+                      : copy.weak}
+                  </span>
+                </div>
+                <div className="grid grid-cols-3 gap-1.5 h-1.5">
+                  {[1, 2, 3].map((step) => (
+                    <div
+                      key={step}
+                      className={`rounded-full ${
+                        guestPasswordStrength >= step
+                          ? guestPasswordStrength >= 3
+                            ? 'bg-[#0f6b4f]'
+                            : guestPasswordStrength === 2
+                            ? 'bg-[#c9a44c]'
+                            : 'bg-red-500'
+                          : 'bg-[#0f6b4f]/15'
+                      }`}
+                    />
+                  ))}
+                </div>
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px]">
+                  <span className={password.length >= 6 ? 'text-[#0f6b4f] dark:text-[#34d399] font-semibold' : 'text-[#5c6862]'}>
+                    {password.length >= 6 ? '✓ ' : '• '}
+                    {lang === 'ar' ? '٦ أحرف على الأقل' : 'At least 6 characters'}
+                  </span>
+                  {confirmPassword.length > 0 && (
+                    <span className={password === confirmPassword ? 'text-[#0f6b4f] dark:text-[#34d399] font-semibold' : 'text-red-500 font-semibold'}>
+                      {password === confirmPassword
+                        ? lang === 'ar'
+                          ? '✓ متطابقتان'
+                          : '✓ Passwords match'
+                        : lang === 'ar'
+                        ? '✕ غير متطابقتين'
+                        : '✕ Do not match'}
+                    </span>
+                  )}
+                </div>
+              </div>
             )}
 
             {authMode === 'login' && (
@@ -1090,7 +1199,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             <div className="sm:col-span-2 flex flex-wrap items-center gap-2 pt-1">
               <button
                 type="submit"
-                disabled={busyAuth || (authMode === 'forgot' && resetCooldown > 0)}
+                disabled={busyAuth || googleBusy || (authMode === 'forgot' && resetCooldown > 0)}
                 className="min-h-[44px] px-6 rounded-full bg-[#0f6b4f] text-white text-xs font-bold hover:bg-[#0a4e39] disabled:opacity-60 transition-colors flex items-center gap-2"
               >
                 {busyAuth && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
@@ -1120,11 +1229,16 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               ) : (
                 <button
                   type="button"
-                  disabled={busyAuth}
+                  disabled={busyAuth || googleBusy}
                   onClick={handleUpgradeGoogle}
-                  className="min-h-[44px] px-5 rounded-full border border-[#0f6b4f]/25 text-xs font-semibold hover:bg-[#0f6b4f]/8"
+                  className="min-h-[44px] px-5 rounded-full border border-[#0f6b4f]/25 bg-[#f7f3ea] dark:bg-[#0b1411] text-xs font-bold hover:border-[#0f6b4f] disabled:opacity-60 flex items-center gap-2"
                 >
-                  {copy.continueWithGoogle}
+                  {googleBusy ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-[#0f6b4f]" />
+                  ) : (
+                    <GoogleBrandIcon className="w-4 h-4" />
+                  )}
+                  <span>{copy.continueWithGoogle}</span>
                 </button>
               )}
             </div>

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { ArrowLeft, ArrowRight, Check, Eye, EyeOff, Globe, Loader2, MailCheck, Moon, Sun } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, Eye, EyeOff, Globe, Loader2, MailCheck, Moon, ShieldCheck, Sun } from 'lucide-react';
 import { AuthStage, Language, ThemeMode } from '../types/nour';
 import { t } from '../i18n/translations';
 import {
@@ -12,6 +12,7 @@ import {
   signUpEmail,
   waitForAuthReady,
 } from '../services/firebase';
+import { GoogleBrandIcon } from './GoogleBrandIcon';
 
 const SPLASH_EMBLEM = '/src/assets/images/nour_logo.png';
 const ONBOARDING_IMAGES = [
@@ -25,10 +26,13 @@ interface AuthFlowProps {
   lang: Language;
   theme: ThemeMode;
   initialEmail?: string;
+  initialAuthMode?: 'login' | 'signup';
+  initialAuthError?: string | null;
   onToggleLang: () => void;
   onToggleTheme: () => void;
   onChangeStage: (stage: AuthStage) => void;
   onGuestContinue: () => void;
+  onOpenPrivacyPolicy?: () => void;
 }
 
 export const AuthFlow: React.FC<AuthFlowProps> = ({
@@ -36,23 +40,40 @@ export const AuthFlow: React.FC<AuthFlowProps> = ({
   lang,
   theme,
   initialEmail = '',
+  initialAuthMode = 'login',
+  initialAuthError = null,
   onToggleLang,
   onToggleTheme,
   onChangeStage,
   onGuestContinue,
+  onOpenPrivacyPolicy,
 }) => {
   const copy = t(lang);
   const [slideIdx, setSlideIdx] = useState(0);
-  const [mode, setMode] = useState<'login' | 'signup' | 'forgot'>('login');
+  const [mode, setMode] = useState<'login' | 'signup' | 'forgot'>(initialAuthMode);
   const [name, setName] = useState('');
   const [email, setEmail] = useState(initialEmail);
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [showPass, setShowPass] = useState(false);
   const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [googleBusy, setGoogleBusy] = useState(false);
   const [resetCooldown, setResetCooldown] = useState(0);
   const [resetSentTo, setResetSentTo] = useState<string | null>(null);
-  const [feedback, setFeedback] = useState<{ type: 'error' | 'info'; text: string } | null>(null);
+  const [feedback, setFeedback] = useState<{ type: 'error' | 'info'; text: string } | null>(
+    initialAuthError ? { type: 'error', text: initialAuthError } : null
+  );
+
+  useEffect(() => {
+    setMode(initialAuthMode);
+  }, [initialAuthMode]);
+
+  useEffect(() => {
+    if (initialAuthError) {
+      setFeedback({ type: 'error', text: initialAuthError });
+    }
+  }, [initialAuthError]);
 
   useEffect(() => {
     if (initialEmail && !email) {
@@ -129,20 +150,40 @@ export const AuthFlow: React.FC<AuthFlowProps> = ({
               : `A Nour password reset link has been sent to ${cleanEmail}. Check your inbox or Spam folder.`,
         });
       } else if (mode === 'signup') {
-        if (!acceptedTerms) {
+        const trimmedName = name.trim();
+        if (trimmedName.length < 2) {
           setFeedback({
             type: 'error',
-            text: lang === 'ar' ? 'يرجى الموافقة على شروط الاستخدام أولاً.' : 'Please accept the terms first.',
+            text: lang === 'ar' ? 'يرجى إدخال الاسم الكامل (حرفان على الأقل).' : 'Please enter your full name (at least 2 characters).',
           });
           setBusy(false);
           return;
         }
-        const res = await signUpEmail(
-          name.trim() || (lang === 'ar' ? 'قارئ نور' : 'Nour Reader'),
-          cleanEmail,
-          password,
-          lang
-        );
+        if (password.length < 6) {
+          setFeedback({
+            type: 'error',
+            text: lang === 'ar' ? 'كلمة المرور يجب أن تتكون من ٦ أحرف على الأقل.' : 'Password must be at least 6 characters.',
+          });
+          setBusy(false);
+          return;
+        }
+        if (password !== confirmPassword) {
+          setFeedback({
+            type: 'error',
+            text: lang === 'ar' ? 'كلمتا المرور غير متطابقتين، يرجى التأكد.' : 'Passwords do not match.',
+          });
+          setBusy(false);
+          return;
+        }
+        if (!acceptedTerms) {
+          setFeedback({
+            type: 'error',
+            text: lang === 'ar' ? 'يرجى الموافقة على شروط الاستخدام وسياسة الخصوصية أولاً.' : 'Please accept the terms and privacy policy first.',
+          });
+          setBusy(false);
+          return;
+        }
+        const res = await signUpEmail(trimmedName, cleanEmail, password, lang);
         if (res.verificationSent) {
           setFeedback({
             type: 'info',
@@ -173,23 +214,18 @@ export const AuthFlow: React.FC<AuthFlowProps> = ({
 
   const handleGoogle = async () => {
     setFeedback(null);
-    setBusy(true);
+    setGoogleBusy(true);
     try {
-      await signInGoogle();
+      await signInGoogle(lang);
     } catch (err: unknown) {
       const code = (err as { code?: string })?.code || '';
       const msg = err instanceof Error ? err.message : String(err);
-      if (
-        code === 'auth/popup-closed-by-user' ||
-        code === 'auth/cancelled-popup-request' ||
-        msg.includes('popup-closed-by-user') ||
-        msg.includes('cancelled-popup-request')
-      ) {
+      if (code === 'auth/cancelled-popup-request' || msg.includes('cancelled-popup-request')) {
         return;
       }
       setFeedback({ type: 'error', text: mapFirebaseAuthError(err, lang) });
     } finally {
-      setBusy(false);
+      setGoogleBusy(false);
     }
   };
 
@@ -391,6 +427,17 @@ export const AuthFlow: React.FC<AuthFlowProps> = ({
                 </div>
               )}
 
+              {mode === 'signup' && (
+                <div className="rounded-2xl bg-[#0f6b4f]/8 border border-[#0f6b4f]/20 px-3.5 py-2.5 flex items-start gap-2.5 text-[11px] text-[#0f6b4f] dark:text-[#34d399]">
+                  <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5 text-[#c9a44c]" />
+                  <span>
+                    {lang === 'ar'
+                      ? 'حسابك يفتح لك المزامنة السحابية للختمة والعلامات، المساعد الذكي «نور» (١٠ نقاط يومياً)، والدعم المباشر.'
+                      : 'Your account unlocks cloud sync, Nour Smart Assistant (10 pts/day), and live support.'}
+                  </span>
+                </div>
+              )}
+
               <form onSubmit={handleSubmit} className="space-y-3.5">
                 {mode === 'signup' && (
                   <label className="block space-y-1">
@@ -398,8 +445,11 @@ export const AuthFlow: React.FC<AuthFlowProps> = ({
                     <input
                       type="text"
                       required
+                      minLength={2}
+                      maxLength={80}
                       value={name}
                       onChange={(e) => setName(e.target.value)}
+                      placeholder={lang === 'ar' ? 'مثال: محمد عبدالله' : 'e.g. Muhammad Ali'}
                       className="w-full min-h-[44px] px-3.5 rounded-xl bg-[#f7f3ea] dark:bg-[#0b1411] border border-[#0f6b4f]/20 dark:border-[#c9a44c]/20 text-sm focus:outline-none focus:border-[#0f6b4f]"
                     />
                   </label>
@@ -441,28 +491,63 @@ export const AuthFlow: React.FC<AuthFlowProps> = ({
                       </div>
                     </label>
 
-                    {mode === 'signup' && password.length > 0 && (
-                      <div className="space-y-1">
-                        <div className="flex items-center justify-between text-[11px] text-[#5c6862] dark:text-[#98a69f]">
-                          <span>{copy.passwordStrength}</span>
-                          <span>{passwordStrength >= 3 ? copy.strong : passwordStrength === 2 ? copy.medium : copy.weak}</span>
-                        </div>
-                        <div className="grid grid-cols-3 gap-1.5 h-1.5">
-                          {[1, 2, 3].map((step) => (
-                            <div
-                              key={step}
-                              className={`rounded-full ${
-                                passwordStrength >= step
-                                  ? passwordStrength >= 3
-                                    ? 'bg-[#0f6b4f]'
-                                    : passwordStrength === 2
-                                    ? 'bg-[#c9a44c]'
-                                    : 'bg-red-500'
-                                  : 'bg-[#0f6b4f]/15'
-                              }`}
-                            />
-                          ))}
-                        </div>
+                    {mode === 'signup' && (
+                      <div className="space-y-2.5 pt-1">
+                        <label className="block space-y-1">
+                          <span className="text-xs font-semibold">
+                            {lang === 'ar' ? 'تأكيد كلمة المرور' : 'Confirm Password'}
+                          </span>
+                          <input
+                            type={showPass ? 'text' : 'password'}
+                            required
+                            minLength={6}
+                            value={confirmPassword}
+                            onChange={(e) => setConfirmPassword(e.target.value)}
+                            className="w-full min-h-[44px] px-3.5 rounded-xl bg-[#f7f3ea] dark:bg-[#0b1411] border border-[#0f6b4f]/20 dark:border-[#c9a44c]/20 text-sm focus:outline-none focus:border-[#0f6b4f]"
+                          />
+                        </label>
+
+                        {(password.length > 0 || confirmPassword.length > 0) && (
+                          <div className="space-y-1.5">
+                            <div className="flex items-center justify-between text-[11px] text-[#5c6862] dark:text-[#98a69f]">
+                              <span>{copy.passwordStrength}</span>
+                              <span>{passwordStrength >= 3 ? copy.strong : passwordStrength === 2 ? copy.medium : copy.weak}</span>
+                            </div>
+                            <div className="grid grid-cols-3 gap-1.5 h-1.5">
+                              {[1, 2, 3].map((step) => (
+                                <div
+                                  key={step}
+                                  className={`rounded-full ${
+                                    passwordStrength >= step
+                                      ? passwordStrength >= 3
+                                        ? 'bg-[#0f6b4f]'
+                                        : passwordStrength === 2
+                                        ? 'bg-[#c9a44c]'
+                                        : 'bg-red-500'
+                                      : 'bg-[#0f6b4f]/15'
+                                  }`}
+                                />
+                              ))}
+                            </div>
+                            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px]">
+                              <span className={password.length >= 6 ? 'text-[#0f6b4f] dark:text-[#34d399] font-semibold' : 'text-[#5c6862]'}>
+                                {password.length >= 6 ? '✓ ' : '• '}
+                                {lang === 'ar' ? '٦ أحرف على الأقل' : 'At least 6 characters'}
+                              </span>
+                              {confirmPassword.length > 0 && (
+                                <span className={password === confirmPassword ? 'text-[#0f6b4f] dark:text-[#34d399] font-semibold' : 'text-red-500 font-semibold'}>
+                                  {password === confirmPassword
+                                    ? lang === 'ar'
+                                      ? '✓ متطابقتان'
+                                      : '✓ Passwords match'
+                                    : lang === 'ar'
+                                    ? '✕ غير متطابقتين'
+                                    : '✕ Do not match'}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        )}
                       </div>
                     )}
                   </div>
@@ -485,13 +570,13 @@ export const AuthFlow: React.FC<AuthFlowProps> = ({
                 )}
 
                 {mode === 'signup' && (
-                  <label className="flex items-center gap-2.5 text-xs cursor-pointer py-1">
+                  <div className="flex items-start gap-2.5 text-xs py-1">
                     <button
                       type="button"
                       role="checkbox"
                       aria-checked={acceptedTerms}
                       onClick={() => setAcceptedTerms(!acceptedTerms)}
-                      className={`w-6 h-6 rounded-full border flex items-center justify-center shrink-0 ${
+                      className={`w-6 h-6 rounded-full border flex items-center justify-center shrink-0 mt-0.5 ${
                         acceptedTerms
                           ? 'bg-[#0f6b4f] border-[#0f6b4f] text-white'
                           : 'border-[#0f6b4f]/30 bg-[#f7f3ea] dark:bg-[#0b1411]'
@@ -499,8 +584,28 @@ export const AuthFlow: React.FC<AuthFlowProps> = ({
                     >
                       {acceptedTerms && <Check className="w-3.5 h-3.5" />}
                     </button>
-                    <span>{copy.acceptTerms}</span>
-                  </label>
+                    <span className="leading-relaxed">
+                      <button
+                        type="button"
+                        onClick={() => setAcceptedTerms(!acceptedTerms)}
+                        className="text-start"
+                      >
+                        {copy.acceptTerms}
+                      </button>
+                      {onOpenPrivacyPolicy && (
+                        <>
+                          {' '}
+                          <button
+                            type="button"
+                            onClick={onOpenPrivacyPolicy}
+                            className="font-bold text-[#0f6b4f] dark:text-[#c9a44c] underline"
+                          >
+                            {lang === 'ar' ? '(سياسة الخصوصية)' : '(Privacy Policy)'}
+                          </button>
+                        </>
+                      )}
+                    </span>
+                  </div>
                 )}
 
                 <button
@@ -543,11 +648,22 @@ export const AuthFlow: React.FC<AuthFlowProps> = ({
                 <div className="space-y-2.5 pt-2 border-t border-[#0f6b4f]/10 dark:border-[#c9a44c]/15">
                   <button
                     type="button"
-                    disabled={busy}
+                    disabled={busy || googleBusy}
                     onClick={handleGoogle}
-                    className="w-full min-h-[44px] rounded-full border border-[#0f6b4f]/25 dark:border-[#c9a44c]/25 bg-[#f7f3ea] dark:bg-[#0b1411] text-xs font-semibold hover:border-[#0f6b4f] transition-colors"
+                    className="w-full min-h-[46px] rounded-full border border-[#0f6b4f]/25 dark:border-[#c9a44c]/25 bg-[#f7f3ea] dark:bg-[#0b1411] text-xs font-bold hover:border-[#0f6b4f] disabled:opacity-60 transition-colors flex items-center justify-center gap-2.5"
                   >
-                    {copy.continueWithGoogle}
+                    {googleBusy ? (
+                      <Loader2 className="w-4 h-4 animate-spin text-[#0f6b4f]" />
+                    ) : (
+                      <GoogleBrandIcon className="w-4 h-4" />
+                    )}
+                    <span>
+                      {googleBusy
+                        ? lang === 'ar'
+                          ? 'جاري تسجيل الدخول عبر Google...'
+                          : 'Signing in with Google...'
+                        : copy.continueWithGoogle}
+                    </span>
                   </button>
                   <button
                     type="button"

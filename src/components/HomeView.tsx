@@ -380,8 +380,14 @@ export const HomeView: React.FC<HomeViewProps> = ({
       ? [
           {
             id: 'ai_assistant',
-            title: lang === 'ar' ? 'المساعد الذكي' : 'Smart Assistant',
-            meta: lang === 'ar' ? 'عام · أحلام · ديني' : 'General · Dreams · Q&A',
+            title: lang === 'ar' ? 'مساعد نور الذكي' : 'Nour Assistant',
+            meta: profile.isGuest
+              ? lang === 'ar'
+                ? 'لأصحاب الحسابات فقط'
+                : 'Account Required'
+              : lang === 'ar'
+              ? 'تطبيق نور · أحلام · ديني'
+              : 'Nour · Dreams · Q&A',
             Icon: Sparkles,
             action: () => onOpenAiAssistant(),
           },

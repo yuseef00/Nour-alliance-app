@@ -116,6 +116,19 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidNavIcons(data) {
+      return data.keys().hasAll(['updatedBy', 'updatedAt'])
+        && data.keys().hasOnly(['home', 'quran', 'listen', 'library', 'worship', 'profile', 'updatedBy', 'updatedAt'])
+        && (!data.keys().hasAny(['home']) || (data.home is string && data.home.size() <= 400000))
+        && (!data.keys().hasAny(['quran']) || (data.quran is string && data.quran.size() <= 400000))
+        && (!data.keys().hasAny(['listen']) || (data.listen is string && data.listen.size() <= 400000))
+        && (!data.keys().hasAny(['library']) || (data.library is string && data.library.size() <= 400000))
+        && (!data.keys().hasAny(['worship']) || (data.worship is string && data.worship.size() <= 400000))
+        && (!data.keys().hasAny(['profile']) || (data.profile is string && data.profile.size() <= 400000))
+        && data.updatedBy is string && data.updatedBy == request.auth.uid && isValidId(data.updatedBy)
+        && data.updatedAt is timestamp;
+    }
+
     function isValidAppUpdate(data) {
       return data.keys().hasAll([
           'enabled', 'forceUpdate', 'minVersion', 'latestVersion', 'minBuildNumber',
@@ -154,7 +167,7 @@ service cloud.firestore {
 
     function isValidVisitRecord(data, visitId) {
       return data.keys().hasAll(['visitId', 'country', 'countryCode', 'city', 'deviceType', 'language', 'path', 'createdAt'])
-        && data.keys().hasOnly(['visitId', 'country', 'countryCode', 'city', 'deviceType', 'language', 'path', 'createdAt'])
+        && data.keys().hasOnly(['visitId', 'country', 'countryCode', 'city', 'deviceType', 'language', 'path', 'appVersion', 'buildNumber', 'createdAt'])
         && data.visitId is string && data.visitId == visitId && isValidId(data.visitId)
         && data.country is string && data.country.size() >= 1 && data.country.size() <= 80
         && data.countryCode is string && data.countryCode.size() >= 2 && data.countryCode.size() <= 8
@@ -162,6 +175,8 @@ service cloud.firestore {
         && data.deviceType in ['mobile', 'tablet', 'desktop']
         && data.language in ['ar', 'en']
         && data.path is string && data.path.size() >= 1 && data.path.size() <= 120
+        && (!data.keys().hasAny(['appVersion']) || (data.appVersion is string && data.appVersion.size() >= 1 && data.appVersion.size() <= 32))
+        && (!data.keys().hasAny(['buildNumber']) || (data.buildNumber is int && data.buildNumber >= 1 && data.buildNumber <= 1000000))
         && data.createdAt is timestamp;
     }
 
@@ -179,7 +194,7 @@ service cloud.firestore {
         && data.keys().hasOnly(['uid', 'dateKey', 'pointsUsed', 'updatedAt'])
         && data.uid is string && data.uid == uid && isValidId(data.uid)
         && data.dateKey is string && data.dateKey == dateKey && dateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
-        && data.pointsUsed is int && data.pointsUsed >= 0 && data.pointsUsed <= 5
+        && data.pointsUsed is int && data.pointsUsed >= 0 && data.pointsUsed <= 10
         && data.updatedAt is timestamp;
     }
 
@@ -329,7 +344,7 @@ service cloud.firestore {
     }
 
     match /appConfig/{configId} {
-      allow get: if isValidId(configId) && (configId == 'appearance' || configId == 'appUpdate');
+      allow get: if isValidId(configId) && (configId == 'appearance' || configId == 'appUpdate' || configId == 'navIcons');
       allow list: if false;
       allow create, update: if isValidId(configId)
         && isAdmin()
@@ -337,6 +352,7 @@ service cloud.firestore {
         && (
           (configId == 'appearance' && isValidAppAppearance(incoming()))
           || (configId == 'appUpdate' && isValidAppUpdate(incoming()))
+          || (configId == 'navIcons' && isValidNavIcons(incoming()))
         );
       allow delete: if false;
     }

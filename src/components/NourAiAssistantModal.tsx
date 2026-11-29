@@ -4,20 +4,26 @@ import {
   BookHeart,
   Coins,
   Loader2,
+  Lock,
   MoonStar,
   Send,
   Sparkles,
   Trash2,
+  UserPlus,
   X,
 } from 'lucide-react';
 import { AiAssistantMode, AiQuotaStatus, Language } from '../types/nour';
 import { AiChatTurn, askNourAssistant, fetchAiQuota } from '../services/aiAssistantService';
+import { mapFirebaseAuthError, signInGoogle } from '../services/firebase';
 import { formatNumber } from '../i18n/translations';
+import { GoogleBrandIcon } from './GoogleBrandIcon';
 
 interface NourAiAssistantModalProps {
   open: boolean;
   lang: Language;
+  isGuest: boolean;
   onClose: () => void;
+  onOpenAuth?: (mode: 'login' | 'signup') => void;
 }
 
 interface ChatMessage extends AiChatTurn {
@@ -26,10 +32,10 @@ interface ChatMessage extends AiChatTurn {
 }
 
 const DEFAULT_QUOTA: AiQuotaStatus = {
-  dailyLimit: 5,
+  dailyLimit: 10,
   costPerRequest: 2,
   pointsUsed: 0,
-  pointsRemaining: 5,
+  pointsRemaining: 10,
   dateKey: new Date().toISOString().slice(0, 10),
   resetAtIso: '',
 };
@@ -46,18 +52,18 @@ const MODE_OPTIONS: {
 }[] = [
   {
     id: 'general',
-    labelAr: 'مساعد عام',
-    labelEn: 'General Helper',
+    labelAr: 'دليل نور والعبادة',
+    labelEn: 'Nour & Worship',
     Icon: Sparkles,
-    hintAr: 'مساعد ذكي عام للأفكار، تنظيم الوقت، التفسير المبدئي، والأسئلة اليومية.',
-    hintEn: 'General AI helper for daily questions, study, productivity, and guidance.',
+    hintAr: 'مساعد نور الخاص لشرح ميزات تطبيق نور، تنظيم الختمة والحفظ، وتطوير الخشوع.',
+    hintEn: 'Dedicated Nour guide for app features, Khatma planning, memorization, and worship.',
     promptsAr: [
-      'اقترح لي خطة عملية لترتيب يومي بين العمل وقراءة الورد القرآني',
-      'كيف أنمي الخشوع والتركيز أثناء القراءة والصلاة؟',
+      'كيف أستخدم خطة الختمة ونظام المراجعة المتباعدة للحفظ في تطبيق نور؟',
+      'اقترح لي خطة عملية لترتيب يومي مع الورد القرآني والأذكار',
     ],
     promptsEn: [
-      'Suggest a daily routine balancing work and Quran reading',
-      'How can I build better focus and khushu during prayer?',
+      'How do I use the Khatma plan and spaced-repetition memorization in Nour?',
+      'Suggest a practical daily routine for Quran reading and Adhkar',
     ],
   },
   {
@@ -97,26 +103,29 @@ const MODE_OPTIONS: {
 export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
   open,
   lang,
+  isGuest,
   onClose,
+  onOpenAuth,
 }) => {
   const [mode, setMode] = useState<AiAssistantMode>('general');
   const [quota, setQuota] = useState<AiQuotaStatus>(DEFAULT_QUOTA);
   const [loadingQuota, setLoadingQuota] = useState(false);
   const [sending, setSending] = useState(false);
+  const [googleBusy, setGoogleBusy] = useState(false);
   const [input, setInput] = useState('');
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const listEndRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || isGuest) return;
     setErrorMsg(null);
     setLoadingQuota(true);
-    fetchAiQuota()
+    fetchAiQuota(lang)
       .then((q) => setQuota(q))
       .catch(() => {})
       .finally(() => setLoadingQuota(false));
-  }, [open]);
+  }, [open, isGuest, lang]);
 
   useEffect(() => {
     if (!open) return;
@@ -143,8 +152,8 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
     if (!hasEnoughPoints) {
       setErrorMsg(
         lang === 'ar'
-          ? 'نفدت نقاطك اليومية (٥ نقاط/يوم، كل سؤال بنقطتين). تتجدد النقاط تلقائياً غداً.'
-          : 'Your daily points are exhausted (5/day, 2 per request). Points reset tomorrow.'
+          ? 'نفدت نقاطك اليومية (١٠ نقاط/يوم، كل سؤال بنقطتين). تتجدد النقاط تلقائياً غداً.'
+          : 'Your daily points are exhausted (10/day, 2 per request). Points reset tomorrow.'
       );
       return;
     }
@@ -193,6 +202,21 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
     }
   };
 
+  const handleDirectGoogleSignIn = async () => {
+    if (googleBusy) return;
+    setErrorMsg(null);
+    setGoogleBusy(true);
+    try {
+      await signInGoogle(lang);
+    } catch (err: unknown) {
+      const code = (err as { code?: string })?.code || '';
+      if (code === 'auth/cancelled-popup-request') return;
+      setErrorMsg(mapFirebaseAuthError(err, lang));
+    } finally {
+      setGoogleBusy(false);
+    }
+  };
+
   return (
     <div
       className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4"
@@ -214,13 +238,13 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
             <div className="min-w-0">
               <h2 className="text-sm sm:text-base font-bold truncate">
                 {lang === 'ar'
-                  ? 'مساعد نور الذكي (عام · أحلام · أسئلة دينية)'
-                  : 'Nour Smart Assistant (General · Dreams · Q&A)'}
+                  ? 'مساعد نور (تطبيق نور · أحلام · أسئلة دينية)'
+                  : 'Nour Assistant (App Guide · Dreams · Islamic Q&A)'}
               </h2>
               <p className="text-[11px] text-[#e8dcc0] truncate">
                 {lang === 'ar'
-                  ? 'أداة مساعدة مستقلة بنموذج Gemini المجاني ولا تؤثر على القراءة أو الصلاة'
-                  : 'Independent helper powered by free Gemini — never interrupts core app features'}
+                  ? 'مخصص لشرح تطبيق نور، القرآن، العبادات، الأسئلة الدينية، وتفسير الأحلام فقط'
+                  : 'Dedicated strictly to Nour app guidance, Quran, worship, Islamic Q&A & dreams'}
               </p>
             </div>
           </div>
@@ -249,6 +273,78 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
           </div>
         </div>
 
+        {isGuest ? (
+          <div className="flex-1 overflow-y-auto px-5 py-7 flex flex-col items-center justify-center text-center space-y-5">
+            <div className="w-16 h-16 rounded-full bg-[#0f6b4f]/12 border border-[#c9a44c]/45 flex items-center justify-center">
+              <Lock className="w-7 h-7 text-[#0f6b4f] dark:text-[#c9a44c]" />
+            </div>
+            <div className="space-y-2 max-w-md">
+              <h3 className="text-base sm:text-lg font-bold text-[#17211d] dark:text-[#ede7da]">
+                {lang === 'ar'
+                  ? 'مساعد نور متاح لأصحاب الحسابات فقط'
+                  : 'Nour Assistant Requires an Account'}
+              </h3>
+              <p className="text-xs sm:text-sm text-[#5c6862] dark:text-[#98a69f] leading-relaxed">
+                {lang === 'ar'
+                  ? 'أنشئ حساباً مجانياً في ثوانٍ أو سجّل الدخول عبر Google لاستخدام مساعد نور والحصول على ١٠ نقاط يومياً (٥ استشارات يومية) مع حفظ رصيدك بأمان.'
+                  : 'Create a free account or sign in with Google to unlock Nour Assistant and receive 10 daily points (5 requests/day).'}
+              </p>
+            </div>
+
+            {errorMsg && (
+              <div className="w-full max-w-sm rounded-2xl border border-red-500/35 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-700 dark:text-red-300 flex items-start gap-2 text-start">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{errorMsg}</span>
+              </div>
+            )}
+
+            <div className="w-full max-w-sm space-y-2.5 pt-1">
+              {onOpenAuth && (
+                <button
+                  type="button"
+                  onClick={() => onOpenAuth('signup')}
+                  className="w-full min-h-[46px] px-5 rounded-full bg-[#0f6b4f] text-white text-xs sm:text-sm font-bold flex items-center justify-center gap-2 hover:bg-[#0a4e39] shadow-sm transition-colors"
+                >
+                  <UserPlus className="w-4 h-4 text-[#c9a44c]" />
+                  <span>{lang === 'ar' ? 'إنشاء حساب جديد' : 'Create Free Account'}</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                disabled={googleBusy}
+                onClick={handleDirectGoogleSignIn}
+                className="w-full min-h-[46px] px-5 rounded-full border border-[#0f6b4f]/25 dark:border-[#c9a44c]/30 bg-[#f7f3ea] dark:bg-[#0b1411] text-xs sm:text-sm font-bold flex items-center justify-center gap-2.5 hover:border-[#0f6b4f] disabled:opacity-60 transition-colors"
+              >
+                {googleBusy ? (
+                  <Loader2 className="w-4 h-4 animate-spin text-[#0f6b4f]" />
+                ) : (
+                  <GoogleBrandIcon className="w-4 h-4" />
+                )}
+                <span>
+                  {googleBusy
+                    ? lang === 'ar'
+                      ? 'جاري الاتصال بـ Google...'
+                      : 'Connecting to Google...'
+                    : lang === 'ar'
+                    ? 'المتابعة عبر حساب Google'
+                    : 'Continue with Google'}
+                </span>
+              </button>
+
+              {onOpenAuth && (
+                <button
+                  type="button"
+                  onClick={() => onOpenAuth('login')}
+                  className="w-full min-h-[40px] px-4 rounded-full text-xs font-bold text-[#0f6b4f] dark:text-[#c9a44c] hover:bg-[#0f6b4f]/8 transition-colors"
+                >
+                  {lang === 'ar' ? 'لدي حساب بالفعل — تسجيل الدخول' : 'Already have an account? Sign In'}
+                </button>
+              )}
+            </div>
+          </div>
+        ) : (
+          <>
         {/* Daily Points Bar */}
         <div className="px-4 sm:px-5 py-2.5 bg-[#f7f3ea] dark:bg-[#0b1411] border-b border-[#0f6b4f]/12 flex flex-wrap items-center justify-between gap-2 text-xs shrink-0">
           <div className="flex items-center gap-2 font-bold">
@@ -396,8 +492,8 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
               placeholder={
                 hasEnoughPoints
                   ? lang === 'ar'
-                    ? 'اكتب سؤالك العام أو حلمك أو استفسارك الديني هنا...'
-                    : 'Type your general, dream, or religious question...'
+                    ? 'اسأل مساعد نور عن التطبيق أو القرآن أو العبادات أو حلم أو مسألة دينية...'
+                    : 'Ask Nour Assistant about the app, Quran, worship, dreams, or Islamic Q&A...'
                   : lang === 'ar'
                   ? 'استنفدت نقاطك اليومية — تتجدد غداً تلقائياً'
                   : 'Daily quota exhausted — resets tomorrow'
@@ -415,6 +511,8 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
             </button>
           </div>
         </form>
+          </>
+        )}
       </div>
     </div>
   );

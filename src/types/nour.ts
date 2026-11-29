@@ -176,6 +176,17 @@ export interface AppAppearance {
   updatedAt?: string;
 }
 
+export interface NavIconsConfig {
+  home?: string;
+  quran?: string;
+  listen?: string;
+  library?: string;
+  worship?: string;
+  profile?: string;
+  updatedBy?: string;
+  updatedAt?: string;
+}
+
 export interface VisitRecord {
   visitId: string;
   country: string;
@@ -184,6 +195,8 @@ export interface VisitRecord {
   deviceType: 'mobile' | 'tablet' | 'desktop';
   language: Language;
   path: string;
+  appVersion?: string;
+  buildNumber?: number;
   createdAt: string;
 }
 

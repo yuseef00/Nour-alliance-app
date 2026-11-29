@@ -1,10 +1,13 @@
 import { initializeApp } from 'firebase/app';
+import { Capacitor } from '@capacitor/core';
 import {
   getAuth,
   browserLocalPersistence,
   setPersistence,
   GoogleAuthProvider,
   signInWithPopup,
+  signInWithRedirect,
+  getRedirectResult,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
   updateProfile,
@@ -44,6 +47,7 @@ import firebaseConfig from '../../firebase-applet-config.json';
 import {
   AdminRoleRecord,
   AppAppearance,
+  NavIconsConfig,
   AppUpdateConfig,
   FavoriteRadio,
   Language,
@@ -84,6 +88,9 @@ export const auth = getAuth(app);
 auth.languageCode = 'ar';
 setPersistence(auth, browserLocalPersistence).catch(() => {});
 export const googleProvider = new GoogleAuthProvider();
+googleProvider.addScope('email');
+googleProvider.addScope('profile');
+googleProvider.setCustomParameters({ prompt: 'select_account' });
 
 export const APP_EMAIL_BRAND_AR = 'نور — رفيق القرآن الكريم';
 export const APP_EMAIL_BRAND_EN = 'Nour — Quran Companion';
@@ -369,9 +376,57 @@ export function subscribeToAuth(cb: (user: User | null) => void) {
   return onAuthStateChanged(auth, cb);
 }
 
-export async function signInGoogle() {
-  auth.languageCode = 'ar';
-  return signInWithPopup(auth, googleProvider);
+export async function consumeGoogleRedirectResult(
+  lang: Language = 'ar'
+): Promise<{ user: User | null; error?: string }> {
+  try {
+    const res = await getRedirectResult(auth);
+    if (res?.user) {
+      await res.user.getIdToken(true).catch(() => {});
+      return { user: res.user };
+    }
+    return { user: null };
+  } catch (err) {
+    return { user: null, error: mapFirebaseAuthError(err, lang) };
+  }
+}
+
+export async function signInGoogle(lang: Language = 'ar') {
+  auth.languageCode = lang === 'en' ? 'en' : 'ar';
+  googleProvider.setCustomParameters({ prompt: 'select_account' });
+
+  const isInIframe = typeof window !== 'undefined' && window.self !== window.top;
+  const isNative = Capacitor.isNativePlatform();
+
+  // In Capacitor Android WebView, popup windows are blocked by default; use redirect directly.
+  if (isNative && !isInIframe) {
+    await signInWithRedirect(auth, googleProvider);
+    return null;
+  }
+
+  try {
+    const cred = await signInWithPopup(auth, googleProvider);
+    if (cred.user) {
+      await cred.user.getIdToken(true).catch(() => {});
+    }
+    return cred;
+  } catch (err: unknown) {
+    const code = (err as { code?: string })?.code || '';
+    const msg = err instanceof Error ? err.message : String(err);
+    const shouldFallbackToRedirect =
+      !isInIframe &&
+      (code === 'auth/popup-blocked' ||
+        code === 'auth/operation-not-supported-in-this-environment' ||
+        code === 'auth/internal-error' ||
+        msg.includes('popup-blocked') ||
+        msg.includes('operation-not-supported-in-this-environment'));
+
+    if (shouldFallbackToRedirect) {
+      await signInWithRedirect(auth, googleProvider);
+      return null;
+    }
+    throw err;
+  }
 }
 
 export async function signInEmail(email: string, password: string) {
@@ -563,10 +618,34 @@ export function mapFirebaseAuthError(err: unknown, lang: Language): string {
       ? 'تعذر الاتصال بالشبكة، تحقق من الإنترنت ثم حاول مجدداً.'
       : 'Network error. Please check your connection and try again.';
   }
+  if (code === 'auth/popup-closed-by-user' || msg.includes('popup-closed-by-user')) {
+    return lang === 'ar'
+      ? 'تم إغلاق نافذة Google قبل إكمال تسجيل الدخول. حاول مجدداً وتأكد من السماح للنوافذ المنبثقة.'
+      : 'Google sign-in window was closed before completion. Please try again.';
+  }
   if (code === 'auth/popup-blocked' || msg.includes('popup-blocked')) {
     return lang === 'ar'
-      ? 'تم حظر نافذة تسجيل الدخول على الجهاز. يرجى السماح بها أو المتابعة كضيف.'
-      : 'Sign-in popup was blocked on this device. Allow popups or continue as guest.';
+      ? 'تم حظر نافذة تسجيل الدخول على المتصفح. اسمح بالنوافذ المنبثقة أو افتح التطبيق في متصفح Chrome/Safari.'
+      : 'Sign-in popup was blocked. Allow popups or open the app in Chrome/Safari.';
+  }
+  if (
+    code === 'auth/operation-not-supported-in-this-environment' ||
+    code === 'auth/web-storage-unsupported' ||
+    msg.includes('operation-not-supported-in-this-environment')
+  ) {
+    return lang === 'ar'
+      ? 'هذا المتصفح لا يدعم نافذة Google هنا (مثل متصفح داخل تطبيق آخر). افتح الرابط في Chrome أو Safari أو سجّل بالبريد الإلكتروني.'
+      : 'This in-app browser restricts Google Sign-In. Open in Chrome/Safari or sign up with email.';
+  }
+  if (code === 'auth/internal-error' || msg.includes('internal-error')) {
+    return lang === 'ar'
+      ? 'حدث خلل مؤقت أثناء فتح تسجيل الدخول عبر Google. تأكد من تفعيل ملفات تعريف الارتباط (Cookies) وحاول مجدداً.'
+      : 'Google Sign-In encountered a browser error. Ensure cookies are enabled and try again.';
+  }
+  if (code === 'auth/credential-already-in-use') {
+    return lang === 'ar'
+      ? 'حساب Google هذا مرتبط بمستخدم آخر بالفعل.'
+      : 'This Google account is already linked to another user.';
   }
   if (code === 'auth/requires-recent-login' || msg.includes('requires-recent-login')) {
     return lang === 'ar'
@@ -655,7 +734,7 @@ export async function loadOrCreateUserProfile(
 
     const payload = {
       uid: user.uid,
-      displayName: (user.displayName || 'مستخدم نور').slice(0, 80),
+      displayName: (user.displayName?.trim() || 'مستخدم نور').slice(0, 80),
       ...(user.email ? { email: user.email.slice(0, 160) } : {}),
       language: defaults.language,
       theme: defaults.theme,
@@ -996,6 +1075,136 @@ export async function updateAppAppearance(appearance: AppAppearance): Promise<vo
   }
 }
 
+export const DEFAULT_NAV_ICONS: NavIconsConfig = {
+  home: '/src/assets/images/icons/home.png',
+  quran: '/src/assets/images/icons/book.png',
+  listen: '/src/assets/images/icons/music-headphone.png',
+  library: '/src/assets/images/icons/library.png',
+  worship: '/src/assets/images/icons/man.png',
+  profile: '/src/assets/images/icons/profile.png',
+};
+
+export function sanitizeIconUrl(rawUrl: string): string {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return '';
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) {
+    return trimmed.slice(0, 2048);
+  }
+  if (/^https:\/\/[^\s]+$/i.test(trimmed)) {
+    return trimmed.slice(0, 2048);
+  }
+  if (/^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/i.test(trimmed)) {
+    return trimmed.slice(0, 400000);
+  }
+  return '';
+}
+
+async function fetchFirestoreRestNavIcons(): Promise<NavIconsConfig | null> {
+  if (typeof fetch !== 'function') return null;
+  const endpoint = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+    firebaseConfig.projectId
+  )}/databases/${encodeURIComponent(
+    firebaseConfig.firestoreDatabaseId
+  )}/documents/appConfig/navIcons?key=${encodeURIComponent(firebaseConfig.apiKey)}`;
+  try {
+    const res = await fetch(endpoint);
+    if (!res.ok) return null;
+    const json = (await res.json()) as {
+      fields?: {
+        home?: { stringValue?: string };
+        quran?: { stringValue?: string };
+        listen?: { stringValue?: string };
+        library?: { stringValue?: string };
+        worship?: { stringValue?: string };
+        profile?: { stringValue?: string };
+        updatedBy?: { stringValue?: string };
+        updatedAt?: { timestampValue?: string };
+      };
+    };
+    const f = json?.fields;
+    if (!f) return null;
+    return {
+      home: f.home?.stringValue ? sanitizeIconUrl(f.home.stringValue) : DEFAULT_NAV_ICONS.home,
+      quran: f.quran?.stringValue ? sanitizeIconUrl(f.quran.stringValue) : DEFAULT_NAV_ICONS.quran,
+      listen: f.listen?.stringValue ? sanitizeIconUrl(f.listen.stringValue) : DEFAULT_NAV_ICONS.listen,
+      library: f.library?.stringValue ? sanitizeIconUrl(f.library.stringValue) : DEFAULT_NAV_ICONS.library,
+      worship: f.worship?.stringValue ? sanitizeIconUrl(f.worship.stringValue) : DEFAULT_NAV_ICONS.worship,
+      profile: f.profile?.stringValue ? sanitizeIconUrl(f.profile.stringValue) : DEFAULT_NAV_ICONS.profile,
+      updatedBy: f.updatedBy?.stringValue,
+      updatedAt: f.updatedAt?.timestampValue,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function subscribeToNavIcons(cb: (icons: NavIconsConfig) => void): () => void {
+  let cancelled = false;
+  let unsub: (() => void) | null = null;
+
+  void fetchFirestoreRestNavIcons().then((restIcons) => {
+    if (!cancelled && restIcons) {
+      cb(restIcons);
+    }
+  });
+
+  void connectionReadyPromise.then((sdkReachable) => {
+    if (cancelled || !sdkReachable) return;
+    const ref = doc(db, 'appConfig', 'navIcons');
+    unsub = onSnapshot(
+      ref,
+      (snap) => {
+        if (cancelled) return;
+        if (!snap.exists()) {
+          cb(DEFAULT_NAV_ICONS);
+          return;
+        }
+        const d = snap.data();
+        cb({
+          home: d.home ? sanitizeIconUrl(String(d.home)) : DEFAULT_NAV_ICONS.home,
+          quran: d.quran ? sanitizeIconUrl(String(d.quran)) : DEFAULT_NAV_ICONS.quran,
+          listen: d.listen ? sanitizeIconUrl(String(d.listen)) : DEFAULT_NAV_ICONS.listen,
+          library: d.library ? sanitizeIconUrl(String(d.library)) : DEFAULT_NAV_ICONS.library,
+          worship: d.worship ? sanitizeIconUrl(String(d.worship)) : DEFAULT_NAV_ICONS.worship,
+          profile: d.profile ? sanitizeIconUrl(String(d.profile)) : DEFAULT_NAV_ICONS.profile,
+          updatedBy: d.updatedBy ? String(d.updatedBy) : undefined,
+          updatedAt: d.updatedAt instanceof Timestamp ? d.updatedAt.toDate().toISOString() : undefined,
+        });
+      },
+      (error) => {
+        console.warn('Nav icons subscription warning:', error);
+      }
+    );
+  });
+
+  return () => {
+    cancelled = true;
+    unsub?.();
+  };
+}
+
+export async function updateNavIcons(icons: NavIconsConfig): Promise<void> {
+  if (!auth.currentUser || !auth.currentUser.emailVerified) {
+    throw new Error('Verified admin authentication required');
+  }
+  const path = 'appConfig/navIcons';
+  const payload = {
+    home: sanitizeIconUrl(icons.home || DEFAULT_NAV_ICONS.home || ''),
+    quran: sanitizeIconUrl(icons.quran || DEFAULT_NAV_ICONS.quran || ''),
+    listen: sanitizeIconUrl(icons.listen || DEFAULT_NAV_ICONS.listen || ''),
+    library: sanitizeIconUrl(icons.library || DEFAULT_NAV_ICONS.library || ''),
+    worship: sanitizeIconUrl(icons.worship || DEFAULT_NAV_ICONS.worship || ''),
+    profile: sanitizeIconUrl(icons.profile || DEFAULT_NAV_ICONS.profile || ''),
+    updatedBy: auth.currentUser.uid,
+    updatedAt: serverTimestamp(),
+  };
+  try {
+    await setDoc(doc(db, 'appConfig', 'navIcons'), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
 export const DEFAULT_APP_UPDATE_CONFIG: AppUpdateConfig = {
   enabled: false,
   forceUpdate: false,
@@ -1203,8 +1412,9 @@ export async function recordSiteVisit(lang: Language): Promise<void> {
   try {
     const sdkReachable = await connectionReadyPromise;
     if (!sdkReachable) return;
-    if (sessionStorage.getItem('nour_visit_logged') === '1') return;
-    sessionStorage.setItem('nour_visit_logged', '1');
+    const visitSessionKey = `nour_visit_logged_${CURRENT_APP_VERSION}_${CURRENT_BUILD_NUMBER}`;
+    if (sessionStorage.getItem(visitSessionKey) === '1') return;
+    sessionStorage.setItem(visitSessionKey, '1');
 
     const w = typeof window !== 'undefined' ? window.innerWidth : 1200;
     const deviceType: 'mobile' | 'tablet' | 'desktop' =
@@ -1222,6 +1432,8 @@ export async function recordSiteVisit(lang: Language): Promise<void> {
       deviceType,
       language: lang,
       path: rawPath.slice(0, 120),
+      appVersion: CURRENT_APP_VERSION.slice(0, 32),
+      buildNumber: CURRENT_BUILD_NUMBER,
       createdAt: serverTimestamp(),
     });
   } catch {
@@ -1246,6 +1458,14 @@ export async function fetchAdminAnalytics(): Promise<{
     const visits: VisitRecord[] = visitsSnap.docs.map((d) => {
       const data = d.data();
       const ts = data.createdAt instanceof Timestamp ? data.createdAt.toDate().toISOString() : new Date().toISOString();
+      const appVersion =
+        typeof data.appVersion === 'string' && data.appVersion.trim()
+          ? data.appVersion.trim().slice(0, 32)
+          : undefined;
+      const buildNumber =
+        typeof data.buildNumber === 'number' && Number.isFinite(data.buildNumber) && data.buildNumber >= 1
+          ? Math.round(data.buildNumber)
+          : undefined;
       return {
         visitId: String(data.visitId || d.id),
         country: String(data.country || 'Unknown'),
@@ -1254,6 +1474,8 @@ export async function fetchAdminAnalytics(): Promise<{
         deviceType: data.deviceType === 'mobile' || data.deviceType === 'tablet' ? data.deviceType : 'desktop',
         language: data.language === 'en' ? 'en' : 'ar',
         path: String(data.path || '/'),
+        ...(appVersion ? { appVersion } : {}),
+        ...(buildNumber !== undefined ? { buildNumber } : {}),
         createdAt: ts,
       };
     });

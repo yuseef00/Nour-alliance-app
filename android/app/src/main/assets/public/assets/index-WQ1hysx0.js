@@ -23471,28 +23471,6 @@ var Upload = createLucideIcon("upload", [
 * This source code is licensed under the ISC license.
 * See the LICENSE file in the root directory of this source tree.
 */
-var UserCheck = createLucideIcon("user-check", [
-	["path", {
-		d: "m16 11 2 2 4-4",
-		key: "9rsbq5"
-	}],
-	["path", {
-		d: "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2",
-		key: "1yyitq"
-	}],
-	["circle", {
-		cx: "9",
-		cy: "7",
-		r: "4",
-		key: "nufk8"
-	}]
-]);
-/**
-* @license lucide-react v0.546.0 - ISC
-*
-* This source code is licensed under the ISC license.
-* See the LICENSE file in the root directory of this source tree.
-*/
 var UserPlus = createLucideIcon("user-plus", [
 	["path", {
 		d: "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2",
@@ -32995,6 +32973,9 @@ async function _getAndClearPendingRedirectStatus(resolver, auth) {
 	await persistence._remove(key);
 	return hasPendingRedirect;
 }
+async function _setPendingRedirectStatus(resolver, auth) {
+	return resolverPersistence(resolver)._set(pendingRedirectKey(auth), "true");
+}
 function _overrideRedirectResult(auth, result) {
 	redirectOutcomeMap.set(auth._key(), result);
 }
@@ -33020,6 +33001,107 @@ function pendingRedirectKey(auth) {
 * See the License for the specific language governing permissions and
 * limitations under the License.
 */
+/**
+* Authenticates a Firebase client using a full-page redirect flow.
+*
+* @remarks
+* To handle the results and errors for this operation, refer to {@link getRedirectResult}.
+* Follow the {@link https://firebase.google.com/docs/auth/web/redirect-best-practices
+* | best practices} when using {@link signInWithRedirect}.
+*
+* This method does not work in a Node.js environment or with {@link Auth} instances created with a
+* {@link @firebase/app#FirebaseServerApp}.
+*
+* @example
+* ```javascript
+* // Sign in using a redirect.
+* const provider = new FacebookAuthProvider();
+* // You can add additional scopes to the provider:
+* provider.addScope('user_birthday');
+* // Start a sign in process for an unauthenticated user.
+* await signInWithRedirect(auth, provider);
+* // This will trigger a full page redirect away from your app
+*
+* // After returning from the redirect when your app initializes you can obtain the result
+* const result = await getRedirectResult(auth);
+* if (result) {
+*   // This is the signed-in user
+*   const user = result.user;
+*   // This gives you a Facebook Access Token.
+*   const credential = provider.credentialFromResult(auth, result);
+*   const token = credential.accessToken;
+* }
+* // As this API can be used for sign-in, linking and reauthentication,
+* // check the operationType to determine what triggered this redirect
+* // operation.
+* const operationType = result.operationType;
+* ```
+*
+* @param auth - The {@link Auth} instance.
+* @param provider - The provider to authenticate. The provider has to be an {@link OAuthProvider}.
+* Non-OAuth providers like {@link EmailAuthProvider} will throw an error.
+* @param resolver - An instance of {@link PopupRedirectResolver}, optional
+* if already supplied to {@link initializeAuth} or provided by {@link getAuth}.
+*
+* @public
+*/
+function signInWithRedirect(auth, provider, resolver) {
+	return _signInWithRedirect(auth, provider, resolver);
+}
+async function _signInWithRedirect(auth, provider, resolver) {
+	if (_isFirebaseServerApp(auth.app)) return Promise.reject(_serverAppCurrentUserOperationNotSupportedError(auth));
+	const authInternal = _castAuth(auth);
+	_assertInstanceOf(auth, provider, FederatedAuthProvider);
+	await authInternal._initializationPromise;
+	const resolverInternal = _withDefaultResolver(authInternal, resolver);
+	await _setPendingRedirectStatus(resolverInternal, authInternal);
+	return resolverInternal._openRedirect(authInternal, provider, "signInViaRedirect");
+}
+/**
+* Returns a {@link UserCredential} from the redirect-based sign-in flow.
+*
+* @remarks
+* If sign-in succeeded, returns the signed in user. If sign-in was unsuccessful, fails with an
+* error. If no redirect operation was called, returns `null`.
+*
+* This method does not work in a Node.js environment or with {@link Auth} instances created with a
+* {@link @firebase/app#FirebaseServerApp}.
+*
+* @example
+* ```javascript
+* // Sign in using a redirect.
+* const provider = new FacebookAuthProvider();
+* // You can add additional scopes to the provider:
+* provider.addScope('user_birthday');
+* // Start a sign in process for an unauthenticated user.
+* await signInWithRedirect(auth, provider);
+* // This will trigger a full page redirect away from your app
+*
+* // After returning from the redirect when your app initializes you can obtain the result
+* const result = await getRedirectResult(auth);
+* if (result) {
+*   // This is the signed-in user
+*   const user = result.user;
+*   // This gives you a Facebook Access Token.
+*   const credential = provider.credentialFromResult(auth, result);
+*   const token = credential.accessToken;
+* }
+* // As this API can be used for sign-in, linking and reauthentication,
+* // check the operationType to determine what triggered this redirect
+* // operation.
+* const operationType = result.operationType;
+* ```
+*
+* @param auth - The {@link Auth} instance.
+* @param resolver - An instance of {@link PopupRedirectResolver}, optional
+* if already supplied to {@link initializeAuth} or provided by {@link getAuth}.
+*
+* @public
+*/
+async function getRedirectResult(auth, resolver) {
+	await _castAuth(auth)._initializationPromise;
+	return _getRedirectResult(auth, resolver, false);
+}
 async function _getRedirectResult(auth, resolverExtern, bypassAuthState = false) {
 	if (_isFirebaseServerApp(auth.app)) return Promise.reject(_serverAppCurrentUserOperationNotSupportedError(auth));
 	const authInternal = _castAuth(auth);
@@ -61445,6 +61527,9 @@ var auth = getAuth(app);
 auth.languageCode = "ar";
 setPersistence(auth, browserLocalPersistence).catch(() => {});
 var googleProvider = new GoogleAuthProvider();
+googleProvider.addScope("email");
+googleProvider.addScope("profile");
+googleProvider.setCustomParameters({ prompt: "select_account" });
 var AUTH_VERIFICATION_STATUS_EVENT = "nour:auth-verification-status";
 var PRODUCTION_SITE_ORIGIN = "https://nouralqran.vercel.app";
 var pendingSignUpPromise = null;
@@ -61603,9 +61688,42 @@ var connectionReadyPromise = testConnection();
 function subscribeToAuth(cb) {
 	return onAuthStateChanged(auth, cb);
 }
-async function signInGoogle() {
-	auth.languageCode = "ar";
-	return signInWithPopup(auth, googleProvider);
+async function consumeGoogleRedirectResult(lang = "ar") {
+	try {
+		const res = await getRedirectResult(auth);
+		if (res?.user) {
+			await res.user.getIdToken(true).catch(() => {});
+			return { user: res.user };
+		}
+		return { user: null };
+	} catch (err) {
+		return {
+			user: null,
+			error: mapFirebaseAuthError(err, lang)
+		};
+	}
+}
+async function signInGoogle(lang = "ar") {
+	auth.languageCode = lang === "en" ? "en" : "ar";
+	googleProvider.setCustomParameters({ prompt: "select_account" });
+	const isInIframe = typeof window !== "undefined" && window.self !== window.top;
+	if (Capacitor.isNativePlatform() && !isInIframe) {
+		await signInWithRedirect(auth, googleProvider);
+		return null;
+	}
+	try {
+		const cred = await signInWithPopup(auth, googleProvider);
+		if (cred.user) await cred.user.getIdToken(true).catch(() => {});
+		return cred;
+	} catch (err) {
+		const code = err?.code || "";
+		const msg = err instanceof Error ? err.message : String(err);
+		if (!isInIframe && (code === "auth/popup-blocked" || code === "auth/operation-not-supported-in-this-environment" || code === "auth/internal-error" || msg.includes("popup-blocked") || msg.includes("operation-not-supported-in-this-environment"))) {
+			await signInWithRedirect(auth, googleProvider);
+			return null;
+		}
+		throw err;
+	}
 }
 async function signInEmail(email, password) {
 	return signInWithEmailAndPassword(auth, email.trim(), password);
@@ -61692,7 +61810,11 @@ function mapFirebaseAuthError(err, lang) {
 	if (code === "auth/account-exists-with-different-credential") return lang === "ar" ? "هذا البريد مسجل مسبقاً بطريقة دخول أخرى (مثل Google). جرّب المتابعة عبر Google." : "An account already exists with this email using a different sign-in method (such as Google).";
 	if (code === "auth/too-many-requests" || msg.includes("too-many-requests")) return lang === "ar" ? "تم إرسال عدة طلبات متتالية. يرجى الانتظار دقيقة ثم المحاولة مجدداً، وتأكد أيضاً من مجلد الرسائل غير المرغوب فيها (Spam)." : "Too many attempts. Please wait a minute before trying again, and check your Spam folder.";
 	if (code === "auth/network-request-failed" || msg.includes("network-request-failed")) return lang === "ar" ? "تعذر الاتصال بالشبكة، تحقق من الإنترنت ثم حاول مجدداً." : "Network error. Please check your connection and try again.";
-	if (code === "auth/popup-blocked" || msg.includes("popup-blocked")) return lang === "ar" ? "تم حظر نافذة تسجيل الدخول على الجهاز. يرجى السماح بها أو المتابعة كضيف." : "Sign-in popup was blocked on this device. Allow popups or continue as guest.";
+	if (code === "auth/popup-closed-by-user" || msg.includes("popup-closed-by-user")) return lang === "ar" ? "تم إغلاق نافذة Google قبل إكمال تسجيل الدخول. حاول مجدداً وتأكد من السماح للنوافذ المنبثقة." : "Google sign-in window was closed before completion. Please try again.";
+	if (code === "auth/popup-blocked" || msg.includes("popup-blocked")) return lang === "ar" ? "تم حظر نافذة تسجيل الدخول على المتصفح. اسمح بالنوافذ المنبثقة أو افتح التطبيق في متصفح Chrome/Safari." : "Sign-in popup was blocked. Allow popups or open the app in Chrome/Safari.";
+	if (code === "auth/operation-not-supported-in-this-environment" || code === "auth/web-storage-unsupported" || msg.includes("operation-not-supported-in-this-environment")) return lang === "ar" ? "هذا المتصفح لا يدعم نافذة Google هنا (مثل متصفح داخل تطبيق آخر). افتح الرابط في Chrome أو Safari أو سجّل بالبريد الإلكتروني." : "This in-app browser restricts Google Sign-In. Open in Chrome/Safari or sign up with email.";
+	if (code === "auth/internal-error" || msg.includes("internal-error")) return lang === "ar" ? "حدث خلل مؤقت أثناء فتح تسجيل الدخول عبر Google. تأكد من تفعيل ملفات تعريف الارتباط (Cookies) وحاول مجدداً." : "Google Sign-In encountered a browser error. Ensure cookies are enabled and try again.";
+	if (code === "auth/credential-already-in-use") return lang === "ar" ? "حساب Google هذا مرتبط بمستخدم آخر بالفعل." : "This Google account is already linked to another user.";
 	if (code === "auth/requires-recent-login" || msg.includes("requires-recent-login")) return lang === "ar" ? "يرجى تسجيل الدخول مجدداً قبل إتمام هذا الإجراء الحساس." : "Please sign in again before completing this sensitive action.";
 	return msg;
 }
@@ -61762,7 +61884,7 @@ async function loadOrCreateUserProfile(user, defaults) {
 		};
 		const payload = {
 			uid: user.uid,
-			displayName: (user.displayName || "مستخدم نور").slice(0, 80),
+			displayName: (user.displayName?.trim() || "مستخدم نور").slice(0, 80),
 			...user.email ? { email: user.email.slice(0, 160) } : {},
 			language: defaults.language,
 			theme: defaults.theme,
@@ -62041,6 +62163,97 @@ async function updateAppAppearance(appearance) {
 		handleFirestoreError(error, "write", path);
 	}
 }
+var DEFAULT_NAV_ICONS = {
+	home: "/src/assets/images/icons/home.png",
+	quran: "/src/assets/images/icons/book.png",
+	listen: "/src/assets/images/icons/music-headphone.png",
+	library: "/src/assets/images/icons/library.png",
+	worship: "/src/assets/images/icons/man.png",
+	profile: "/src/assets/images/icons/profile.png"
+};
+function sanitizeIconUrl(rawUrl) {
+	const trimmed = rawUrl.trim();
+	if (!trimmed) return "";
+	if (trimmed.startsWith("/") && !trimmed.startsWith("//")) return trimmed.slice(0, 2048);
+	if (/^https:\/\/[^\s]+$/i.test(trimmed)) return trimmed.slice(0, 2048);
+	if (/^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/i.test(trimmed)) return trimmed.slice(0, 4e5);
+	return "";
+}
+async function fetchFirestoreRestNavIcons() {
+	if (typeof fetch !== "function") return null;
+	const endpoint = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(firebase_applet_config_default.projectId)}/databases/${encodeURIComponent(firebase_applet_config_default.firestoreDatabaseId)}/documents/appConfig/navIcons?key=${encodeURIComponent(firebase_applet_config_default.apiKey)}`;
+	try {
+		const res = await fetch(endpoint);
+		if (!res.ok) return null;
+		const f = (await res.json())?.fields;
+		if (!f) return null;
+		return {
+			home: f.home?.stringValue ? sanitizeIconUrl(f.home.stringValue) : DEFAULT_NAV_ICONS.home,
+			quran: f.quran?.stringValue ? sanitizeIconUrl(f.quran.stringValue) : DEFAULT_NAV_ICONS.quran,
+			listen: f.listen?.stringValue ? sanitizeIconUrl(f.listen.stringValue) : DEFAULT_NAV_ICONS.listen,
+			library: f.library?.stringValue ? sanitizeIconUrl(f.library.stringValue) : DEFAULT_NAV_ICONS.library,
+			worship: f.worship?.stringValue ? sanitizeIconUrl(f.worship.stringValue) : DEFAULT_NAV_ICONS.worship,
+			profile: f.profile?.stringValue ? sanitizeIconUrl(f.profile.stringValue) : DEFAULT_NAV_ICONS.profile,
+			updatedBy: f.updatedBy?.stringValue,
+			updatedAt: f.updatedAt?.timestampValue
+		};
+	} catch {
+		return null;
+	}
+}
+function subscribeToNavIcons(cb) {
+	let cancelled = false;
+	let unsub = null;
+	fetchFirestoreRestNavIcons().then((restIcons) => {
+		if (!cancelled && restIcons) cb(restIcons);
+	});
+	connectionReadyPromise.then((sdkReachable) => {
+		if (cancelled || !sdkReachable) return;
+		unsub = onSnapshot(doc(db, "appConfig", "navIcons"), (snap) => {
+			if (cancelled) return;
+			if (!snap.exists()) {
+				cb(DEFAULT_NAV_ICONS);
+				return;
+			}
+			const d = snap.data();
+			cb({
+				home: d.home ? sanitizeIconUrl(String(d.home)) : DEFAULT_NAV_ICONS.home,
+				quran: d.quran ? sanitizeIconUrl(String(d.quran)) : DEFAULT_NAV_ICONS.quran,
+				listen: d.listen ? sanitizeIconUrl(String(d.listen)) : DEFAULT_NAV_ICONS.listen,
+				library: d.library ? sanitizeIconUrl(String(d.library)) : DEFAULT_NAV_ICONS.library,
+				worship: d.worship ? sanitizeIconUrl(String(d.worship)) : DEFAULT_NAV_ICONS.worship,
+				profile: d.profile ? sanitizeIconUrl(String(d.profile)) : DEFAULT_NAV_ICONS.profile,
+				updatedBy: d.updatedBy ? String(d.updatedBy) : void 0,
+				updatedAt: d.updatedAt instanceof Timestamp ? d.updatedAt.toDate().toISOString() : void 0
+			});
+		}, (error) => {
+			console.warn("Nav icons subscription warning:", error);
+		});
+	});
+	return () => {
+		cancelled = true;
+		unsub?.();
+	};
+}
+async function updateNavIcons(icons) {
+	if (!auth.currentUser || !auth.currentUser.emailVerified) throw new Error("Verified admin authentication required");
+	const path = "appConfig/navIcons";
+	const payload = {
+		home: sanitizeIconUrl(icons.home || DEFAULT_NAV_ICONS.home || ""),
+		quran: sanitizeIconUrl(icons.quran || DEFAULT_NAV_ICONS.quran || ""),
+		listen: sanitizeIconUrl(icons.listen || DEFAULT_NAV_ICONS.listen || ""),
+		library: sanitizeIconUrl(icons.library || DEFAULT_NAV_ICONS.library || ""),
+		worship: sanitizeIconUrl(icons.worship || DEFAULT_NAV_ICONS.worship || ""),
+		profile: sanitizeIconUrl(icons.profile || DEFAULT_NAV_ICONS.profile || ""),
+		updatedBy: auth.currentUser.uid,
+		updatedAt: serverTimestamp()
+	};
+	try {
+		await setDoc(doc(db, "appConfig", "navIcons"), payload);
+	} catch (error) {
+		handleFirestoreError(error, "write", path);
+	}
+}
 var DEFAULT_APP_UPDATE_CONFIG = {
 	enabled: false,
 	forceUpdate: false,
@@ -62284,8 +62497,9 @@ async function resolveGeoLocation() {
 async function recordSiteVisit(lang) {
 	try {
 		if (!await connectionReadyPromise) return;
-		if (sessionStorage.getItem("nour_visit_logged") === "1") return;
-		sessionStorage.setItem("nour_visit_logged", "1");
+		const visitSessionKey = `nour_visit_logged_${CURRENT_APP_VERSION}_2`;
+		if (sessionStorage.getItem(visitSessionKey) === "1") return;
+		sessionStorage.setItem(visitSessionKey, "1");
 		const w = typeof window !== "undefined" ? window.innerWidth : 1200;
 		const deviceType = w < 768 ? "mobile" : w < 1024 ? "tablet" : "desktop";
 		const geo = await resolveGeoLocation();
@@ -62299,6 +62513,8 @@ async function recordSiteVisit(lang) {
 			deviceType,
 			language: lang,
 			path: rawPath.slice(0, 120),
+			appVersion: CURRENT_APP_VERSION.slice(0, 32),
+			buildNumber: 2,
 			createdAt: serverTimestamp()
 		});
 	} catch {}
@@ -62312,6 +62528,8 @@ async function fetchAdminAnalytics() {
 			visits: visitsSnap.docs.map((d) => {
 				const data = d.data();
 				const ts = data.createdAt instanceof Timestamp ? data.createdAt.toDate().toISOString() : (/* @__PURE__ */ new Date()).toISOString();
+				const appVersion = typeof data.appVersion === "string" && data.appVersion.trim() ? data.appVersion.trim().slice(0, 32) : void 0;
+				const buildNumber = typeof data.buildNumber === "number" && Number.isFinite(data.buildNumber) && data.buildNumber >= 1 ? Math.round(data.buildNumber) : void 0;
 				return {
 					visitId: String(data.visitId || d.id),
 					country: String(data.country || "Unknown"),
@@ -62320,6 +62538,8 @@ async function fetchAdminAnalytics() {
 					deviceType: data.deviceType === "mobile" || data.deviceType === "tablet" ? data.deviceType : "desktop",
 					language: data.language === "en" ? "en" : "ar",
 					path: String(data.path || "/"),
+					...appVersion ? { appVersion } : {},
+					...buildNumber !== void 0 ? { buildNumber } : {},
 					createdAt: ts
 				};
 			}),
@@ -63467,6 +63687,30 @@ var ErrorBoundary = class extends import_react.Component {
 		return this.props.children;
 	}
 };
+// src/components/GoogleBrandIcon.tsx
+var GoogleBrandIcon = ({ className = "w-4 h-4" }) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("svg", {
+	viewBox: "0 0 24 24",
+	className,
+	"aria-hidden": "true",
+	children: [
+		/* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", {
+			fill: "#4285F4",
+			d: "M23.745 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-8.97Z"
+		}),
+		/* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", {
+			fill: "#34A853",
+			d: "M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z"
+		}),
+		/* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", {
+			fill: "#FBBC05",
+			d: "M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z"
+		}),
+		/* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", {
+			fill: "#EA4335",
+			d: "M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"
+		})
+	]
+});
 // src/components/AuthFlow.tsx
 var SPLASH_EMBLEM$2 = "/src/assets/images/nour_logo.png";
 var ONBOARDING_IMAGES = [
@@ -63474,19 +63718,33 @@ var ONBOARDING_IMAGES = [
 	"/src/assets/images/onboarding_listen_art_1795615769269.jpg",
 	"/src/assets/images/onboarding_memorize_art_1795615768961.jpg"
 ];
-var AuthFlow = ({ stage, lang, theme, initialEmail = "", onToggleLang, onToggleTheme, onChangeStage, onGuestContinue }) => {
+var AuthFlow = ({ stage, lang, theme, initialEmail = "", initialAuthMode = "login", initialAuthError = null, onToggleLang, onToggleTheme, onChangeStage, onGuestContinue, onOpenPrivacyPolicy }) => {
 	const copy = t(lang);
 	const [slideIdx, setSlideIdx] = (0, import_react.useState)(0);
-	const [mode, setMode] = (0, import_react.useState)("login");
+	const [mode, setMode] = (0, import_react.useState)(initialAuthMode);
 	const [name, setName] = (0, import_react.useState)("");
 	const [email, setEmail] = (0, import_react.useState)(initialEmail);
 	const [password, setPassword] = (0, import_react.useState)("");
+	const [confirmPassword, setConfirmPassword] = (0, import_react.useState)("");
 	const [showPass, setShowPass] = (0, import_react.useState)(false);
 	const [acceptedTerms, setAcceptedTerms] = (0, import_react.useState)(false);
 	const [busy, setBusy] = (0, import_react.useState)(false);
+	const [googleBusy, setGoogleBusy] = (0, import_react.useState)(false);
 	const [resetCooldown, setResetCooldown] = (0, import_react.useState)(0);
 	const [resetSentTo, setResetSentTo] = (0, import_react.useState)(null);
-	const [feedback, setFeedback] = (0, import_react.useState)(null);
+	const [feedback, setFeedback] = (0, import_react.useState)(initialAuthError ? {
+		type: "error",
+		text: initialAuthError
+	} : null);
+	(0, import_react.useEffect)(() => {
+		setMode(initialAuthMode);
+	}, [initialAuthMode]);
+	(0, import_react.useEffect)(() => {
+		if (initialAuthError) setFeedback({
+			type: "error",
+			text: initialAuthError
+		});
+	}, [initialAuthError]);
 	(0, import_react.useEffect)(() => {
 		if (initialEmail && !email) setEmail(initialEmail);
 	}, [initialEmail, email]);
@@ -63561,15 +63819,40 @@ var AuthFlow = ({ stage, lang, theme, initialEmail = "", onToggleLang, onToggleT
 					text: lang === "ar" ? `تم إرسال رابط استعادة كلمة المرور من «نور» إلى ${cleanEmail}. تحقق من البريد الوارد أو مجلد الرسائل غير المرغوب فيها (Spam).` : `A Nour password reset link has been sent to ${cleanEmail}. Check your inbox or Spam folder.`
 				});
 			} else if (mode === "signup") {
-				if (!acceptedTerms) {
+				const trimmedName = name.trim();
+				if (trimmedName.length < 2) {
 					setFeedback({
 						type: "error",
-						text: lang === "ar" ? "يرجى الموافقة على شروط الاستخدام أولاً." : "Please accept the terms first."
+						text: lang === "ar" ? "يرجى إدخال الاسم الكامل (حرفان على الأقل)." : "Please enter your full name (at least 2 characters)."
 					});
 					setBusy(false);
 					return;
 				}
-				const res = await signUpEmail(name.trim() || (lang === "ar" ? "قارئ نور" : "Nour Reader"), cleanEmail, password, lang);
+				if (password.length < 6) {
+					setFeedback({
+						type: "error",
+						text: lang === "ar" ? "كلمة المرور يجب أن تتكون من ٦ أحرف على الأقل." : "Password must be at least 6 characters."
+					});
+					setBusy(false);
+					return;
+				}
+				if (password !== confirmPassword) {
+					setFeedback({
+						type: "error",
+						text: lang === "ar" ? "كلمتا المرور غير متطابقتين، يرجى التأكد." : "Passwords do not match."
+					});
+					setBusy(false);
+					return;
+				}
+				if (!acceptedTerms) {
+					setFeedback({
+						type: "error",
+						text: lang === "ar" ? "يرجى الموافقة على شروط الاستخدام وسياسة الخصوصية أولاً." : "Please accept the terms and privacy policy first."
+					});
+					setBusy(false);
+					return;
+				}
+				const res = await signUpEmail(trimmedName, cleanEmail, password, lang);
 				if (res.verificationSent) setFeedback({
 					type: "info",
 					text: lang === "ar" ? "تم إنشاء الحساب وإرسال رسالة التأكيد باسم «نور» إلى بريدك الإلكتروني." : "Account created! A Nour verification email has been sent."
@@ -63590,19 +63873,19 @@ var AuthFlow = ({ stage, lang, theme, initialEmail = "", onToggleLang, onToggleT
 	};
 	const handleGoogle = async () => {
 		setFeedback(null);
-		setBusy(true);
+		setGoogleBusy(true);
 		try {
-			await signInGoogle();
+			await signInGoogle(lang);
 		} catch (err) {
 			const code = err?.code || "";
 			const msg = err instanceof Error ? err.message : String(err);
-			if (code === "auth/popup-closed-by-user" || code === "auth/cancelled-popup-request" || msg.includes("popup-closed-by-user") || msg.includes("cancelled-popup-request")) return;
+			if (code === "auth/cancelled-popup-request" || msg.includes("cancelled-popup-request")) return;
 			setFeedback({
 				type: "error",
 				text: mapFirebaseAuthError(err, lang)
 			});
 		} finally {
-			setBusy(false);
+			setGoogleBusy(false);
 		}
 	};
 	if (stage === "splash") return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
@@ -63825,6 +64108,10 @@ var AuthFlow = ({ stage, lang, theme, initialEmail = "", onToggleLang, onToggleT
 							className: `rounded-xl px-4 py-3 text-xs font-medium border flex items-start gap-2.5 ${feedback.type === "error" ? "bg-red-500/10 border-red-500/30 text-red-700 dark:text-red-300" : "bg-[#0f6b4f]/10 border-[#0f6b4f]/30 text-[#0f6b4f] dark:text-[#34d399]"}`,
 							children: [feedback.type === "info" && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(MailCheck, { className: "w-4 h-4 shrink-0 mt-0.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: feedback.text })]
 						}),
+						mode === "signup" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "rounded-2xl bg-[#0f6b4f]/8 border border-[#0f6b4f]/20 px-3.5 py-2.5 flex items-start gap-2.5 text-[11px] text-[#0f6b4f] dark:text-[#34d399]",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ShieldCheck, { className: "w-4 h-4 shrink-0 mt-0.5 text-[#c9a44c]" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: lang === "ar" ? "حسابك يفتح لك المزامنة السحابية للختمة والعلامات، المساعد الذكي «نور» (١٠ نقاط يومياً)، والدعم المباشر." : "Your account unlocks cloud sync, Nour Smart Assistant (10 pts/day), and live support." })]
+						}),
 						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("form", {
 							onSubmit: handleSubmit,
 							className: "space-y-3.5",
@@ -63837,8 +64124,11 @@ var AuthFlow = ({ stage, lang, theme, initialEmail = "", onToggleLang, onToggleT
 									}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
 										type: "text",
 										required: true,
+										minLength: 2,
+										maxLength: 80,
 										value: name,
 										onChange: (e) => setName(e.target.value),
+										placeholder: lang === "ar" ? "مثال: محمد عبدالله" : "e.g. Muhammad Ali",
 										className: "w-full min-h-[44px] px-3.5 rounded-xl bg-[#f7f3ea] dark:bg-[#0b1411] border border-[#0f6b4f]/20 dark:border-[#c9a44c]/20 text-sm focus:outline-none focus:border-[#0f6b4f]"
 									})]
 								}),
@@ -63880,18 +64170,47 @@ var AuthFlow = ({ stage, lang, theme, initialEmail = "", onToggleLang, onToggleT
 												children: showPass ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(EyeOff, { className: "w-4 h-4" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Eye, { className: "w-4 h-4" })
 											})]
 										})]
-									}), mode === "signup" && password.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-										className: "space-y-1",
-										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-											className: "flex items-center justify-between text-[11px] text-[#5c6862] dark:text-[#98a69f]",
-											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: copy.passwordStrength }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: passwordStrength >= 3 ? copy.strong : passwordStrength === 2 ? copy.medium : copy.weak })]
-										}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-											className: "grid grid-cols-3 gap-1.5 h-1.5",
+									}), mode === "signup" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+										className: "space-y-2.5 pt-1",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
+											className: "block space-y-1",
+											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+												className: "text-xs font-semibold",
+												children: lang === "ar" ? "تأكيد كلمة المرور" : "Confirm Password"
+											}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+												type: showPass ? "text" : "password",
+												required: true,
+												minLength: 6,
+												value: confirmPassword,
+												onChange: (e) => setConfirmPassword(e.target.value),
+												className: "w-full min-h-[44px] px-3.5 rounded-xl bg-[#f7f3ea] dark:bg-[#0b1411] border border-[#0f6b4f]/20 dark:border-[#c9a44c]/20 text-sm focus:outline-none focus:border-[#0f6b4f]"
+											})]
+										}), (password.length > 0 || confirmPassword.length > 0) && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+											className: "space-y-1.5",
 											children: [
-												1,
-												2,
-												3
-											].map((step) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", { className: `rounded-full ${passwordStrength >= step ? passwordStrength >= 3 ? "bg-[#0f6b4f]" : passwordStrength === 2 ? "bg-[#c9a44c]" : "bg-red-500" : "bg-[#0f6b4f]/15"}` }, step))
+												/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+													className: "flex items-center justify-between text-[11px] text-[#5c6862] dark:text-[#98a69f]",
+													children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: copy.passwordStrength }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: passwordStrength >= 3 ? copy.strong : passwordStrength === 2 ? copy.medium : copy.weak })]
+												}),
+												/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+													className: "grid grid-cols-3 gap-1.5 h-1.5",
+													children: [
+														1,
+														2,
+														3
+													].map((step) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", { className: `rounded-full ${passwordStrength >= step ? passwordStrength >= 3 ? "bg-[#0f6b4f]" : passwordStrength === 2 ? "bg-[#c9a44c]" : "bg-red-500" : "bg-[#0f6b4f]/15"}` }, step))
+												}),
+												/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+													className: "flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px]",
+													children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+														className: password.length >= 6 ? "text-[#0f6b4f] dark:text-[#34d399] font-semibold" : "text-[#5c6862]",
+														children: [password.length >= 6 ? "✓ " : "• ", lang === "ar" ? "٦ أحرف على الأقل" : "At least 6 characters"]
+													}), confirmPassword.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+														className: password === confirmPassword ? "text-[#0f6b4f] dark:text-[#34d399] font-semibold" : "text-red-500 font-semibold",
+														children: password === confirmPassword ? lang === "ar" ? "✓ متطابقتان" : "✓ Passwords match" : lang === "ar" ? "✕ غير متطابقتين" : "✕ Do not match"
+													})]
+												})
+											]
 										})]
 									})]
 								}),
@@ -63908,16 +64227,29 @@ var AuthFlow = ({ stage, lang, theme, initialEmail = "", onToggleLang, onToggleT
 										children: copy.forgotPassword
 									})
 								}),
-								mode === "signup" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
-									className: "flex items-center gap-2.5 text-xs cursor-pointer py-1",
+								mode === "signup" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "flex items-start gap-2.5 text-xs py-1",
 									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 										type: "button",
 										role: "checkbox",
 										"aria-checked": acceptedTerms,
 										onClick: () => setAcceptedTerms(!acceptedTerms),
-										className: `w-6 h-6 rounded-full border flex items-center justify-center shrink-0 ${acceptedTerms ? "bg-[#0f6b4f] border-[#0f6b4f] text-white" : "border-[#0f6b4f]/30 bg-[#f7f3ea] dark:bg-[#0b1411]"}`,
+										className: `w-6 h-6 rounded-full border flex items-center justify-center shrink-0 mt-0.5 ${acceptedTerms ? "bg-[#0f6b4f] border-[#0f6b4f] text-white" : "border-[#0f6b4f]/30 bg-[#f7f3ea] dark:bg-[#0b1411]"}`,
 										children: acceptedTerms && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Check, { className: "w-3.5 h-3.5" })
-									}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: copy.acceptTerms })]
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+										className: "leading-relaxed",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+											type: "button",
+											onClick: () => setAcceptedTerms(!acceptedTerms),
+											className: "text-start",
+											children: copy.acceptTerms
+										}), onOpenPrivacyPolicy && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [" ", /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+											type: "button",
+											onClick: onOpenPrivacyPolicy,
+											className: "font-bold text-[#0f6b4f] dark:text-[#c9a44c] underline",
+											children: lang === "ar" ? "(سياسة الخصوصية)" : "(Privacy Policy)"
+										})] })]
+									})]
 								}),
 								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 									type: "submit",
@@ -63938,12 +64270,12 @@ var AuthFlow = ({ stage, lang, theme, initialEmail = "", onToggleLang, onToggleT
 							children: copy.backToLogin
 						}) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 							className: "space-y-2.5 pt-2 border-t border-[#0f6b4f]/10 dark:border-[#c9a44c]/15",
-							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 								type: "button",
-								disabled: busy,
+								disabled: busy || googleBusy,
 								onClick: handleGoogle,
-								className: "w-full min-h-[44px] rounded-full border border-[#0f6b4f]/25 dark:border-[#c9a44c]/25 bg-[#f7f3ea] dark:bg-[#0b1411] text-xs font-semibold hover:border-[#0f6b4f] transition-colors",
-								children: copy.continueWithGoogle
+								className: "w-full min-h-[46px] rounded-full border border-[#0f6b4f]/25 dark:border-[#c9a44c]/25 bg-[#f7f3ea] dark:bg-[#0b1411] text-xs font-bold hover:border-[#0f6b4f] disabled:opacity-60 transition-colors flex items-center justify-center gap-2.5",
+								children: [googleBusy ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(LoaderCircle, { className: "w-4 h-4 animate-spin text-[#0f6b4f]" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(GoogleBrandIcon, { className: "w-4 h-4" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: googleBusy ? lang === "ar" ? "جاري تسجيل الدخول عبر Google..." : "Signing in with Google..." : copy.continueWithGoogle })]
 							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 								type: "button",
 								onClick: onGuestContinue,
@@ -65973,7 +66305,7 @@ var Weekday;
 	Weekday[Weekday["Saturday"] = 7] = "Saturday";
 })(Weekday || (Weekday = {}));
 // node_modules/@capacitor/local-notifications/dist/esm/index.js
-var LocalNotifications = registerPlugin("LocalNotifications", { web: () => __vitePreload(() => import("./web-DIuFYksN.js").then((m) => new m.LocalNotificationsWeb()), []) });
+var LocalNotifications = registerPlugin("LocalNotifications", { web: () => __vitePreload(() => import("./web-XZFQDjGw.js").then((m) => new m.LocalNotificationsWeb()), []) });
 // src/services/nourNativeBridge.ts
 var NourNative = registerPlugin("NourNative");
 async function showNativePinnedPrayerBar(options) {
@@ -67785,8 +68117,8 @@ var HomeView = ({ lang, profile, chapters, memorizationItems, lastListened, onOp
 		},
 		...onOpenAiAssistant ? [{
 			id: "ai_assistant",
-			title: lang === "ar" ? "المساعد الذكي" : "Smart Assistant",
-			meta: lang === "ar" ? "عام · أحلام · ديني" : "General · Dreams · Q&A",
+			title: lang === "ar" ? "مساعد نور الذكي" : "Nour Assistant",
+			meta: profile.isGuest ? lang === "ar" ? "لأصحاب الحسابات فقط" : "Account Required" : lang === "ar" ? "تطبيق نور · أحلام · ديني" : "Nour · Dreams · Q&A",
 			Icon: Sparkles,
 			action: () => onOpenAiAssistant()
 		}] : [],
@@ -74635,25 +74967,34 @@ var ProfileView = ({ lang, theme, profile, chapters, bookmarks, flipToSilenceOn 
 	const [name, setName] = (0, import_react.useState)("");
 	const [email, setEmail] = (0, import_react.useState)("");
 	const [password, setPassword] = (0, import_react.useState)("");
+	const [confirmPassword, setConfirmPassword] = (0, import_react.useState)("");
 	const [showPass, setShowPass] = (0, import_react.useState)(false);
 	const [acceptedTerms, setAcceptedTerms] = (0, import_react.useState)(true);
 	const [busyAuth, setBusyAuth] = (0, import_react.useState)(false);
+	const [googleBusy, setGoogleBusy] = (0, import_react.useState)(false);
+	const guestPasswordStrength = (() => {
+		let score = 0;
+		if (password.length >= 8) score++;
+		if (/[A-Z0-9]/.test(password)) score++;
+		if (/[^A-Za-z0-9]/.test(password)) score++;
+		return score;
+	})();
 	const handleUpgradeGoogle = async () => {
 		setAuthNotice(null);
-		setBusyAuth(true);
+		setGoogleBusy(true);
 		try {
-			await signInGoogle();
+			await signInGoogle(lang);
 			setShowAuthModal(false);
 		} catch (err) {
 			const code = err?.code || "";
 			const msg = err instanceof Error ? err.message : String(err);
-			if (code === "auth/popup-closed-by-user" || code === "auth/cancelled-popup-request" || msg.includes("popup-closed-by-user") || msg.includes("cancelled-popup-request")) return;
+			if (code === "auth/cancelled-popup-request" || msg.includes("cancelled-popup-request")) return;
 			setAuthNotice({
 				type: "error",
 				text: mapFirebaseAuthError(err, lang)
 			});
 		} finally {
-			setBusyAuth(false);
+			setGoogleBusy(false);
 		}
 	};
 	const handleGuestEmailAuth = async (e) => {
@@ -74667,12 +75008,35 @@ var ProfileView = ({ lang, theme, profile, chapters, bookmarks, flipToSilenceOn 
 			});
 			return;
 		}
-		if (authMode === "signup" && !acceptedTerms) {
-			setAuthNotice({
-				type: "error",
-				text: lang === "ar" ? "يرجى الموافقة على شروط الاستخدام أولاً." : "Please accept the terms first."
-			});
-			return;
+		if (authMode === "signup") {
+			if (name.trim().length < 2) {
+				setAuthNotice({
+					type: "error",
+					text: lang === "ar" ? "يرجى إدخال الاسم الكامل (حرفان على الأقل)." : "Please enter your full name (at least 2 characters)."
+				});
+				return;
+			}
+			if (password.length < 6) {
+				setAuthNotice({
+					type: "error",
+					text: lang === "ar" ? "كلمة المرور يجب أن تتكون من ٦ أحرف على الأقل." : "Password must be at least 6 characters."
+				});
+				return;
+			}
+			if (password !== confirmPassword) {
+				setAuthNotice({
+					type: "error",
+					text: lang === "ar" ? "كلمتا المرور غير متطابقتين، يرجى التأكد." : "Passwords do not match."
+				});
+				return;
+			}
+			if (!acceptedTerms) {
+				setAuthNotice({
+					type: "error",
+					text: lang === "ar" ? "يرجى الموافقة على شروط الاستخدام أولاً." : "Please accept the terms first."
+				});
+				return;
+			}
 		}
 		setBusyAuth(true);
 		try {
@@ -74687,7 +75051,7 @@ var ProfileView = ({ lang, theme, profile, chapters, bookmarks, flipToSilenceOn 
 				return;
 			}
 			if (authMode === "signup") {
-				const res = await signUpEmail(name.trim() || (lang === "ar" ? "قارئ نور" : "Nour Reader"), cleanEmail, password, lang);
+				const res = await signUpEmail(name.trim(), cleanEmail, password, lang);
 				if (res.verificationSent) {
 					setVerifyCooldown(60);
 					setAuthNotice({
@@ -74983,9 +75347,9 @@ var ProfileView = ({ lang, theme, profile, chapters, bookmarks, flipToSilenceOn 
 						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 							type: "button",
 							onClick: handleUpgradeGoogle,
-							disabled: busyAuth,
-							className: "min-h-[44px] px-4 rounded-full border border-[#0f6b4f]/25 text-xs font-semibold flex items-center gap-2 hover:bg-[#0f6b4f]/10 transition-colors",
-							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(UserCheck, { className: "w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c]" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Google" })]
+							disabled: busyAuth || googleBusy,
+							className: "min-h-[44px] px-4 rounded-full border border-[#0f6b4f]/25 bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 text-xs font-bold flex items-center gap-2 hover:border-[#0f6b4f] disabled:opacity-60 transition-colors",
+							children: [googleBusy ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(LoaderCircle, { className: "w-4 h-4 animate-spin text-[#0f6b4f]" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(GoogleBrandIcon, { className: "w-4 h-4" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Google" })]
 						})]
 					})]
 				}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
@@ -75260,25 +75624,34 @@ var ProfileView = ({ lang, theme, profile, chapters, bookmarks, flipToSilenceOn 
 						children: authMode === "signup" ? lang === "ar" ? "إنشاء حساب جديد وحفظ التقدم سحابياً" : "Create Account & Sync Progress" : authMode === "forgot" ? copy.forgotPassword : copy.signIn
 					}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
 						className: "text-xs text-[#5c6862] dark:text-[#98a69f]",
-						children: authMode === "forgot" ? lang === "ar" ? "أدخل بريدك الإلكتروني لإرسال رابط استعادة كلمة المرور باسم «نور»." : "Enter your email to receive a Nour password reset link." : lang === "ar" ? "يبدأ كل حساب جديد بمساحة مستقلة لحفظ القراءة والعلامات دون التداخل مع الضيف أو أي حساب آخر." : "Every account keeps its own isolated reading history, bookmarks, and khatma progress."
+						children: authMode === "forgot" ? lang === "ar" ? "أدخل بريدك الإلكتروني لإرسال رابط استعادة كلمة المرور باسم «نور»." : "Enter your email to receive a Nour password reset link." : lang === "ar" ? "افتح المساعد الذكي «نور» (١٠ نقاط يومياً) والمزامنة السحابية للختمة والعلامات." : "Unlock Nour Smart Assistant (10 pts/day) and isolated cloud sync for your Khatma and bookmarks."
 					})] }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-						className: "flex p-1 rounded-full bg-[#f7f3ea] dark:bg-[#0b1411] border border-[#0f6b4f]/15",
-						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-							type: "button",
-							onClick: () => {
-								setAuthMode("signup");
-								setAuthNotice(null);
-							},
-							className: `px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors ${authMode === "signup" ? "bg-[#0f6b4f] text-white" : "text-[#5c6862]"}`,
-							children: copy.createAccount
+						className: "flex items-center gap-2",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "flex p-1 rounded-full bg-[#f7f3ea] dark:bg-[#0b1411] border border-[#0f6b4f]/15",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+								type: "button",
+								onClick: () => {
+									setAuthMode("signup");
+									setAuthNotice(null);
+								},
+								className: `px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors ${authMode === "signup" ? "bg-[#0f6b4f] text-white" : "text-[#5c6862]"}`,
+								children: copy.createAccount
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+								type: "button",
+								onClick: () => {
+									setAuthMode("login");
+									setAuthNotice(null);
+								},
+								className: `px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors ${authMode === "login" || authMode === "forgot" ? "bg-[#0f6b4f] text-white" : "text-[#5c6862]"}`,
+								children: copy.signIn
+							})]
 						}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 							type: "button",
-							onClick: () => {
-								setAuthMode("login");
-								setAuthNotice(null);
-							},
-							className: `px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors ${authMode === "login" || authMode === "forgot" ? "bg-[#0f6b4f] text-white" : "text-[#5c6862]"}`,
-							children: copy.signIn
+							onClick: () => setShowAuthModal(false),
+							"aria-label": lang === "ar" ? "إغلاق" : "Close",
+							className: "w-8 h-8 rounded-full border border-[#0f6b4f]/20 flex items-center justify-center hover:bg-[#0f6b4f]/10",
+							children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(X$1, { className: "w-4 h-4" })
 						})]
 					})]
 				}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("form", {
@@ -75293,13 +75666,16 @@ var ProfileView = ({ lang, theme, profile, chapters, bookmarks, flipToSilenceOn 
 							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
 								type: "text",
 								required: true,
+								minLength: 2,
+								maxLength: 80,
 								value: name,
 								onChange: (e) => setName(e.target.value),
+								placeholder: lang === "ar" ? "مثال: محمد عبدالله" : "e.g. Muhammad Ali",
 								className: "w-full min-h-[44px] px-3.5 rounded-xl bg-[#f7f3ea] dark:bg-[#0b1411] border border-[#0f6b4f]/20 text-sm focus:outline-none focus:border-[#0f6b4f]"
 							})]
 						}),
 						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
-							className: `block space-y-1 ${authMode === "forgot" ? "sm:col-span-2" : ""}`,
+							className: `block space-y-1 ${authMode === "forgot" || authMode === "signup" ? "sm:col-span-2" : ""}`,
 							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
 								className: "text-xs font-semibold",
 								children: copy.email
@@ -75335,6 +75711,47 @@ var ProfileView = ({ lang, theme, profile, chapters, bookmarks, flipToSilenceOn 
 								})]
 							})]
 						}),
+						authMode === "signup" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
+							className: "block space-y-1",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+								className: "text-xs font-semibold",
+								children: lang === "ar" ? "تأكيد كلمة المرور" : "Confirm Password"
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+								type: showPass ? "text" : "password",
+								required: true,
+								minLength: 6,
+								value: confirmPassword,
+								onChange: (e) => setConfirmPassword(e.target.value),
+								className: "w-full min-h-[44px] px-3.5 rounded-xl bg-[#f7f3ea] dark:bg-[#0b1411] border border-[#0f6b4f]/20 text-sm focus:outline-none focus:border-[#0f6b4f]"
+							})]
+						}),
+						authMode === "signup" && (password.length > 0 || confirmPassword.length > 0) && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "sm:col-span-2 space-y-1.5",
+							children: [
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "flex items-center justify-between text-[11px] text-[#5c6862] dark:text-[#98a69f]",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: copy.passwordStrength }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: guestPasswordStrength >= 3 ? copy.strong : guestPasswordStrength === 2 ? copy.medium : copy.weak })]
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+									className: "grid grid-cols-3 gap-1.5 h-1.5",
+									children: [
+										1,
+										2,
+										3
+									].map((step) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", { className: `rounded-full ${guestPasswordStrength >= step ? guestPasswordStrength >= 3 ? "bg-[#0f6b4f]" : guestPasswordStrength === 2 ? "bg-[#c9a44c]" : "bg-red-500" : "bg-[#0f6b4f]/15"}` }, step))
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px]",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+										className: password.length >= 6 ? "text-[#0f6b4f] dark:text-[#34d399] font-semibold" : "text-[#5c6862]",
+										children: [password.length >= 6 ? "✓ " : "• ", lang === "ar" ? "٦ أحرف على الأقل" : "At least 6 characters"]
+									}), confirmPassword.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+										className: password === confirmPassword ? "text-[#0f6b4f] dark:text-[#34d399] font-semibold" : "text-red-500 font-semibold",
+										children: password === confirmPassword ? lang === "ar" ? "✓ متطابقتان" : "✓ Passwords match" : lang === "ar" ? "✕ غير متطابقتين" : "✕ Do not match"
+									})]
+								})
+							]
+						}),
 						authMode === "login" && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 							className: "sm:col-span-2 flex justify-end",
 							children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
@@ -75362,7 +75779,7 @@ var ProfileView = ({ lang, theme, profile, chapters, bookmarks, flipToSilenceOn 
 							className: "sm:col-span-2 flex flex-wrap items-center gap-2 pt-1",
 							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 								type: "submit",
-								disabled: busyAuth || authMode === "forgot" && resetCooldown > 0,
+								disabled: busyAuth || googleBusy || authMode === "forgot" && resetCooldown > 0,
 								className: "min-h-[44px] px-6 rounded-full bg-[#0f6b4f] text-white text-xs font-bold hover:bg-[#0a4e39] disabled:opacity-60 transition-colors flex items-center gap-2",
 								children: [busyAuth && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(LoaderCircle, { className: "w-3.5 h-3.5 animate-spin" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: authMode === "signup" ? copy.createAccount : authMode === "forgot" ? resetCooldown > 0 ? lang === "ar" ? `إعادة الإرسال (${resetCooldown}ث)` : `Resend (${resetCooldown}s)` : copy.resetPassword : copy.signIn })]
 							}), authMode === "forgot" ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
@@ -75373,12 +75790,12 @@ var ProfileView = ({ lang, theme, profile, chapters, bookmarks, flipToSilenceOn 
 								},
 								className: "min-h-[44px] px-5 rounded-full border border-[#0f6b4f]/25 text-xs font-semibold hover:bg-[#0f6b4f]/8",
 								children: copy.backToLogin
-							}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+							}) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 								type: "button",
-								disabled: busyAuth,
+								disabled: busyAuth || googleBusy,
 								onClick: handleUpgradeGoogle,
-								className: "min-h-[44px] px-5 rounded-full border border-[#0f6b4f]/25 text-xs font-semibold hover:bg-[#0f6b4f]/8",
-								children: copy.continueWithGoogle
+								className: "min-h-[44px] px-5 rounded-full border border-[#0f6b4f]/25 bg-[#f7f3ea] dark:bg-[#0b1411] text-xs font-bold hover:border-[#0f6b4f] disabled:opacity-60 flex items-center gap-2",
+								children: [googleBusy ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(LoaderCircle, { className: "w-3.5 h-3.5 animate-spin text-[#0f6b4f]" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(GoogleBrandIcon, { className: "w-4 h-4" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: copy.continueWithGoogle })]
 							})]
 						})
 					]
@@ -76573,6 +76990,53 @@ var AdminDashboard = ({ lang, currentAppearance, currentAppUpdate, onExitAdmin }
 	const [customUrlInput, setCustomUrlInput] = (0, import_react.useState)(currentAppearance.backgroundType === "custom_url" ? currentAppearance.backgroundUrl : "");
 	const [savingAppearance, setSavingAppearance] = (0, import_react.useState)(false);
 	const [appearanceNotice, setAppearanceNotice] = (0, import_react.useState)(null);
+	const [navIcons, setNavIcons] = (0, import_react.useState)(DEFAULT_NAV_ICONS);
+	const [draftNavIcons, setDraftNavIcons] = (0, import_react.useState)(DEFAULT_NAV_ICONS);
+	const [savingNavIcons, setSavingNavIcons] = (0, import_react.useState)(false);
+	const [navIconsNotice, setNavIconsNotice] = (0, import_react.useState)(null);
+	(0, import_react.useEffect)(() => {
+		return subscribeToNavIcons((icons) => {
+			setNavIcons(icons);
+			setDraftNavIcons(icons);
+		});
+	}, []);
+	const handleSaveNavIcons = async (target = draftNavIcons) => {
+		setSavingNavIcons(true);
+		setNavIconsNotice(null);
+		try {
+			await updateNavIcons(target);
+			setNavIconsNotice({
+				type: "ok",
+				text: lang === "ar" ? "تم تحديث أيقونات شريط التنقل بنجاح لجميع المستخدمين." : "Navigation icons updated successfully for all users."
+			});
+		} catch (err) {
+			setNavIconsNotice({
+				type: "err",
+				text: err instanceof Error ? err.message : "Failed to save navigation icons"
+			});
+		} finally {
+			setSavingNavIcons(false);
+		}
+	};
+	const handleUploadNavIconFile = async (key, e) => {
+		const file = e.target.files?.[0];
+		if (!file) return;
+		setNavIconsNotice(null);
+		try {
+			const dataUrl = await compressImageFileToDataUrl(file);
+			setDraftNavIcons((prev) => ({
+				...prev,
+				[key]: dataUrl
+			}));
+		} catch (err) {
+			setNavIconsNotice({
+				type: "err",
+				text: err instanceof Error ? err.message : "Unable to process icon image"
+			});
+		} finally {
+			e.target.value = "";
+		}
+	};
 	const [draftUpdate, setDraftUpdate] = (0, import_react.useState)(currentAppUpdate || DEFAULT_APP_UPDATE_CONFIG);
 	const [savingUpdate, setSavingUpdate] = (0, import_react.useState)(false);
 	const [updateNotice, setUpdateNotice] = (0, import_react.useState)(null);
@@ -76696,10 +77160,9 @@ var AdminDashboard = ({ lang, currentAppearance, currentAppUpdate, onExitAdmin }
 		setAuthError(null);
 		setAuthBusy(true);
 		try {
-			await signInGoogle();
+			await signInGoogle(lang);
 		} catch (err) {
-			const code = err?.code || "";
-			if (code === "auth/popup-closed-by-user" || code === "auth/cancelled-popup-request") return;
+			if ((err?.code || "") === "auth/cancelled-popup-request") return;
 			setAuthError(mapFirebaseAuthError(err, lang));
 		} finally {
 			setAuthBusy(false);
@@ -76763,17 +77226,19 @@ var AdminDashboard = ({ lang, currentAppearance, currentAppUpdate, onExitAdmin }
 		}
 	};
 	const handlePublishForcedUpdateNow = () => {
-		const bumpedBuild = Math.max(draftUpdate.minBuildNumber, 3);
-		const bumpedVer = draftUpdate.minVersion.trim() === "1.1.2" ? `1.1.${bumpedBuild}` : draftUpdate.minVersion.trim() || `1.1.${bumpedBuild}`;
+		const cleanMinVer = draftUpdate.minVersion.trim() || "1.1.2";
+		const cleanMinBuild = Math.max(1, Math.round(Number(draftUpdate.minBuildNumber) || 2));
+		const cleanLatestVer = draftUpdate.latestVersion.trim() || "1.1.2";
 		const next = {
 			...draftUpdate,
 			enabled: true,
 			forceUpdate: true,
-			minBuildNumber: bumpedBuild,
-			minVersion: bumpedVer,
-			latestVersion: draftUpdate.latestVersion.trim() === "1.1.2" ? bumpedVer : draftUpdate.latestVersion.trim() || bumpedVer
+			minBuildNumber: cleanMinBuild,
+			minVersion: cleanMinVer,
+			latestVersion: cleanLatestVer
 		};
-		handleSaveAppUpdate(next, lang === "ar" ? `تم نشر التحديث الإجباري الآن (البناء المطلوب ${formatNumber(bumpedBuild, lang)}) لجميع النسخ الأقدم.` : `Forced update published (min build ${bumpedBuild}) for all older versions.`);
+		const blocksCurrent = doesAppRequireUpdate(next);
+		handleSaveAppUpdate(next, blocksCurrent ? lang === "ar" ? `تم نشر التحديث الإجباري الآن لجميع النسخ الأقدم من v${cleanMinVer} (بناء ${formatNumber(cleanMinBuild, lang)}) بما فيها النسخة الحالية.` : `Forced update published for all builds below v${cleanMinVer} (build ${cleanMinBuild}), including current.` : lang === "ar" ? `تم نشر التحديث الإجباري للنسخ الأقدم فقط (< v${cleanMinVer} · بناء < ${formatNumber(cleanMinBuild, lang)}) دون التأثير على النسخ الجديدة.` : `Forced update published for older versions only (< v${cleanMinVer}, build < ${cleanMinBuild}).`);
 	};
 	const handleDisableForcedUpdate = () => {
 		const next = {
@@ -76996,6 +77461,46 @@ var AdminDashboard = ({ lang, currentAppearance, currentAppUpdate, onExitAdmin }
 			en: filteredVisits.filter((v) => v.language === "en").length
 		};
 	}, [filteredVisits]);
+	const versionStats = (0, import_react.useMemo)(() => {
+		const map = /* @__PURE__ */ new Map();
+		let legacyCount = 0;
+		visits.forEach((v) => {
+			if (!v.appVersion) {
+				legacyCount += 1;
+				return;
+			}
+			const version = v.appVersion.trim();
+			const buildNumber = v.buildNumber ?? 1;
+			const key = `${version}::${buildNumber}`;
+			const cmp = compareSemver(version, CURRENT_APP_VERSION);
+			const isCurrent = cmp === 0 && buildNumber === 2;
+			const isOlder = cmp < 0 || cmp === 0 && buildNumber < 2;
+			const isNewer = cmp > 0 || cmp === 0 && buildNumber > 2;
+			const prev = map.get(key);
+			if (!prev) map.set(key, {
+				key,
+				version,
+				buildNumber,
+				count: 1,
+				lastSeen: v.createdAt,
+				isCurrent,
+				isOlder,
+				isNewer
+			});
+			else {
+				prev.count += 1;
+				if (v.createdAt > prev.lastSeen) prev.lastSeen = v.createdAt;
+			}
+		});
+		return {
+			detected: Array.from(map.values()).sort((a, b) => {
+				const cmp = compareSemver(b.version, a.version);
+				if (cmp !== 0) return cmp;
+				return b.buildNumber - a.buildNumber;
+			}),
+			legacyCount
+		};
+	}, [visits]);
 	const dailySeries = (0, import_react.useMemo)(() => {
 		const days = [];
 		for (let i = 6; i >= 0; i--) {
@@ -77147,12 +77652,15 @@ var AdminDashboard = ({ lang, currentAppearance, currentAppUpdate, onExitAdmin }
 				}),
 				!checkingAuth && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 					className: "space-y-3",
-					children: [!user ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+					children: [!user ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 						type: "button",
 						disabled: authBusy,
 						onClick: handleAdminGoogleLogin,
-						className: "w-full min-h-[46px] rounded-full bg-[#0f6b4f] text-white text-xs font-bold hover:bg-[#0a4e39] transition-colors",
-						children: lang === "ar" ? "فتح القفل بحساب Google للمشرف" : "Unlock with Admin Google Account"
+						className: "w-full min-h-[46px] rounded-full bg-[#0f6b4f] text-white text-xs font-bold hover:bg-[#0a4e39] disabled:opacity-60 transition-colors flex items-center justify-center gap-2.5",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+							className: "w-5 h-5 rounded-full bg-white flex items-center justify-center shrink-0",
+							children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(GoogleBrandIcon, { className: "w-3.5 h-3.5" })
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: lang === "ar" ? "فتح القفل بحساب Google للمشرف" : "Unlock with Admin Google Account" })]
 					}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("form", {
 						onSubmit: handleAdminEmailLogin,
 						className: "space-y-2.5 pt-2 border-t border-[#0f6b4f]/10",
@@ -77215,6 +77723,11 @@ var AdminDashboard = ({ lang, currentAppearance, currentAppUpdate, onExitAdmin }
 			id: "appearance",
 			labelAr: "خلفية التطبيق",
 			labelEn: "Appearance"
+		},
+		{
+			id: "navIcons",
+			labelAr: "أيقونات شريط التنقل",
+			labelEn: "Nav Icons"
 		},
 		{
 			id: "updates",
@@ -78122,6 +78635,140 @@ var AdminDashboard = ({ lang, currentAppearance, currentAppUpdate, onExitAdmin }
 						})
 					]
 				}),
+				activeTab === "navIcons" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					className: "rounded-3xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-6 space-y-5",
+					children: [
+						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "flex flex-wrap items-center justify-between gap-3",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("h2", {
+								className: "text-base font-bold flex items-center gap-2",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Image$1, { className: "w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c]" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: lang === "ar" ? "تخصيص أيقونات شريط التنقل" : "Customize Navigation Icons" })]
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+								className: "text-xs text-[#5c6862] dark:text-[#98a69f]",
+								children: lang === "ar" ? "قم بتغيير أيقونات شريط التنقل السفلي والجانبي (الرئيسية، المصحف، الاستماع، المكتبة، العبادات، الملف الشخصي) لجميع المستخدمين." : "Customize icons for Home, Quran, Listen, Library, Worship, and Profile across all visitors."
+							})] }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+								type: "button",
+								onClick: () => setDraftNavIcons(DEFAULT_NAV_ICONS),
+								className: "min-h-[38px] px-4 rounded-full border border-[#0f6b4f]/20 text-xs font-semibold hover:bg-[#0f6b4f]/8",
+								children: lang === "ar" ? "استعادة الافتراضي" : "Reset Default"
+							})]
+						}),
+						navIconsNotice && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+							className: `rounded-xl px-4 py-2.5 text-xs font-semibold border ${navIconsNotice.type === "ok" ? "bg-[#0f6b4f]/12 border-[#0f6b4f]/30 text-[#0f6b4f] dark:text-[#34d399]" : "bg-red-500/10 border-red-500/30 text-red-600 dark:text-red-300"}`,
+							children: navIconsNotice.text
+						}),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+							className: "grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4",
+							children: [
+								{
+									key: "home",
+									labelAr: "الرئيسية (Home)",
+									labelEn: "Home Tab"
+								},
+								{
+									key: "quran",
+									labelAr: "المصحف (Quran)",
+									labelEn: "Quran Tab"
+								},
+								{
+									key: "listen",
+									labelAr: "التلاوات والاستماع (Listen)",
+									labelEn: "Listen Tab"
+								},
+								{
+									key: "library",
+									labelAr: "المكتبة (Library)",
+									labelEn: "Library Tab"
+								},
+								{
+									key: "worship",
+									labelAr: "العبادات والأذكار (Worship)",
+									labelEn: "Worship Tab"
+								},
+								{
+									key: "profile",
+									labelAr: "الملف الشخصي (Profile)",
+									labelEn: "Profile Tab"
+								}
+							].map((item) => {
+								const currentUrl = draftNavIcons[item.key] || DEFAULT_NAV_ICONS[item.key];
+								return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "rounded-2xl border border-[#0f6b4f]/15 bg-[#f7f3ea]/70 dark:bg-[#0b1411]/70 p-4 space-y-3",
+									children: [
+										/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+											className: "flex items-center justify-between gap-2",
+											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+												className: "text-xs font-bold",
+												children: lang === "ar" ? item.labelAr : item.labelEn
+											}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+												type: "button",
+												onClick: () => setDraftNavIcons((prev) => ({
+													...prev,
+													[item.key]: DEFAULT_NAV_ICONS[item.key]
+												})),
+												className: "text-[11px] font-semibold text-[#5c6862] hover:text-[#0f6b4f]",
+												children: lang === "ar" ? "افتراضي" : "Default"
+											})]
+										}),
+										/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+											className: "flex items-center gap-3",
+											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+												className: "w-14 h-14 rounded-2xl bg-[#fdfaf3] dark:bg-[#13201b] border border-[#c9a44c]/40 p-2 flex items-center justify-center shrink-0 shadow-sm",
+												children: currentUrl ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("img", {
+													src: currentUrl,
+													alt: "",
+													referrerPolicy: "no-referrer",
+													className: "w-full h-full object-contain"
+												}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+													className: "text-[10px] text-[#5c6862]",
+													children: "No Icon"
+												})
+											}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+												className: "space-y-2 flex-1 min-w-0",
+												children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
+													className: "min-h-[36px] px-3 rounded-xl border border-[#0f6b4f]/25 text-[11px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer hover:bg-[#0f6b4f]/8",
+													children: [
+														/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Upload, { className: "w-3.5 h-3.5 text-[#0f6b4f] dark:text-[#c9a44c]" }),
+														/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+															className: "truncate",
+															children: lang === "ar" ? "رفع أيقونة" : "Upload"
+														}),
+														/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+															type: "file",
+															accept: "image/png,image/jpeg,image/webp",
+															onChange: (e) => void handleUploadNavIconFile(item.key, e),
+															className: "sr-only"
+														})
+													]
+												})
+											})]
+										}),
+										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+											type: "url",
+											value: currentUrl,
+											onChange: (e) => {
+												const val = e.target.value;
+												setDraftNavIcons((prev) => ({
+													...prev,
+													[item.key]: val
+												}));
+											},
+											placeholder: "https://... or /src/...",
+											className: "w-full min-h-[36px] px-3 rounded-xl bg-[#f7f3ea] dark:bg-[#0b1411] border border-[#0f6b4f]/20 text-[11px]"
+										})
+									]
+								}, item.key);
+							})
+						}),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+							type: "button",
+							disabled: savingNavIcons,
+							onClick: () => void handleSaveNavIcons(),
+							className: "min-h-[46px] px-6 rounded-full bg-[#0f6b4f] text-white text-xs font-bold flex items-center gap-2 hover:bg-[#0a4e39] disabled:opacity-60 transition-colors",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Check, { className: "w-4 h-4" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: savingNavIcons ? lang === "ar" ? "جاري حفظ الأيقونات..." : "Saving Icons..." : lang === "ar" ? "حفظ وتطبيق أيقونات التنقل لجميع المستخدمين" : "Save & Apply Nav Icons for All Users" })]
+						})
+					]
+				}),
 				activeTab === "updates" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 					className: "rounded-3xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-6 space-y-6",
 					children: [
@@ -78176,6 +78823,161 @@ var AdminDashboard = ({ lang, currentAppearance, currentAppUpdate, onExitAdmin }
 										})]
 									}),
 									/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+										className: "rounded-2xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/15 p-3.5 space-y-2.5",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+											className: "flex flex-wrap items-center justify-between gap-2",
+											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+												className: "text-xs font-bold",
+												children: lang === "ar" ? "النسخ المرصودة فعلياً لدى المستخدمين:" : "Live Detected App Versions from Users:"
+											}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+												className: "text-[11px] text-[#5c6862] dark:text-[#98a69f]",
+												children: lang === "ar" ? `من آخر ${formatNumber(visits.length, lang)} زيارة` : `From last ${visits.length} visits`
+											})]
+										}), versionStats.detected.length === 0 && versionStats.legacyCount === 0 ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+											className: "text-[11px] text-[#5c6862] dark:text-[#98a69f]",
+											children: lang === "ar" ? "لم تُسجَّل زيارات برقم الإصدار بعد؛ ستظهر هنا تلقائياً عند دخول المستخدمين." : "No version-tagged visits recorded yet; active versions will appear here automatically."
+										}) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+											className: "space-y-2",
+											children: [versionStats.detected.map((ver) => {
+												const bumpNextPatch = (raw) => {
+													const parts = raw.replace(/^v/i, "").split(".").map((n) => parseInt(n, 10) || 0);
+													return `${parts[0] ?? 1}.${parts[1] ?? 0}.${(parts[2] ?? 0) + 1}`;
+												};
+												const blockThisAndOlderMinVer = compareSemver(ver.version, "1.1.2") === 0 ? "1.1.2" : bumpNextPatch(ver.version);
+												const blockThisAndOlderMinBuild = compareSemver(ver.version, "1.1.2") === 0 ? ver.buildNumber + 1 : Math.max(1, ver.buildNumber);
+												return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+													className: "flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white/75 dark:bg-[#13201b] border border-[#0f6b4f]/15 px-3 py-2",
+													children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+														className: "flex flex-wrap items-center gap-2 text-xs",
+														children: [
+															/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+																className: "font-bold tabular-nums",
+																children: [
+																	"v",
+																	ver.version,
+																	" ·",
+																	" ",
+																	lang === "ar" ? `بناء ${formatNumber(ver.buildNumber, lang)}` : `B${ver.buildNumber}`
+																]
+															}),
+															/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																className: `px-2 py-0.5 rounded-full text-[10px] font-bold border ${ver.isOlder ? "bg-amber-500/15 border-amber-500/35 text-amber-700 dark:text-amber-300" : ver.isCurrent ? "bg-[#0f6b4f]/12 border-[#0f6b4f]/30 text-[#0f6b4f] dark:text-[#34d399]" : "bg-sky-500/12 border-sky-500/30 text-sky-700 dark:text-sky-300"}`,
+																children: ver.isOlder ? lang === "ar" ? "أقدم من الحالية" : "Older" : ver.isCurrent ? lang === "ar" ? "الحالية" : "Current" : lang === "ar" ? "أحدث" : "Newer"
+															}),
+															/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																className: "text-[11px] text-[#5c6862] dark:text-[#98a69f] tabular-nums",
+																children: lang === "ar" ? `${formatNumber(ver.count, lang)} زيارة` : `${ver.count} visits`
+															})
+														]
+													}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+														className: "flex flex-wrap items-center gap-1.5",
+														children: [ver.isOlder && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+															type: "button",
+															onClick: () => setDraftUpdate((prev) => ({
+																...prev,
+																minVersion: blockThisAndOlderMinVer,
+																minBuildNumber: blockThisAndOlderMinBuild,
+																latestVersion: "1.1.2"
+															})),
+															className: "px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-500/15 border border-amber-500/40 text-amber-800 dark:text-amber-300 hover:bg-amber-500/25",
+															children: lang === "ar" ? "حجب هذه وما قبلها" : "Block this & older"
+														}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+															type: "button",
+															onClick: () => setDraftUpdate((prev) => ({
+																...prev,
+																minVersion: ver.version,
+																minBuildNumber: ver.buildNumber,
+																latestVersion: "1.1.2"
+															})),
+															className: "px-2.5 py-1 rounded-full text-[11px] font-bold bg-[#0f6b4f]/10 border border-[#0f6b4f]/30 text-[#0f6b4f] dark:text-[#34d399] hover:bg-[#0f6b4f]/20",
+															children: lang === "ar" ? "حجب الأقدم منها فقط" : "Block strictly older"
+														})]
+													})]
+												}, ver.key);
+											}), versionStats.legacyCount > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+												className: "flex flex-wrap items-center justify-between gap-2 rounded-xl bg-amber-500/8 border border-amber-500/25 px-3 py-2",
+												children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+													className: "flex flex-wrap items-center gap-2 text-xs",
+													children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+														className: "font-bold text-amber-800 dark:text-amber-300",
+														children: lang === "ar" ? "نسخ قديمة سابقة (بدون رقم إصدار مسجّل)" : "Legacy Builds (No version telemetry)"
+													}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+														className: "text-[11px] text-[#5c6862] dark:text-[#98a69f] tabular-nums",
+														children: lang === "ar" ? `${formatNumber(versionStats.legacyCount, lang)} زيارة` : `${versionStats.legacyCount} visits`
+													})]
+												}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+													type: "button",
+													onClick: () => setDraftUpdate((prev) => ({
+														...prev,
+														minVersion: "1.1.2",
+														minBuildNumber: 2,
+														latestVersion: "1.1.2"
+													})),
+													className: "px-2.5 py-1 rounded-full text-[11px] font-bold bg-[#0f6b4f] text-white hover:bg-[#0a4e39]",
+													children: lang === "ar" ? `حجبها (< v1.1.2)` : `Block (< v1.1.2)`
+												})]
+											})]
+										})]
+									}),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+										className: "rounded-2xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/15 p-3.5 space-y-2.5",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+											className: "flex flex-wrap items-center justify-between gap-2",
+											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+												className: "text-xs font-bold",
+												children: lang === "ar" ? "اختيار تلقائي للإصدار المستهدف بالتحديث:" : "Quick Target Version Presets:"
+											}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+												className: "text-[11px] text-[#5c6862] dark:text-[#98a69f] tabular-nums",
+												children: lang === "ar" ? `النسخة الحالية: v1.1.2 (بناء ${formatNumber(2, lang)})` : `Current: v1.1.2 (Build 2)`
+											})]
+										}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+											className: "flex flex-wrap gap-2",
+											children: [
+												{
+													labelAr: `حجب الأقدم من الحالية فقط (< v1.1.2 · بناء 2)`,
+													labelEn: `Older than current only (< v1.1.2 · B2)`,
+													minVersion: "1.1.2",
+													minBuildNumber: 2,
+													latestVersion: "1.1.2"
+												},
+												{
+													labelAr: "حجب الأقدم من v1.1.1 (بناء 1+)",
+													labelEn: "Older than v1.1.1 (B1+)",
+													minVersion: "1.1.1",
+													minBuildNumber: 1,
+													latestVersion: "1.1.2"
+												},
+												{
+													labelAr: "حجب v1.0.x فقط (أقل من v1.1.0 · بناء 1+)",
+													labelEn: "Block v1.0.x only (< v1.1.0 · B1+)",
+													minVersion: "1.1.0",
+													minBuildNumber: 1,
+													latestVersion: "1.1.2"
+												},
+												{
+													labelAr: `إجبار الجميع لإصدار أحدث (v1.1.3 · بناء 3)`,
+													labelEn: `Force newer build (v1.1.3 · B3)`,
+													minVersion: `1.1.3`,
+													minBuildNumber: 3,
+													latestVersion: `1.1.3`
+												}
+											].map((preset) => {
+												const active = draftUpdate.minVersion === preset.minVersion && draftUpdate.minBuildNumber === preset.minBuildNumber;
+												return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+													type: "button",
+													onClick: () => setDraftUpdate((prev) => ({
+														...prev,
+														minVersion: preset.minVersion,
+														minBuildNumber: preset.minBuildNumber,
+														latestVersion: preset.latestVersion
+													})),
+													className: `px-3 py-1.5 rounded-full text-[11px] font-bold border transition-colors ${active ? "bg-[#0f6b4f] text-white border-[#0f6b4f]" : "bg-white/70 dark:bg-[#13201b] border-[#0f6b4f]/20 text-[#17211d] dark:text-[#ede7da] hover:border-[#0f6b4f]/50"}`,
+													children: lang === "ar" ? preset.labelAr : preset.labelEn
+												}, preset.labelEn);
+											})
+										})]
+									}),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 										className: "grid grid-cols-1 sm:grid-cols-3 gap-3",
 										children: [
 											/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
@@ -78190,7 +78992,7 @@ var AdminDashboard = ({ lang, currentAppearance, currentAppUpdate, onExitAdmin }
 														...prev,
 														latestVersion: e.target.value
 													})),
-													placeholder: "1.1.3",
+													placeholder: "1.1.2",
 													className: "w-full min-h-[40px] px-3.5 rounded-xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/20 text-xs tabular-nums"
 												})]
 											}),
@@ -78198,7 +79000,7 @@ var AdminDashboard = ({ lang, currentAppearance, currentAppUpdate, onExitAdmin }
 												className: "space-y-1 text-xs",
 												children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
 													className: "font-bold block",
-													children: lang === "ar" ? "أقل إصدار مطلوب" : "Min Required Version"
+													children: lang === "ar" ? "أقل إصدار مسموح (الأقدم يُحجب)" : "Min Allowed Version"
 												}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
 													type: "text",
 													value: draftUpdate.minVersion,
@@ -78206,7 +79008,7 @@ var AdminDashboard = ({ lang, currentAppearance, currentAppUpdate, onExitAdmin }
 														...prev,
 														minVersion: e.target.value
 													})),
-													placeholder: "1.1.3",
+													placeholder: "1.1.2",
 													className: "w-full min-h-[40px] px-3.5 rounded-xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/20 text-xs tabular-nums"
 												})]
 											}),
@@ -78214,7 +79016,7 @@ var AdminDashboard = ({ lang, currentAppearance, currentAppUpdate, onExitAdmin }
 												className: "space-y-1 text-xs",
 												children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
 													className: "font-bold block",
-													children: lang === "ar" ? "رقم البناء المطلوب" : "Min Build Number"
+													children: lang === "ar" ? "أقل رقم بناء مسموح" : "Min Allowed Build"
 												}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 													className: "flex items-center gap-1.5",
 													children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
@@ -78229,18 +79031,15 @@ var AdminDashboard = ({ lang, currentAppearance, currentAppUpdate, onExitAdmin }
 														className: "w-full min-h-[40px] px-3.5 rounded-xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/20 text-xs tabular-nums"
 													}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 														type: "button",
-														onClick: () => setDraftUpdate((prev) => {
-															const nextBuild = Math.max(prev.minBuildNumber, 2) + 1;
-															return {
-																...prev,
-																minBuildNumber: nextBuild,
-																minVersion: `1.1.${nextBuild}`,
-																latestVersion: `1.1.${nextBuild}`
-															};
-														}),
-														title: lang === "ar" ? "رفع رقم البناء +1" : "Bump build +1",
-														className: "min-h-[40px] px-3 rounded-xl border border-[#0f6b4f]/25 text-xs font-bold hover:bg-[#0f6b4f]/10 shrink-0",
-														children: "+1"
+														onClick: () => setDraftUpdate((prev) => ({
+															...prev,
+															minBuildNumber: 2,
+															minVersion: "1.1.2",
+															latestVersion: "1.1.2"
+														})),
+														title: lang === "ar" ? "ضبط على النسخة الحالية لحجب الأقدم فقط" : "Match current build to block older versions only",
+														className: "min-h-[40px] px-2.5 rounded-xl border border-[#0f6b4f]/25 text-[11px] font-bold hover:bg-[#0f6b4f]/10 shrink-0",
+														children: lang === "ar" ? "الحالي" : "Curr"
 													})]
 												})]
 											})
@@ -78370,10 +79169,10 @@ var AdminDashboard = ({ lang, currentAppearance, currentAppUpdate, onExitAdmin }
 							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 								className: "lg:col-span-5 space-y-2.5",
 								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-									className: "flex items-center justify-between text-xs font-bold",
+									className: "flex flex-wrap items-center justify-between gap-2 text-xs font-bold",
 									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: lang === "ar" ? "معاينة شاشة التحديث للمستخدم" : "User Force Update Preview" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-										className: doesAppRequireUpdate(draftUpdate) ? "text-amber-600 dark:text-amber-400" : "text-[#5c6862] dark:text-[#98a69f]",
-										children: doesAppRequireUpdate(draftUpdate) ? lang === "ar" ? "سيظهر للمستخدم الآن" : "Would block current build" : lang === "ar" ? "لن يحجب النسخة الحالية" : "Allows current build"
+										className: doesAppRequireUpdate(draftUpdate) ? "text-amber-600 dark:text-amber-400" : "text-[#0f6b4f] dark:text-[#34d399]",
+										children: doesAppRequireUpdate(draftUpdate) ? lang === "ar" ? `سيحجب حتى النسخة الحالية (v1.1.2)` : `Blocks current build (v1.1.2)` : draftUpdate.enabled && draftUpdate.forceUpdate ? lang === "ar" ? `يحجب الأقدم فقط (< v${draftUpdate.minVersion} · بناء < ${formatNumber(draftUpdate.minBuildNumber, lang)})` : `Blocks older only (< v${draftUpdate.minVersion})` : lang === "ar" ? "التحديث الإجباري غير مفعّل" : "Force update inactive"
 									})]
 								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 									className: "rounded-3xl bg-[#0b1411]/85 p-5 border border-[#c9a44c]/35",
@@ -79147,14 +79946,20 @@ async function buildRequestHeaders() {
 	if (token) headers.Authorization = `Bearer ${token}`;
 	return headers;
 }
-async function fetchAiQuota() {
+async function fetchAiQuota(lang = "ar") {
 	const headers = await buildRequestHeaders();
-	const res = await fetch(`${getApiBaseUrl()}/api/ai/quota`, {
+	const res = await fetch(`${getApiBaseUrl()}/api/ai/quota?lang=${encodeURIComponent(lang)}`, {
 		method: "GET",
 		headers
 	});
-	if (!res.ok) throw new Error(`Quota request failed (${res.status})`);
-	return await res.json();
+	const payload = await res.json().catch(() => ({}));
+	if (!res.ok) {
+		const err = new Error(payload.error || `Quota request failed (${res.status})`);
+		err.status = res.status;
+		err.requiresAuth = Boolean(payload.requiresAuth || res.status === 401);
+		throw err;
+	}
+	return payload;
 }
 async function askNourAssistant(input) {
 	const headers = await buildRequestHeaders();
@@ -79173,15 +79978,16 @@ async function askNourAssistant(input) {
 		const err = new Error(payload.error || (input.lang === "ar" ? "تعذر الحصول على رد المساعد حالياً." : "Unable to reach assistant right now."));
 		err.quota = payload.quota;
 		err.status = res.status;
+		err.requiresAuth = Boolean(payload.requiresAuth || res.status === 401);
 		throw err;
 	}
 	return {
 		answer: String(payload.answer || ""),
 		quota: payload.quota || {
-			dailyLimit: 5,
+			dailyLimit: 10,
 			costPerRequest: 2,
 			pointsUsed: 2,
-			pointsRemaining: 3,
+			pointsRemaining: 8,
 			dateKey: (/* @__PURE__ */ new Date()).toISOString().slice(0, 10),
 			resetAtIso: new Date(Date.now() + 864e5).toISOString()
 		}
@@ -79189,23 +79995,23 @@ async function askNourAssistant(input) {
 }
 // src/components/NourAiAssistantModal.tsx
 var DEFAULT_QUOTA = {
-	dailyLimit: 5,
+	dailyLimit: 10,
 	costPerRequest: 2,
 	pointsUsed: 0,
-	pointsRemaining: 5,
+	pointsRemaining: 10,
 	dateKey: (/* @__PURE__ */ new Date()).toISOString().slice(0, 10),
 	resetAtIso: ""
 };
 var MODE_OPTIONS = [
 	{
 		id: "general",
-		labelAr: "مساعد عام",
-		labelEn: "General Helper",
+		labelAr: "دليل نور والعبادة",
+		labelEn: "Nour & Worship",
 		Icon: Sparkles,
-		hintAr: "مساعد ذكي عام للأفكار، تنظيم الوقت، التفسير المبدئي، والأسئلة اليومية.",
-		hintEn: "General AI helper for daily questions, study, productivity, and guidance.",
-		promptsAr: ["اقترح لي خطة عملية لترتيب يومي بين العمل وقراءة الورد القرآني", "كيف أنمي الخشوع والتركيز أثناء القراءة والصلاة؟"],
-		promptsEn: ["Suggest a daily routine balancing work and Quran reading", "How can I build better focus and khushu during prayer?"]
+		hintAr: "مساعد نور الخاص لشرح ميزات تطبيق نور، تنظيم الختمة والحفظ، وتطوير الخشوع.",
+		hintEn: "Dedicated Nour guide for app features, Khatma planning, memorization, and worship.",
+		promptsAr: ["كيف أستخدم خطة الختمة ونظام المراجعة المتباعدة للحفظ في تطبيق نور؟", "اقترح لي خطة عملية لترتيب يومي مع الورد القرآني والأذكار"],
+		promptsEn: ["How do I use the Khatma plan and spaced-repetition memorization in Nour?", "Suggest a practical daily routine for Quran reading and Adhkar"]
 	},
 	{
 		id: "dream",
@@ -79228,21 +80034,26 @@ var MODE_OPTIONS = [
 		promptsEn: ["What is the virtue and time window of Duha prayer?", "What authentic morning and evening adhkar are recommended daily?"]
 	}
 ];
-var NourAiAssistantModal = ({ open, lang, onClose }) => {
+var NourAiAssistantModal = ({ open, lang, isGuest, onClose, onOpenAuth }) => {
 	const [mode, setMode] = (0, import_react.useState)("general");
 	const [quota, setQuota] = (0, import_react.useState)(DEFAULT_QUOTA);
 	const [loadingQuota, setLoadingQuota] = (0, import_react.useState)(false);
 	const [sending, setSending] = (0, import_react.useState)(false);
+	const [googleBusy, setGoogleBusy] = (0, import_react.useState)(false);
 	const [input, setInput] = (0, import_react.useState)("");
 	const [messages, setMessages] = (0, import_react.useState)([]);
 	const [errorMsg, setErrorMsg] = (0, import_react.useState)(null);
 	const listEndRef = (0, import_react.useRef)(null);
 	(0, import_react.useEffect)(() => {
-		if (!open) return;
+		if (!open || isGuest) return;
 		setErrorMsg(null);
 		setLoadingQuota(true);
-		fetchAiQuota().then((q) => setQuota(q)).catch(() => {}).finally(() => setLoadingQuota(false));
-	}, [open]);
+		fetchAiQuota(lang).then((q) => setQuota(q)).catch(() => {}).finally(() => setLoadingQuota(false));
+	}, [
+		open,
+		isGuest,
+		lang
+	]);
 	(0, import_react.useEffect)(() => {
 		if (!open) return;
 		const onKeyDown = (e) => {
@@ -79262,7 +80073,7 @@ var NourAiAssistantModal = ({ open, lang, onClose }) => {
 		const q = (overrideQuestion ?? input).trim();
 		if (!q || sending) return;
 		if (!hasEnoughPoints) {
-			setErrorMsg(lang === "ar" ? "نفدت نقاطك اليومية (٥ نقاط/يوم، كل سؤال بنقطتين). تتجدد النقاط تلقائياً غداً." : "Your daily points are exhausted (5/day, 2 per request). Points reset tomorrow.");
+			setErrorMsg(lang === "ar" ? "نفدت نقاطك اليومية (١٠ نقاط/يوم، كل سؤال بنقطتين). تتجدد النقاط تلقائياً غداً." : "Your daily points are exhausted (10/day, 2 per request). Points reset tomorrow.");
 			return;
 		}
 		setErrorMsg(null);
@@ -79301,6 +80112,19 @@ var NourAiAssistantModal = ({ open, lang, onClose }) => {
 			setSending(false);
 		}
 	};
+	const handleDirectGoogleSignIn = async () => {
+		if (googleBusy) return;
+		setErrorMsg(null);
+		setGoogleBusy(true);
+		try {
+			await signInGoogle(lang);
+		} catch (err) {
+			if ((err?.code || "") === "auth/cancelled-popup-request") return;
+			setErrorMsg(mapFirebaseAuthError(err, lang));
+		} finally {
+			setGoogleBusy(false);
+		}
+	};
 	return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 		className: "fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4",
 		onClick: onClose,
@@ -79310,44 +80134,89 @@ var NourAiAssistantModal = ({ open, lang, onClose }) => {
 		children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 			className: "w-full max-w-2xl h-[90dvh] sm:h-[82dvh] max-h-[760px] rounded-t-3xl sm:rounded-3xl bg-[#fdfaf3] dark:bg-[#0f1d17] border border-[#c9a44c]/45 shadow-2xl flex flex-col overflow-hidden",
 			onClick: (e) => e.stopPropagation(),
-			children: [
-				/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-					className: "hero-emerald-surface text-[#f7f3ea] px-4 sm:px-5 py-3.5 border-b border-[#c9a44c]/35 flex items-center justify-between gap-3 shrink-0",
-					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-						className: "flex items-center gap-3 min-w-0",
-						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-							className: "w-10 h-10 rounded-2xl bg-[#fdfaf3]/15 border border-[#c9a44c]/60 flex items-center justify-center shrink-0",
-							children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Sparkles, { className: "w-5 h-5 text-[#c9a44c]" })
-						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-							className: "min-w-0",
-							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", {
-								className: "text-sm sm:text-base font-bold truncate",
-								children: lang === "ar" ? "مساعد نور الذكي (عام · أحلام · أسئلة دينية)" : "Nour Smart Assistant (General · Dreams · Q&A)"
-							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-								className: "text-[11px] text-[#e8dcc0] truncate",
-								children: lang === "ar" ? "أداة مساعدة مستقلة بنموذج Gemini المجاني ولا تؤثر على القراءة أو الصلاة" : "Independent helper powered by free Gemini — never interrupts core app features"
-							})]
-						})]
+			children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+				className: "hero-emerald-surface text-[#f7f3ea] px-4 sm:px-5 py-3.5 border-b border-[#c9a44c]/35 flex items-center justify-between gap-3 shrink-0",
+				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					className: "flex items-center gap-3 min-w-0",
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+						className: "w-10 h-10 rounded-2xl bg-[#fdfaf3]/15 border border-[#c9a44c]/60 flex items-center justify-center shrink-0",
+						children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Sparkles, { className: "w-5 h-5 text-[#c9a44c]" })
 					}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-						className: "flex items-center gap-1.5 shrink-0",
-						children: [messages.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-							type: "button",
-							onClick: () => {
-								setMessages([]);
-								setErrorMsg(null);
-							},
-							"aria-label": lang === "ar" ? "مسح المحادثة" : "Clear chat",
-							className: "w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white",
-							children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Trash2, { className: "w-4 h-4" })
-						}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-							type: "button",
-							onClick: onClose,
-							"aria-label": lang === "ar" ? "إغلاق" : "Close",
-							className: "w-9 h-9 rounded-full bg-white/12 border border-white/20 hover:bg-white/25 flex items-center justify-center text-white",
-							children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(X$1, { className: "w-4 h-4" })
+						className: "min-w-0",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", {
+							className: "text-sm sm:text-base font-bold truncate",
+							children: lang === "ar" ? "مساعد نور (تطبيق نور · أحلام · أسئلة دينية)" : "Nour Assistant (App Guide · Dreams · Islamic Q&A)"
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+							className: "text-[11px] text-[#e8dcc0] truncate",
+							children: lang === "ar" ? "مخصص لشرح تطبيق نور، القرآن، العبادات، الأسئلة الدينية، وتفسير الأحلام فقط" : "Dedicated strictly to Nour app guidance, Quran, worship, Islamic Q&A & dreams"
 						})]
 					})]
-				}),
+				}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					className: "flex items-center gap-1.5 shrink-0",
+					children: [messages.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+						type: "button",
+						onClick: () => {
+							setMessages([]);
+							setErrorMsg(null);
+						},
+						"aria-label": lang === "ar" ? "مسح المحادثة" : "Clear chat",
+						className: "w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white",
+						children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Trash2, { className: "w-4 h-4" })
+					}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+						type: "button",
+						onClick: onClose,
+						"aria-label": lang === "ar" ? "إغلاق" : "Close",
+						className: "w-9 h-9 rounded-full bg-white/12 border border-white/20 hover:bg-white/25 flex items-center justify-center text-white",
+						children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(X$1, { className: "w-4 h-4" })
+					})]
+				})]
+			}), isGuest ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+				className: "flex-1 overflow-y-auto px-5 py-7 flex flex-col items-center justify-center text-center space-y-5",
+				children: [
+					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+						className: "w-16 h-16 rounded-full bg-[#0f6b4f]/12 border border-[#c9a44c]/45 flex items-center justify-center",
+						children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Lock, { className: "w-7 h-7 text-[#0f6b4f] dark:text-[#c9a44c]" })
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "space-y-2 max-w-md",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", {
+							className: "text-base sm:text-lg font-bold text-[#17211d] dark:text-[#ede7da]",
+							children: lang === "ar" ? "مساعد نور متاح لأصحاب الحسابات فقط" : "Nour Assistant Requires an Account"
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+							className: "text-xs sm:text-sm text-[#5c6862] dark:text-[#98a69f] leading-relaxed",
+							children: lang === "ar" ? "أنشئ حساباً مجانياً في ثوانٍ أو سجّل الدخول عبر Google لاستخدام مساعد نور والحصول على ١٠ نقاط يومياً (٥ استشارات يومية) مع حفظ رصيدك بأمان." : "Create a free account or sign in with Google to unlock Nour Assistant and receive 10 daily points (5 requests/day)."
+						})]
+					}),
+					errorMsg && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "w-full max-w-sm rounded-2xl border border-red-500/35 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-700 dark:text-red-300 flex items-start gap-2 text-start",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(CircleAlert, { className: "w-4 h-4 shrink-0 mt-0.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: errorMsg })]
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "w-full max-w-sm space-y-2.5 pt-1",
+						children: [
+							onOpenAuth && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+								type: "button",
+								onClick: () => onOpenAuth("signup"),
+								className: "w-full min-h-[46px] px-5 rounded-full bg-[#0f6b4f] text-white text-xs sm:text-sm font-bold flex items-center justify-center gap-2 hover:bg-[#0a4e39] shadow-sm transition-colors",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(UserPlus, { className: "w-4 h-4 text-[#c9a44c]" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: lang === "ar" ? "إنشاء حساب جديد" : "Create Free Account" })]
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+								type: "button",
+								disabled: googleBusy,
+								onClick: handleDirectGoogleSignIn,
+								className: "w-full min-h-[46px] px-5 rounded-full border border-[#0f6b4f]/25 dark:border-[#c9a44c]/30 bg-[#f7f3ea] dark:bg-[#0b1411] text-xs sm:text-sm font-bold flex items-center justify-center gap-2.5 hover:border-[#0f6b4f] disabled:opacity-60 transition-colors",
+								children: [googleBusy ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(LoaderCircle, { className: "w-4 h-4 animate-spin text-[#0f6b4f]" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(GoogleBrandIcon, { className: "w-4 h-4" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: googleBusy ? lang === "ar" ? "جاري الاتصال بـ Google..." : "Connecting to Google..." : lang === "ar" ? "المتابعة عبر حساب Google" : "Continue with Google" })]
+							}),
+							onOpenAuth && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+								type: "button",
+								onClick: () => onOpenAuth("login"),
+								className: "w-full min-h-[40px] px-4 rounded-full text-xs font-bold text-[#0f6b4f] dark:text-[#c9a44c] hover:bg-[#0f6b4f]/8 transition-colors",
+								children: lang === "ar" ? "لدي حساب بالفعل — تسجيل الدخول" : "Already have an account? Sign In"
+							})
+						]
+					})
+				]
+			}) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
 				/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 					className: "px-4 sm:px-5 py-2.5 bg-[#f7f3ea] dark:bg-[#0b1411] border-b border-[#0f6b4f]/12 flex flex-wrap items-center justify-between gap-2 text-xs shrink-0",
 					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
@@ -79452,7 +80321,7 @@ var NourAiAssistantModal = ({ open, lang, onClose }) => {
 							value: input,
 							onChange: (e) => setInput(e.target.value),
 							disabled: sending || !hasEnoughPoints,
-							placeholder: hasEnoughPoints ? lang === "ar" ? "اكتب سؤالك العام أو حلمك أو استفسارك الديني هنا..." : "Type your general, dream, or religious question..." : lang === "ar" ? "استنفدت نقاطك اليومية — تتجدد غداً تلقائياً" : "Daily quota exhausted — resets tomorrow",
+							placeholder: hasEnoughPoints ? lang === "ar" ? "اسأل مساعد نور عن التطبيق أو القرآن أو العبادات أو حلم أو مسألة دينية..." : "Ask Nour Assistant about the app, Quran, worship, dreams, or Islamic Q&A..." : lang === "ar" ? "استنفدت نقاطك اليومية — تتجدد غداً تلقائياً" : "Daily quota exhausted — resets tomorrow",
 							className: "flex-1 px-3.5 py-2.5 rounded-2xl bg-white dark:bg-[#13201b] border border-[#0f6b4f]/20 text-xs sm:text-sm focus:outline-none focus:border-[#0f6b4f] resize-none disabled:opacity-60"
 						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 							type: "submit",
@@ -79463,7 +80332,7 @@ var NourAiAssistantModal = ({ open, lang, onClose }) => {
 						})]
 					})
 				})
-			]
+			] })]
 		})
 	});
 };
@@ -79608,6 +80477,7 @@ function NourRoot() {
 	const [worshipSectionTab, setWorshipSectionTab] = (0, import_react.useState)(null);
 	const [worshipAdhkarTab, setWorshipAdhkarTab] = (0, import_react.useState)(null);
 	const [appearance, setAppearance] = (0, import_react.useState)(DEFAULT_APP_APPEARANCE);
+	const [navIcons, setNavIcons] = (0, import_react.useState)(DEFAULT_NAV_ICONS);
 	const [appUpdateConfig, setAppUpdateConfig] = (0, import_react.useState)(DEFAULT_APP_UPDATE_CONFIG);
 	const [updatingAppNow, setUpdatingAppNow] = (0, import_react.useState)(false);
 	const [showPrayerBoard, setShowPrayerBoard] = (0, import_react.useState)(() => isInAppPrayerBoardVisible());
@@ -79616,6 +80486,8 @@ function NourRoot() {
 	const [flipToSilenceOn, setFlipToSilenceOn] = (0, import_react.useState)(() => isFlipToSilenceEnabled());
 	const [flipStoppedNotice, setFlipStoppedNotice] = (0, import_react.useState)(false);
 	const [pendingAuthAction, setPendingAuthAction] = (0, import_react.useState)(null);
+	const [authInitialMode, setAuthInitialMode] = (0, import_react.useState)("login");
+	const [googleRedirectError, setGoogleRedirectError] = (0, import_react.useState)(null);
 	const [resetPrefillEmail, setResetPrefillEmail] = (0, import_react.useState)("");
 	const [verificationNotice, setVerificationNotice] = (0, import_react.useState)(null);
 	const [verifyCooldown, setVerifyCooldown] = (0, import_react.useState)(0);
@@ -79736,6 +80608,7 @@ function NourRoot() {
 	}, []);
 	(0, import_react.useEffect)(() => {
 		const unsubAppearance = subscribeToAppAppearance(setAppearance);
+		const unsubNavIcons = subscribeToNavIcons(setNavIcons);
 		const unsubAppUpdate = subscribeToAppUpdate(setAppUpdateConfig);
 		const unsubPortraits = subscribeToReciterPortraits((portraits) => {
 			setCustomReciterPortraitsMap(portraits);
@@ -79743,6 +80616,7 @@ function NourRoot() {
 		if (!isAdminRoutePath(window.location.pathname, window.location.hash)) recordSiteVisit(lang);
 		return () => {
 			unsubAppearance();
+			unsubNavIcons();
 			unsubAppUpdate();
 			unsubPortraits();
 		};
@@ -79751,11 +80625,20 @@ function NourRoot() {
 		fetchChapters(lang).then(setChapters).catch(() => {});
 	}, [lang]);
 	(0, import_react.useEffect)(() => {
+		consumeGoogleRedirectResult(lang).then((res) => {
+			if (res.error) {
+				setGoogleRedirectError(res.error);
+				setStage("auth");
+			}
+		});
+	}, []);
+	(0, import_react.useEffect)(() => {
 		return subscribeToAuth(async (user) => {
 			if (!user) {
 				setIsAdminUser(false);
 				return;
 			}
+			setGoogleRedirectError(null);
 			checkIsAdmin(user).then(setIsAdminUser).catch(() => setIsAdminUser(false));
 			await waitForPendingSignUp();
 			try {
@@ -80937,10 +81820,20 @@ function NourRoot() {
 					lang,
 					theme,
 					initialEmail: resetPrefillEmail,
+					initialAuthMode: authInitialMode,
+					initialAuthError: googleRedirectError,
 					onToggleLang: toggleLanguage,
 					onToggleTheme: toggleTheme,
 					onChangeStage: setStage,
-					onGuestContinue: handleGuestContinue
+					onGuestContinue: handleGuestContinue,
+					onOpenPrivacyPolicy: () => {
+						if (typeof window !== "undefined") window.history.pushState(null, "", "/privacy-policy");
+						setIsPrivacyPolicyRoute(true);
+						setIsAdminRoute(false);
+						setIsNotFoundRoute(false);
+						setStage("app");
+						applyRouteDocumentMeta("/privacy-policy", false, true);
+					}
 				})
 			}),
 			/* @__PURE__ */ (0, import_jsx_runtime.jsx)(AuthActionModal, {
@@ -80962,68 +81855,68 @@ function NourRoot() {
 		{
 			id: "home",
 			label: copy.navHome,
-			iconSrc: "/src/assets/images/icons/home.png",
+			iconSrc: navIcons.home || DEFAULT_NAV_ICONS.home,
 			href: "/"
 		},
 		{
 			id: "quran",
 			label: copy.navQuran,
-			iconSrc: "/src/assets/images/icons/book.png",
+			iconSrc: navIcons.quran || DEFAULT_NAV_ICONS.quran,
 			href: "/quran"
 		},
 		{
 			id: "listen",
 			label: copy.navListen,
-			iconSrc: "/src/assets/images/icons/music-headphone.png",
+			iconSrc: navIcons.listen || DEFAULT_NAV_ICONS.listen,
 			href: "/recitations"
 		},
 		{
 			id: "library",
 			label: copy.navLibrary,
-			iconSrc: "/src/assets/images/icons/library.png",
+			iconSrc: navIcons.library || DEFAULT_NAV_ICONS.library,
 			href: "/library"
 		},
 		{
 			id: "worship",
 			label: copy.navWorship,
-			iconSrc: "/src/assets/images/icons/man.png",
+			iconSrc: navIcons.worship || DEFAULT_NAV_ICONS.worship,
 			href: "/prayer-times"
 		},
 		{
 			id: "profile",
 			label: copy.navProfile,
-			iconSrc: "/src/assets/images/icons/profile.png"
+			iconSrc: navIcons.profile || DEFAULT_NAV_ICONS.profile
 		}
 	];
 	const mobileNavItems = [
 		{
 			id: "home",
 			label: lang === "ar" ? "الرئيسية" : copy.navHome,
-			iconSrc: "/src/assets/images/icons/home.png",
+			iconSrc: navIcons.home || DEFAULT_NAV_ICONS.home,
 			href: "/"
 		},
 		{
 			id: "quran",
 			label: lang === "ar" ? "المصحف" : copy.navQuran,
-			iconSrc: "/src/assets/images/icons/book.png",
+			iconSrc: navIcons.quran || DEFAULT_NAV_ICONS.quran,
 			href: "/quran"
 		},
 		{
 			id: "listen",
 			label: lang === "ar" ? "استماع" : copy.navListen,
-			iconSrc: "/src/assets/images/icons/music-headphone.png",
+			iconSrc: navIcons.listen || DEFAULT_NAV_ICONS.listen,
 			href: "/recitations"
 		},
 		{
 			id: "library",
 			label: lang === "ar" ? "المكتبة" : copy.navLibrary,
-			iconSrc: "/src/assets/images/icons/library.png",
+			iconSrc: navIcons.library || DEFAULT_NAV_ICONS.library,
 			href: "/library"
 		},
 		{
 			id: "worship",
 			label: lang === "ar" ? "عبادات" : copy.navWorship,
-			iconSrc: "/src/assets/images/icons/man.png",
+			iconSrc: navIcons.worship || DEFAULT_NAV_ICONS.worship,
 			href: "/prayer-times"
 		}
 	];
@@ -81933,7 +82826,13 @@ function NourRoot() {
 				/* @__PURE__ */ (0, import_jsx_runtime.jsx)(NourAiAssistantModal, {
 					open: aiModalOpen,
 					lang,
-					onClose: () => setAiModalOpen(false)
+					isGuest: Boolean(profile.isGuest) || profile.uid === "guest",
+					onClose: () => setAiModalOpen(false),
+					onOpenAuth: (mode) => {
+						setAiModalOpen(false);
+						setAuthInitialMode(mode);
+						setStage("auth");
+					}
 				}),
 				/* @__PURE__ */ (0, import_jsx_runtime.jsx)(AuthActionModal, {
 					action: pendingAuthAction,

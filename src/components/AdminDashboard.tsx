@@ -31,6 +31,7 @@ import { User } from 'firebase/auth';
 import {
   AdminRoleRecord,
   AppAppearance,
+  NavIconsConfig,
   AppUpdateConfig,
   Language,
   RegisteredUserSummary,
@@ -45,6 +46,10 @@ import {
   checkIsAdmin,
   DEFAULT_APP_APPEARANCE,
   DEFAULT_APP_UPDATE_CONFIG,
+  DEFAULT_NAV_ICONS,
+  subscribeToNavIcons,
+  updateNavIcons,
+  sanitizeIconUrl,
   deleteReciterPortrait,
   deleteVisitRecord,
   fetchAdminAnalytics,
@@ -70,6 +75,7 @@ import {
   upsertReciterPortrait,
 } from '../services/firebase';
 import {
+  compareSemver,
   CURRENT_APP_VERSION,
   CURRENT_BUILD_NUMBER,
   doesAppRequireUpdate,
@@ -80,6 +86,7 @@ import { Reciter } from '../types/nour';
 import { ReciterAvatar } from './ReciterAvatar';
 import { getTicketCategoryLabel, getTicketStatusMeta } from './SupportTicketsPanel';
 import { formatNumber } from '../i18n/translations';
+import { GoogleBrandIcon } from './GoogleBrandIcon';
 
 interface AdminDashboardProps {
   lang: Language;
@@ -88,7 +95,7 @@ interface AdminDashboardProps {
   onExitAdmin: () => void;
 }
 
-type AdminTab = 'analytics' | 'users' | 'reciters' | 'appearance' | 'updates' | 'support' | 'admins';
+type AdminTab = 'analytics' | 'users' | 'reciters' | 'appearance' | 'navIcons' | 'updates' | 'support' | 'admins';
 type TimeframeFilter = 'today' | '7d' | 'all';
 type DeviceFilter = 'all' | 'mobile' | 'tablet' | 'desktop';
 
@@ -295,6 +302,56 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [savingAppearance, setSavingAppearance] = useState(false);
   const [appearanceNotice, setAppearanceNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
+  // Nav Icons Manager State
+  const [navIcons, setNavIcons] = useState<NavIconsConfig>(DEFAULT_NAV_ICONS);
+  const [draftNavIcons, setDraftNavIcons] = useState<NavIconsConfig>(DEFAULT_NAV_ICONS);
+  const [savingNavIcons, setSavingNavIcons] = useState(false);
+  const [navIconsNotice, setNavIconsNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  useEffect(() => {
+    const unsub = subscribeToNavIcons((icons) => {
+      setNavIcons(icons);
+      setDraftNavIcons(icons);
+    });
+    return unsub;
+  }, []);
+
+  const handleSaveNavIcons = async (target: NavIconsConfig = draftNavIcons) => {
+    setSavingNavIcons(true);
+    setNavIconsNotice(null);
+    try {
+      await updateNavIcons(target);
+      setNavIconsNotice({
+        type: 'ok',
+        text: lang === 'ar' ? 'تم تحديث أيقونات شريط التنقل بنجاح لجميع المستخدمين.' : 'Navigation icons updated successfully for all users.',
+      });
+    } catch (err) {
+      setNavIconsNotice({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Failed to save navigation icons',
+      });
+    } finally {
+      setSavingNavIcons(false);
+    }
+  };
+
+  const handleUploadNavIconFile = async (key: keyof NavIconsConfig, e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setNavIconsNotice(null);
+    try {
+      const dataUrl = await compressImageFileToDataUrl(file);
+      setDraftNavIcons((prev) => ({ ...prev, [key]: dataUrl }));
+    } catch (err) {
+      setNavIconsNotice({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Unable to process icon image',
+      });
+    } finally {
+      e.target.value = '';
+    }
+  };
+
   // Forced App Update Publisher State
   const [draftUpdate, setDraftUpdate] = useState<AppUpdateConfig>(currentAppUpdate || DEFAULT_APP_UPDATE_CONFIG);
   const [savingUpdate, setSavingUpdate] = useState(false);
@@ -431,10 +488,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     setAuthError(null);
     setAuthBusy(true);
     try {
-      await signInGoogle();
+      await signInGoogle(lang);
     } catch (err: unknown) {
       const code = (err as { code?: string })?.code || '';
-      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') return;
+      if (code === 'auth/cancelled-popup-request') return;
       setAuthError(mapFirebaseAuthError(err, lang));
     } finally {
       setAuthBusy(false);
@@ -512,27 +569,27 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   };
 
   const handlePublishForcedUpdateNow = () => {
-    const bumpedBuild = Math.max(draftUpdate.minBuildNumber, CURRENT_BUILD_NUMBER + 1);
-    const bumpedVer =
-      draftUpdate.minVersion.trim() === CURRENT_APP_VERSION
-        ? `1.1.${bumpedBuild}`
-        : draftUpdate.minVersion.trim() || `1.1.${bumpedBuild}`;
+    const cleanMinVer = draftUpdate.minVersion.trim() || CURRENT_APP_VERSION;
+    const cleanMinBuild = Math.max(1, Math.round(Number(draftUpdate.minBuildNumber) || CURRENT_BUILD_NUMBER));
+    const cleanLatestVer = draftUpdate.latestVersion.trim() || CURRENT_APP_VERSION;
     const next: AppUpdateConfig = {
       ...draftUpdate,
       enabled: true,
       forceUpdate: true,
-      minBuildNumber: bumpedBuild,
-      minVersion: bumpedVer,
-      latestVersion:
-        draftUpdate.latestVersion.trim() === CURRENT_APP_VERSION
-          ? bumpedVer
-          : draftUpdate.latestVersion.trim() || bumpedVer,
+      minBuildNumber: cleanMinBuild,
+      minVersion: cleanMinVer,
+      latestVersion: cleanLatestVer,
     };
+    const blocksCurrent = doesAppRequireUpdate(next);
     void handleSaveAppUpdate(
       next,
-      lang === 'ar'
-        ? `تم نشر التحديث الإجباري الآن (البناء المطلوب ${formatNumber(bumpedBuild, lang)}) لجميع النسخ الأقدم.`
-        : `Forced update published (min build ${bumpedBuild}) for all older versions.`
+      blocksCurrent
+        ? lang === 'ar'
+          ? `تم نشر التحديث الإجباري الآن لجميع النسخ الأقدم من v${cleanMinVer} (بناء ${formatNumber(cleanMinBuild, lang)}) بما فيها النسخة الحالية.`
+          : `Forced update published for all builds below v${cleanMinVer} (build ${cleanMinBuild}), including current.`
+        : lang === 'ar'
+        ? `تم نشر التحديث الإجباري للنسخ الأقدم فقط (< v${cleanMinVer} · بناء < ${formatNumber(cleanMinBuild, lang)}) دون التأثير على النسخ الجديدة.`
+        : `Forced update published for older versions only (< v${cleanMinVer}, build < ${cleanMinBuild}).`
     );
   };
 
@@ -784,6 +841,61 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     return { ar, en };
   }, [filteredVisits]);
 
+  const versionStats = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        key: string;
+        version: string;
+        buildNumber: number;
+        count: number;
+        lastSeen: string;
+        isCurrent: boolean;
+        isOlder: boolean;
+        isNewer: boolean;
+      }
+    >();
+    let legacyCount = 0;
+
+    visits.forEach((v) => {
+      if (!v.appVersion) {
+        legacyCount += 1;
+        return;
+      }
+      const version = v.appVersion.trim();
+      const buildNumber = v.buildNumber ?? 1;
+      const key = `${version}::${buildNumber}`;
+      const cmp = compareSemver(version, CURRENT_APP_VERSION);
+      const isCurrent = cmp === 0 && buildNumber === CURRENT_BUILD_NUMBER;
+      const isOlder = cmp < 0 || (cmp === 0 && buildNumber < CURRENT_BUILD_NUMBER);
+      const isNewer = cmp > 0 || (cmp === 0 && buildNumber > CURRENT_BUILD_NUMBER);
+      const prev = map.get(key);
+      if (!prev) {
+        map.set(key, {
+          key,
+          version,
+          buildNumber,
+          count: 1,
+          lastSeen: v.createdAt,
+          isCurrent,
+          isOlder,
+          isNewer,
+        });
+      } else {
+        prev.count += 1;
+        if (v.createdAt > prev.lastSeen) prev.lastSeen = v.createdAt;
+      }
+    });
+
+    const detected = Array.from(map.values()).sort((a, b) => {
+      const cmp = compareSemver(b.version, a.version);
+      if (cmp !== 0) return cmp;
+      return b.buildNumber - a.buildNumber;
+    });
+
+    return { detected, legacyCount };
+  }, [visits]);
+
   const dailySeries = useMemo(() => {
     const days: { date: string; label: string; count: number }[] = [];
     for (let i = 6; i >= 0; i--) {
@@ -963,9 +1075,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     type="button"
                     disabled={authBusy}
                     onClick={handleAdminGoogleLogin}
-                    className="w-full min-h-[46px] rounded-full bg-[#0f6b4f] text-white text-xs font-bold hover:bg-[#0a4e39] transition-colors"
+                    className="w-full min-h-[46px] rounded-full bg-[#0f6b4f] text-white text-xs font-bold hover:bg-[#0a4e39] disabled:opacity-60 transition-colors flex items-center justify-center gap-2.5"
                   >
-                    {lang === 'ar' ? 'فتح القفل بحساب Google للمشرف' : 'Unlock with Admin Google Account'}
+                    <span className="w-5 h-5 rounded-full bg-white flex items-center justify-center shrink-0">
+                      <GoogleBrandIcon className="w-3.5 h-3.5" />
+                    </span>
+                    <span>
+                      {lang === 'ar' ? 'فتح القفل بحساب Google للمشرف' : 'Unlock with Admin Google Account'}
+                    </span>
                   </button>
 
                   <form onSubmit={handleAdminEmailLogin} className="space-y-2.5 pt-2 border-t border-[#0f6b4f]/10">
@@ -1026,6 +1143,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     { id: 'users', labelAr: 'المستخدمون', labelEn: 'Users' },
     { id: 'reciters', labelAr: 'صور القراء', labelEn: 'Reciter Photos' },
     { id: 'appearance', labelAr: 'خلفية التطبيق', labelEn: 'Appearance' },
+    { id: 'navIcons', labelAr: 'أيقونات شريط التنقل', labelEn: 'Nav Icons' },
     { id: 'updates', labelAr: 'نشر التحديثات', labelEn: 'App Updates' },
     {
       id: 'support',
@@ -1922,6 +2040,139 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </div>
         )}
 
+        {/* TAB: NAV ICONS MANAGER */}
+        {activeTab === 'navIcons' && (
+          <div className="rounded-3xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-6 space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-bold flex items-center gap-2">
+                  <ImageIcon className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c]" />
+                  <span>{lang === 'ar' ? 'تخصيص أيقونات شريط التنقل' : 'Customize Navigation Icons'}</span>
+                </h2>
+                <p className="text-xs text-[#5c6862] dark:text-[#98a69f]">
+                  {lang === 'ar'
+                    ? 'قم بتغيير أيقونات شريط التنقل السفلي والجانبي (الرئيسية، المصحف، الاستماع، المكتبة، العبادات، الملف الشخصي) لجميع المستخدمين.'
+                    : 'Customize icons for Home, Quran, Listen, Library, Worship, and Profile across all visitors.'}
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setDraftNavIcons(DEFAULT_NAV_ICONS)}
+                className="min-h-[38px] px-4 rounded-full border border-[#0f6b4f]/20 text-xs font-semibold hover:bg-[#0f6b4f]/8"
+              >
+                {lang === 'ar' ? 'استعادة الافتراضي' : 'Reset Default'}
+              </button>
+            </div>
+
+            {navIconsNotice && (
+              <div
+                className={`rounded-xl px-4 py-2.5 text-xs font-semibold border ${
+                  navIconsNotice.type === 'ok'
+                    ? 'bg-[#0f6b4f]/12 border-[#0f6b4f]/30 text-[#0f6b4f] dark:text-[#34d399]'
+                    : 'bg-red-500/10 border-red-500/30 text-red-600 dark:text-red-300'
+                }`}
+              >
+                {navIconsNotice.text}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              {(
+                [
+                  { key: 'home' as const, labelAr: 'الرئيسية (Home)', labelEn: 'Home Tab' },
+                  { key: 'quran' as const, labelAr: 'المصحف (Quran)', labelEn: 'Quran Tab' },
+                  { key: 'listen' as const, labelAr: 'التلاوات والاستماع (Listen)', labelEn: 'Listen Tab' },
+                  { key: 'library' as const, labelAr: 'المكتبة (Library)', labelEn: 'Library Tab' },
+                  { key: 'worship' as const, labelAr: 'العبادات والأذكار (Worship)', labelEn: 'Worship Tab' },
+                  { key: 'profile' as const, labelAr: 'الملف الشخصي (Profile)', labelEn: 'Profile Tab' },
+                ] as const
+              ).map((item) => {
+                const currentUrl = draftNavIcons[item.key] || DEFAULT_NAV_ICONS[item.key];
+                return (
+                  <div
+                    key={item.key}
+                    className="rounded-2xl border border-[#0f6b4f]/15 bg-[#f7f3ea]/70 dark:bg-[#0b1411]/70 p-4 space-y-3"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-xs font-bold">{lang === 'ar' ? item.labelAr : item.labelEn}</p>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDraftNavIcons((prev) => ({
+                            ...prev,
+                            [item.key]: DEFAULT_NAV_ICONS[item.key],
+                          }))
+                        }
+                        className="text-[11px] font-semibold text-[#5c6862] hover:text-[#0f6b4f]"
+                      >
+                        {lang === 'ar' ? 'افتراضي' : 'Default'}
+                      </button>
+                    </div>
+
+                    <div className="flex items-center gap-3">
+                      <div className="w-14 h-14 rounded-2xl bg-[#fdfaf3] dark:bg-[#13201b] border border-[#c9a44c]/40 p-2 flex items-center justify-center shrink-0 shadow-sm">
+                        {currentUrl ? (
+                          <img
+                            src={currentUrl}
+                            alt=""
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-contain"
+                          />
+                        ) : (
+                          <span className="text-[10px] text-[#5c6862]">No Icon</span>
+                        )}
+                      </div>
+
+                      <div className="space-y-2 flex-1 min-w-0">
+                        <label className="min-h-[36px] px-3 rounded-xl border border-[#0f6b4f]/25 text-[11px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer hover:bg-[#0f6b4f]/8">
+                          <Upload className="w-3.5 h-3.5 text-[#0f6b4f] dark:text-[#c9a44c]" />
+                          <span className="truncate">{lang === 'ar' ? 'رفع أيقونة' : 'Upload'}</span>
+                          <input
+                            type="file"
+                            accept="image/png,image/jpeg,image/webp"
+                            onChange={(e) => void handleUploadNavIconFile(item.key, e)}
+                            className="sr-only"
+                          />
+                        </label>
+                      </div>
+                    </div>
+
+                    <input
+                      type="url"
+                      value={currentUrl}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setDraftNavIcons((prev) => ({ ...prev, [item.key]: val }));
+                      }}
+                      placeholder="https://... or /src/..."
+                      className="w-full min-h-[36px] px-3 rounded-xl bg-[#f7f3ea] dark:bg-[#0b1411] border border-[#0f6b4f]/20 text-[11px]"
+                    />
+                  </div>
+                );
+              })}
+            </div>
+
+            <button
+              type="button"
+              disabled={savingNavIcons}
+              onClick={() => void handleSaveNavIcons()}
+              className="min-h-[46px] px-6 rounded-full bg-[#0f6b4f] text-white text-xs font-bold flex items-center gap-2 hover:bg-[#0a4e39] disabled:opacity-60 transition-colors"
+            >
+              <Check className="w-4 h-4" />
+              <span>
+                {savingNavIcons
+                  ? lang === 'ar'
+                    ? 'جاري حفظ الأيقونات...'
+                    : 'Saving Icons...'
+                  : lang === 'ar'
+                  ? 'حفظ وتطبيق أيقونات التنقل لجميع المستخدمين'
+                  : 'Save & Apply Nav Icons for All Users'}
+              </span>
+            </button>
+          </div>
+        )}
+
         {/* TAB: FORCED APP UPDATES PUBLISHER */}
         {activeTab === 'updates' && (
           <div className="rounded-3xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-6 space-y-6">
@@ -2001,6 +2252,234 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   />
                 </label>
 
+                {/* Live Detected App Versions from Users */}
+                <div className="rounded-2xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/15 p-3.5 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-bold">
+                      {lang === 'ar'
+                        ? 'النسخ المرصودة فعلياً لدى المستخدمين:'
+                        : 'Live Detected App Versions from Users:'}
+                    </span>
+                    <span className="text-[11px] text-[#5c6862] dark:text-[#98a69f]">
+                      {lang === 'ar'
+                        ? `من آخر ${formatNumber(visits.length, lang)} زيارة`
+                        : `From last ${visits.length} visits`}
+                    </span>
+                  </div>
+
+                  {versionStats.detected.length === 0 && versionStats.legacyCount === 0 ? (
+                    <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f]">
+                      {lang === 'ar'
+                        ? 'لم تُسجَّل زيارات برقم الإصدار بعد؛ ستظهر هنا تلقائياً عند دخول المستخدمين.'
+                        : 'No version-tagged visits recorded yet; active versions will appear here automatically.'}
+                    </p>
+                  ) : (
+                    <div className="space-y-2">
+                      {versionStats.detected.map((ver) => {
+                        const bumpNextPatch = (raw: string): string => {
+                          const parts = raw
+                            .replace(/^v/i, '')
+                            .split('.')
+                            .map((n) => parseInt(n, 10) || 0);
+                          const major = parts[0] ?? 1;
+                          const minor = parts[1] ?? 0;
+                          const patch = (parts[2] ?? 0) + 1;
+                          return `${major}.${minor}.${patch}`;
+                        };
+                        const blockThisAndOlderMinVer =
+                          compareSemver(ver.version, CURRENT_APP_VERSION) === 0
+                            ? CURRENT_APP_VERSION
+                            : bumpNextPatch(ver.version);
+                        const blockThisAndOlderMinBuild =
+                          compareSemver(ver.version, CURRENT_APP_VERSION) === 0
+                            ? ver.buildNumber + 1
+                            : Math.max(1, ver.buildNumber);
+
+                        return (
+                          <div
+                            key={ver.key}
+                            className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white/75 dark:bg-[#13201b] border border-[#0f6b4f]/15 px-3 py-2"
+                          >
+                            <div className="flex flex-wrap items-center gap-2 text-xs">
+                              <span className="font-bold tabular-nums">
+                                v{ver.version} ·{' '}
+                                {lang === 'ar'
+                                  ? `بناء ${formatNumber(ver.buildNumber, lang)}`
+                                  : `B${ver.buildNumber}`}
+                              </span>
+                              <span
+                                className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                                  ver.isOlder
+                                    ? 'bg-amber-500/15 border-amber-500/35 text-amber-700 dark:text-amber-300'
+                                    : ver.isCurrent
+                                    ? 'bg-[#0f6b4f]/12 border-[#0f6b4f]/30 text-[#0f6b4f] dark:text-[#34d399]'
+                                    : 'bg-sky-500/12 border-sky-500/30 text-sky-700 dark:text-sky-300'
+                                }`}
+                              >
+                                {ver.isOlder
+                                  ? lang === 'ar'
+                                    ? 'أقدم من الحالية'
+                                    : 'Older'
+                                  : ver.isCurrent
+                                  ? lang === 'ar'
+                                    ? 'الحالية'
+                                    : 'Current'
+                                  : lang === 'ar'
+                                  ? 'أحدث'
+                                  : 'Newer'}
+                              </span>
+                              <span className="text-[11px] text-[#5c6862] dark:text-[#98a69f] tabular-nums">
+                                {lang === 'ar'
+                                  ? `${formatNumber(ver.count, lang)} زيارة`
+                                  : `${ver.count} visits`}
+                              </span>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {ver.isOlder && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setDraftUpdate((prev) => ({
+                                      ...prev,
+                                      minVersion: blockThisAndOlderMinVer,
+                                      minBuildNumber: blockThisAndOlderMinBuild,
+                                      latestVersion: CURRENT_APP_VERSION,
+                                    }))
+                                  }
+                                  className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-500/15 border border-amber-500/40 text-amber-800 dark:text-amber-300 hover:bg-amber-500/25"
+                                >
+                                  {lang === 'ar' ? 'حجب هذه وما قبلها' : 'Block this & older'}
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setDraftUpdate((prev) => ({
+                                    ...prev,
+                                    minVersion: ver.version,
+                                    minBuildNumber: ver.buildNumber,
+                                    latestVersion: CURRENT_APP_VERSION,
+                                  }))
+                                }
+                                className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-[#0f6b4f]/10 border border-[#0f6b4f]/30 text-[#0f6b4f] dark:text-[#34d399] hover:bg-[#0f6b4f]/20"
+                              >
+                                {lang === 'ar' ? 'حجب الأقدم منها فقط' : 'Block strictly older'}
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+
+                      {versionStats.legacyCount > 0 && (
+                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-amber-500/8 border border-amber-500/25 px-3 py-2">
+                          <div className="flex flex-wrap items-center gap-2 text-xs">
+                            <span className="font-bold text-amber-800 dark:text-amber-300">
+                              {lang === 'ar'
+                                ? 'نسخ قديمة سابقة (بدون رقم إصدار مسجّل)'
+                                : 'Legacy Builds (No version telemetry)'}
+                            </span>
+                            <span className="text-[11px] text-[#5c6862] dark:text-[#98a69f] tabular-nums">
+                              {lang === 'ar'
+                                ? `${formatNumber(versionStats.legacyCount, lang)} زيارة`
+                                : `${versionStats.legacyCount} visits`}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setDraftUpdate((prev) => ({
+                                ...prev,
+                                minVersion: CURRENT_APP_VERSION,
+                                minBuildNumber: CURRENT_BUILD_NUMBER,
+                                latestVersion: CURRENT_APP_VERSION,
+                              }))
+                            }
+                            className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-[#0f6b4f] text-white hover:bg-[#0a4e39]"
+                          >
+                            {lang === 'ar'
+                              ? `حجبها (${`< v${CURRENT_APP_VERSION}`})`
+                              : `Block (< v${CURRENT_APP_VERSION})`}
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {/* Quick Version Target Presets (Target Older Builds Only vs All Builds) */}
+                <div className="rounded-2xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/15 p-3.5 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-bold">
+                      {lang === 'ar'
+                        ? 'اختيار تلقائي للإصدار المستهدف بالتحديث:'
+                        : 'Quick Target Version Presets:'}
+                    </span>
+                    <span className="text-[11px] text-[#5c6862] dark:text-[#98a69f] tabular-nums">
+                      {lang === 'ar'
+                        ? `النسخة الحالية: v${CURRENT_APP_VERSION} (بناء ${formatNumber(CURRENT_BUILD_NUMBER, lang)})`
+                        : `Current: v${CURRENT_APP_VERSION} (Build ${CURRENT_BUILD_NUMBER})`}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {[
+                      {
+                        labelAr: `حجب الأقدم من الحالية فقط (< v${CURRENT_APP_VERSION} · بناء ${CURRENT_BUILD_NUMBER})`,
+                        labelEn: `Older than current only (< v${CURRENT_APP_VERSION} · B${CURRENT_BUILD_NUMBER})`,
+                        minVersion: CURRENT_APP_VERSION,
+                        minBuildNumber: CURRENT_BUILD_NUMBER,
+                        latestVersion: CURRENT_APP_VERSION,
+                      },
+                      {
+                        labelAr: 'حجب الأقدم من v1.1.1 (بناء 1+)',
+                        labelEn: 'Older than v1.1.1 (B1+)',
+                        minVersion: '1.1.1',
+                        minBuildNumber: 1,
+                        latestVersion: CURRENT_APP_VERSION,
+                      },
+                      {
+                        labelAr: 'حجب v1.0.x فقط (أقل من v1.1.0 · بناء 1+)',
+                        labelEn: 'Block v1.0.x only (< v1.1.0 · B1+)',
+                        minVersion: '1.1.0',
+                        minBuildNumber: 1,
+                        latestVersion: CURRENT_APP_VERSION,
+                      },
+                      {
+                        labelAr: `إجبار الجميع لإصدار أحدث (v1.1.${CURRENT_BUILD_NUMBER + 1} · بناء ${CURRENT_BUILD_NUMBER + 1})`,
+                        labelEn: `Force newer build (v1.1.${CURRENT_BUILD_NUMBER + 1} · B${CURRENT_BUILD_NUMBER + 1})`,
+                        minVersion: `1.1.${CURRENT_BUILD_NUMBER + 1}`,
+                        minBuildNumber: CURRENT_BUILD_NUMBER + 1,
+                        latestVersion: `1.1.${CURRENT_BUILD_NUMBER + 1}`,
+                      },
+                    ].map((preset) => {
+                      const active =
+                        draftUpdate.minVersion === preset.minVersion &&
+                        draftUpdate.minBuildNumber === preset.minBuildNumber;
+                      return (
+                        <button
+                          key={preset.labelEn}
+                          type="button"
+                          onClick={() =>
+                            setDraftUpdate((prev) => ({
+                              ...prev,
+                              minVersion: preset.minVersion,
+                              minBuildNumber: preset.minBuildNumber,
+                              latestVersion: preset.latestVersion,
+                            }))
+                          }
+                          className={`px-3 py-1.5 rounded-full text-[11px] font-bold border transition-colors ${
+                            active
+                              ? 'bg-[#0f6b4f] text-white border-[#0f6b4f]'
+                              : 'bg-white/70 dark:bg-[#13201b] border-[#0f6b4f]/20 text-[#17211d] dark:text-[#ede7da] hover:border-[#0f6b4f]/50'
+                          }`}
+                        >
+                          {lang === 'ar' ? preset.labelAr : preset.labelEn}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <label className="space-y-1 text-xs">
                     <span className="font-bold block">
@@ -2012,14 +2491,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       onChange={(e) =>
                         setDraftUpdate((prev) => ({ ...prev, latestVersion: e.target.value }))
                       }
-                      placeholder="1.1.3"
+                      placeholder={CURRENT_APP_VERSION}
                       className="w-full min-h-[40px] px-3.5 rounded-xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/20 text-xs tabular-nums"
                     />
                   </label>
 
                   <label className="space-y-1 text-xs">
                     <span className="font-bold block">
-                      {lang === 'ar' ? 'أقل إصدار مطلوب' : 'Min Required Version'}
+                      {lang === 'ar' ? 'أقل إصدار مسموح (الأقدم يُحجب)' : 'Min Allowed Version'}
                     </span>
                     <input
                       type="text"
@@ -2027,14 +2506,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       onChange={(e) =>
                         setDraftUpdate((prev) => ({ ...prev, minVersion: e.target.value }))
                       }
-                      placeholder="1.1.3"
+                      placeholder={CURRENT_APP_VERSION}
                       className="w-full min-h-[40px] px-3.5 rounded-xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/20 text-xs tabular-nums"
                     />
                   </label>
 
                   <label className="space-y-1 text-xs">
                     <span className="font-bold block">
-                      {lang === 'ar' ? 'رقم البناء المطلوب' : 'Min Build Number'}
+                      {lang === 'ar' ? 'أقل رقم بناء مسموح' : 'Min Allowed Build'}
                     </span>
                     <div className="flex items-center gap-1.5">
                       <input
@@ -2053,20 +2532,21 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       <button
                         type="button"
                         onClick={() =>
-                          setDraftUpdate((prev) => {
-                            const nextBuild = Math.max(prev.minBuildNumber, CURRENT_BUILD_NUMBER) + 1;
-                            return {
-                              ...prev,
-                              minBuildNumber: nextBuild,
-                              minVersion: `1.1.${nextBuild}`,
-                              latestVersion: `1.1.${nextBuild}`,
-                            };
-                          })
+                          setDraftUpdate((prev) => ({
+                            ...prev,
+                            minBuildNumber: CURRENT_BUILD_NUMBER,
+                            minVersion: CURRENT_APP_VERSION,
+                            latestVersion: CURRENT_APP_VERSION,
+                          }))
                         }
-                        title={lang === 'ar' ? 'رفع رقم البناء +1' : 'Bump build +1'}
-                        className="min-h-[40px] px-3 rounded-xl border border-[#0f6b4f]/25 text-xs font-bold hover:bg-[#0f6b4f]/10 shrink-0"
+                        title={
+                          lang === 'ar'
+                            ? 'ضبط على النسخة الحالية لحجب الأقدم فقط'
+                            : 'Match current build to block older versions only'
+                        }
+                        className="min-h-[40px] px-2.5 rounded-xl border border-[#0f6b4f]/25 text-[11px] font-bold hover:bg-[#0f6b4f]/10 shrink-0"
                       >
-                        +1
+                        {lang === 'ar' ? 'الحالي' : 'Curr'}
                       </button>
                     </div>
                   </label>
@@ -2200,22 +2680,26 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
               {/* Live Preview of User Blocking Modal */}
               <div className="lg:col-span-5 space-y-2.5">
-                <div className="flex items-center justify-between text-xs font-bold">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold">
                   <span>{lang === 'ar' ? 'معاينة شاشة التحديث للمستخدم' : 'User Force Update Preview'}</span>
                   <span
                     className={
                       doesAppRequireUpdate(draftUpdate)
                         ? 'text-amber-600 dark:text-amber-400'
-                        : 'text-[#5c6862] dark:text-[#98a69f]'
+                        : 'text-[#0f6b4f] dark:text-[#34d399]'
                     }
                   >
                     {doesAppRequireUpdate(draftUpdate)
                       ? lang === 'ar'
-                        ? 'سيظهر للمستخدم الآن'
-                        : 'Would block current build'
+                        ? `سيحجب حتى النسخة الحالية (v${CURRENT_APP_VERSION})`
+                        : `Blocks current build (v${CURRENT_APP_VERSION})`
+                      : draftUpdate.enabled && draftUpdate.forceUpdate
+                      ? lang === 'ar'
+                        ? `يحجب الأقدم فقط (< v${draftUpdate.minVersion} · بناء < ${formatNumber(draftUpdate.minBuildNumber, lang)})`
+                        : `Blocks older only (< v${draftUpdate.minVersion})`
                       : lang === 'ar'
-                      ? 'لن يحجب النسخة الحالية'
-                      : 'Allows current build'}
+                      ? 'التحديث الإجباري غير مفعّل'
+                      : 'Force update inactive'}
                   </span>
                 </div>
 

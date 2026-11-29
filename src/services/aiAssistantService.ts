@@ -50,16 +50,26 @@ async function buildRequestHeaders(): Promise<Record<string, string>> {
   return headers;
 }
 
-export async function fetchAiQuota(): Promise<AiQuotaStatus> {
+export async function fetchAiQuota(lang: Language = 'ar'): Promise<AiQuotaStatus> {
   const headers = await buildRequestHeaders();
-  const res = await fetch(`${getApiBaseUrl()}/api/ai/quota`, {
+  const res = await fetch(`${getApiBaseUrl()}/api/ai/quota?lang=${encodeURIComponent(lang)}`, {
     method: 'GET',
     headers,
   });
+  const payload = (await res.json().catch(() => ({}))) as AiQuotaStatus & {
+    error?: string;
+    requiresAuth?: boolean;
+  };
   if (!res.ok) {
-    throw new Error(`Quota request failed (${res.status})`);
+    const err = new Error(payload.error || `Quota request failed (${res.status})`) as Error & {
+      status?: number;
+      requiresAuth?: boolean;
+    };
+    err.status = res.status;
+    err.requiresAuth = Boolean(payload.requiresAuth || res.status === 401);
+    throw err;
   }
-  return (await res.json()) as AiQuotaStatus;
+  return payload as AiQuotaStatus;
 }
 
 export async function askNourAssistant(input: {
@@ -84,6 +94,7 @@ export async function askNourAssistant(input: {
     answer?: string;
     error?: string;
     quota?: AiQuotaStatus;
+    requiresAuth?: boolean;
   };
 
   if (!res.ok) {
@@ -92,19 +103,20 @@ export async function askNourAssistant(input: {
         (input.lang === 'ar'
           ? 'تعذر الحصول على رد المساعد حالياً.'
           : 'Unable to reach assistant right now.')
-    ) as Error & { quota?: AiQuotaStatus; status?: number };
+    ) as Error & { quota?: AiQuotaStatus; status?: number; requiresAuth?: boolean };
     err.quota = payload.quota;
     err.status = res.status;
+    err.requiresAuth = Boolean(payload.requiresAuth || res.status === 401);
     throw err;
   }
 
   return {
     answer: String(payload.answer || ''),
     quota: payload.quota || {
-      dailyLimit: 5,
+      dailyLimit: 10,
       costPerRequest: 2,
       pointsUsed: 2,
-      pointsRemaining: 3,
+      pointsRemaining: 8,
       dateKey: new Date().toISOString().slice(0, 10),
       resetAtIso: new Date(Date.now() + 86400000).toISOString(),
     },
