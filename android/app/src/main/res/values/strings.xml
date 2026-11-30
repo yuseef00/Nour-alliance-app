@@ -2,6 +2,7 @@
 <resources>
     <string name="app_name">نور</string>
     <string name="title_activity_main">نور</string>
-    <string name="package_name">app.vercel.nouralqran.twa</string>
-    <string name="custom_url_scheme">app.vercel.nouralqran.twa</string>
+    <string name="package_name">com.nourquran.app</string>
+    <string name="custom_url_scheme">com.nourquran.app</string>
+    <string name="prayer_widget_name">مواقيت الصلاة — نور</string>
 </resources>

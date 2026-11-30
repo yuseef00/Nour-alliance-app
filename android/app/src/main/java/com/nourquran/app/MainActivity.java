@@ -1,4 +1,4 @@
-package app.vercel.nouralqran.twa;
+package com.nourquran.app;
 
 import android.os.Bundle;
 import android.view.View;

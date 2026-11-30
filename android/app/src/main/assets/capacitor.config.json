@@ -1,5 +1,5 @@
 {
-	"appId": "app.vercel.nouralqran.twa",
+	"appId": "com.nourquran.app",
 	"appName": "نور",
 	"webDir": "dist",
 	"server": {

@@ -1,10 +1,11 @@
-package app.vercel.nouralqran.twa;
+package com.nourquran.app;
 
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.hardware.Sensor;
@@ -398,6 +399,35 @@ public class NourNativePlugin extends Plugin implements SensorEventListener {
             }
         } catch (Exception ignored) {
             // Ignore foreground start restriction when app is already closed
+        }
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void updatePrayerWidget(PluginCall call) {
+        Context ctx = getContext();
+        if (ctx != null) {
+            SharedPreferences prefs = ctx.getSharedPreferences(
+                NourPrayerWidgetProvider.PREFS_NAME,
+                Context.MODE_PRIVATE
+            );
+            prefs.edit()
+                .putString("title", call.getString("title", "نور · مواقيت الصلاة"))
+                .putString("city", call.getString("city", "مكة المكرمة"))
+                .putString("nextPill", call.getString("nextPill", "القادمة: الفجر"))
+                .putString("nextKey", call.getString("nextKey", ""))
+                .putString("fajrLabel", call.getString("fajrLabel", "الفجر"))
+                .putString("fajrTime", call.getString("fajrTime", "--:--"))
+                .putString("dhuhrLabel", call.getString("dhuhrLabel", "الظهر"))
+                .putString("dhuhrTime", call.getString("dhuhrTime", "--:--"))
+                .putString("asrLabel", call.getString("asrLabel", "العصر"))
+                .putString("asrTime", call.getString("asrTime", "--:--"))
+                .putString("maghribLabel", call.getString("maghribLabel", "المغرب"))
+                .putString("maghribTime", call.getString("maghribTime", "--:--"))
+                .putString("ishaLabel", call.getString("ishaLabel", "العشاء"))
+                .putString("ishaTime", call.getString("ishaTime", "--:--"))
+                .apply();
+            NourPrayerWidgetProvider.updateAllWidgets(ctx);
         }
         call.resolve();
     }

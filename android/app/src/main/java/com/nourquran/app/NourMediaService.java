@@ -1,4 +1,4 @@
-package app.vercel.nouralqran.twa;
+package com.nourquran.app;
 
 import android.app.Notification;
 import android.app.NotificationChannel;
@@ -28,11 +28,11 @@ public class NourMediaService extends Service {
     public static final String CHANNEL_ID = "nour_media_playback";
     public static final int NOTIFICATION_ID = 998;
 
-    public static final String ACTION_UPDATE = "app.vercel.nouralqran.twa.MEDIA_UPDATE";
-    public static final String ACTION_TOGGLE = "app.vercel.nouralqran.twa.MEDIA_TOGGLE";
-    public static final String ACTION_PREV = "app.vercel.nouralqran.twa.MEDIA_PREV";
-    public static final String ACTION_NEXT = "app.vercel.nouralqran.twa.MEDIA_NEXT";
-    public static final String ACTION_STOP = "app.vercel.nouralqran.twa.MEDIA_STOP";
+    public static final String ACTION_UPDATE = "com.nourquran.app.MEDIA_UPDATE";
+    public static final String ACTION_TOGGLE = "com.nourquran.app.MEDIA_TOGGLE";
+    public static final String ACTION_PREV = "com.nourquran.app.MEDIA_PREV";
+    public static final String ACTION_NEXT = "com.nourquran.app.MEDIA_NEXT";
+    public static final String ACTION_STOP = "com.nourquran.app.MEDIA_STOP";
 
     public static final String EXTRA_PLAYING = "playing";
     public static final String EXTRA_TITLE = "title";

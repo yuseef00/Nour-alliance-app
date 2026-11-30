@@ -1,7 +1,7 @@
 import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
-  appId: 'app.vercel.nouralqran.twa',
+  appId: 'com.nourquran.app',
   appName: 'نور',
   webDir: 'dist',
   server: {

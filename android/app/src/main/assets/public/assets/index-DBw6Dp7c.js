@@ -23851,8 +23851,9 @@ function t(lang) {
 	return strings[lang];
 }
 function formatNumber(n, lang) {
-	if (lang === "ar") return n.toLocaleString("ar-EG");
-	return n.toLocaleString("en-US");
+	const safe = typeof n === "number" && Number.isFinite(n) ? n : 0;
+	if (lang === "ar") return safe.toLocaleString("ar-EG");
+	return safe.toLocaleString("en-US");
 }
 // node_modules/@firebase/util/dist/postinstall.mjs
 /**
@@ -66305,7 +66306,7 @@ var Weekday;
 	Weekday[Weekday["Saturday"] = 7] = "Saturday";
 })(Weekday || (Weekday = {}));
 // node_modules/@capacitor/local-notifications/dist/esm/index.js
-var LocalNotifications = registerPlugin("LocalNotifications", { web: () => __vitePreload(() => import("./web-B8mmAAdh.js").then((m) => new m.LocalNotificationsWeb()), []) });
+var LocalNotifications = registerPlugin("LocalNotifications", { web: () => __vitePreload(() => import("./web-GhFTKiyH.js").then((m) => new m.LocalNotificationsWeb()), []) });
 // src/services/nourNativeBridge.ts
 var NourNative = registerPlugin("NourNative");
 async function showNativePinnedPrayerBar(options) {
@@ -66342,6 +66343,12 @@ async function syncNativeMediaPlayback(options) {
 	if (!Capacitor.isNativePlatform()) return;
 	try {
 		await NourNative.syncMediaPlayback(options);
+	} catch {}
+}
+async function updateNativePrayerWidget(options) {
+	if (!Capacitor.isNativePlatform()) return;
+	try {
+		await NourNative.updatePrayerWidget(options);
 	} catch {}
 }
 function addNativeMediaActionListener(callback) {
@@ -67087,9 +67094,41 @@ async function dispatchSystemNotification(title, options) {
 		return false;
 	}
 }
+async function syncNativePrayerWidget(lang) {
+	if (!Capacitor.isNativePlatform()) return;
+	try {
+		const loc = loadSavedLocation();
+		const now = /* @__PURE__ */ new Date();
+		const schedule = calculatePrayerSchedule(loc.lat, loc.lng, loc.method, now);
+		const fmt = (d) => d.toLocaleTimeString(lang === "ar" ? "ar-SA" : "en-US", {
+			hour: "2-digit",
+			minute: "2-digit"
+		});
+		const nextKey = schedule.activePrayerNowName || schedule.nextPrayerName;
+		const nextLabel = getPrayerLabel(nextKey, lang);
+		const nextTimeStr = schedule.activePrayerNowName ? lang === "ar" ? "الآن" : "Now" : fmt(schedule.nextPrayerTime);
+		await updateNativePrayerWidget({
+			title: lang === "ar" ? "نور · مواقيت الصلاة" : "Nour · Prayer Times",
+			city: `📍 ${lang === "ar" ? loc.labelAr : loc.labelEn}`,
+			nextPill: lang === "ar" ? schedule.activePrayerNowName ? `الآن: ${nextLabel}` : `القادمة: ${nextLabel} ${nextTimeStr}` : schedule.activePrayerNowName ? `Now: ${nextLabel}` : `Next: ${nextLabel} ${nextTimeStr}`,
+			nextKey,
+			fajrLabel: getPrayerLabel("fajr", lang),
+			fajrTime: fmt(schedule.fajr),
+			dhuhrLabel: getPrayerLabel("dhuhr", lang),
+			dhuhrTime: fmt(schedule.dhuhr),
+			asrLabel: getPrayerLabel("asr", lang),
+			asrTime: fmt(schedule.asr),
+			maghribLabel: getPrayerLabel("maghrib", lang),
+			maghribTime: fmt(schedule.maghrib),
+			ishaLabel: getPrayerLabel("isha", lang),
+			ishaTime: fmt(schedule.isha)
+		});
+	} catch {}
+}
 async function pushPrayerBoardNotification(lang) {
 	activeLangRef = lang;
 	const isNative = Capacitor.isNativePlatform();
+	if (isNative) syncNativePrayerWidget(lang);
 	if (isNative) try {
 		if ((await LocalNotifications.checkPermissions()).display !== "granted") return false;
 	} catch {
@@ -67309,6 +67348,7 @@ function getPrayerBackgroundSupportInfo() {
 async function syncPrayerNotificationsSchedule(lang) {
 	activeLangRef = lang;
 	schedulePreciseNextPrayerTimeout(lang);
+	if (Capacitor.isNativePlatform()) syncNativePrayerWidget(lang);
 	if (!(isPrayerSoundEnabled() || isOsPrayerBoardEnabled())) {
 		lastScheduledCount = 0;
 		if (Capacitor.isNativePlatform()) await cancelNativePrayerAlarms();
@@ -79059,7 +79099,7 @@ var AdminDashboard = ({ lang, currentAppearance, currentAppUpdate, onExitAdmin }
 													...prev,
 													updateUrl: e.target.value
 												})),
-												placeholder: "https://play.google.com/store/apps/details?id=app.vercel.nouralqran.twa",
+												placeholder: "https://play.google.com/store/apps/details?id=com.nourquran.app",
 												dir: "ltr",
 												className: "w-full min-h-[42px] px-4 rounded-xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/20 text-xs"
 											}),
@@ -79919,7 +79959,20 @@ var PrivacyPolicyView = ({ lang, onNavigateHome }) => {
 };
 // src/services/aiAssistantService.ts
 var CLIENT_ID_KEY = "nour_ai_client_id_v1";
-var FALLBACK_PRODUCTION_API = "https://ais-dev-vd72mreu5lwdxli3tpp34t-268599048625.us-east1.run.app";
+var FALLBACK_PRODUCTION_API = "https://nouralqran.vercel.app";
+function normalizeQuotaStatus(raw) {
+	const dailyLimit = typeof raw?.dailyLimit === "number" && Number.isFinite(raw.dailyLimit) && raw.dailyLimit > 0 ? raw.dailyLimit : 10;
+	const costPerRequest = typeof raw?.costPerRequest === "number" && Number.isFinite(raw.costPerRequest) && raw.costPerRequest > 0 ? raw.costPerRequest : 2;
+	const pointsUsed = typeof raw?.pointsUsed === "number" && Number.isFinite(raw.pointsUsed) ? Math.max(0, Math.min(dailyLimit, raw.pointsUsed)) : 0;
+	return {
+		dailyLimit,
+		costPerRequest,
+		pointsUsed,
+		pointsRemaining: typeof raw?.pointsRemaining === "number" && Number.isFinite(raw.pointsRemaining) ? Math.max(0, Math.min(dailyLimit, raw.pointsRemaining)) : Math.max(0, dailyLimit - pointsUsed),
+		dateKey: typeof raw?.dateKey === "string" && raw.dateKey ? raw.dateKey : (/* @__PURE__ */ new Date()).toISOString().slice(0, 10),
+		resetAtIso: typeof raw?.resetAtIso === "string" && raw.resetAtIso ? raw.resetAtIso : new Date(Date.now() + 864e5).toISOString()
+	};
+}
 function getOrCreateClientId() {
 	try {
 		const existing = localStorage.getItem(CLIENT_ID_KEY);
@@ -79934,8 +79987,31 @@ function getOrCreateClientId() {
 function getApiBaseUrl() {
 	const custom = "".trim().replace(/\/+$/, "");
 	if (custom) return custom;
-	if (typeof window !== "undefined" && window.location && window.location.origin && window.location.origin.startsWith("http")) return window.location.origin;
+	if (Capacitor.isNativePlatform()) return FALLBACK_PRODUCTION_API;
+	if (typeof window !== "undefined" && window.location) {
+		const { protocol, origin } = window.location;
+		if (protocol === "http:" || protocol === "https:") return origin;
+	}
 	return FALLBACK_PRODUCTION_API;
+}
+async function parseJsonSafe(res) {
+	const contentType = (res.headers.get("content-type") || "").toLowerCase();
+	const text = await res.text().catch(() => "");
+	if (!text) return {
+		data: null,
+		isJson: contentType.includes("application/json")
+	};
+	try {
+		return {
+			data: JSON.parse(text),
+			isJson: true
+		};
+	} catch {
+		return {
+			data: null,
+			isJson: false
+		};
+	}
 }
 async function buildRequestHeaders() {
 	const headers = {
@@ -79952,14 +80028,15 @@ async function fetchAiQuota(lang = "ar") {
 		method: "GET",
 		headers
 	});
-	const payload = await res.json().catch(() => ({}));
+	const { data: payload, isJson } = await parseJsonSafe(res);
 	if (!res.ok) {
-		const err = new Error(payload.error || `Quota request failed (${res.status})`);
+		const err = new Error(payload?.error || (lang === "ar" ? `تعذر التحقق من رصيد النقاط (${res.status}).` : `Quota request failed (${res.status}).`));
 		err.status = res.status;
-		err.requiresAuth = Boolean(payload.requiresAuth || res.status === 401);
+		err.requiresAuth = Boolean(payload?.requiresAuth || res.status === 401);
 		throw err;
 	}
-	return payload;
+	if (!isJson || !payload || typeof payload.pointsRemaining !== "number") throw new Error(lang === "ar" ? "خادم الذكاء الاصطناعي غير متاح على هذا الرابط حالياً. يرجى التأكد من نشر مسارات /api على الخادم." : "AI backend API is not reachable at this endpoint (/api/ai/quota returned non-JSON).");
+	return normalizeQuotaStatus(payload);
 }
 async function askNourAssistant(input) {
 	const headers = await buildRequestHeaders();
@@ -79973,24 +80050,18 @@ async function askNourAssistant(input) {
 			history: (input.history || []).slice(-4)
 		})
 	});
-	const payload = await res.json().catch(() => ({}));
+	const { data: payload, isJson } = await parseJsonSafe(res);
 	if (!res.ok) {
-		const err = new Error(payload.error || (input.lang === "ar" ? "تعذر الحصول على رد المساعد حالياً." : "Unable to reach assistant right now."));
-		err.quota = payload.quota;
+		const err = new Error(payload?.error || (input.lang === "ar" ? "تعذر الحصول على رد المساعد حالياً." : "Unable to reach assistant right now."));
+		if (payload?.quota) err.quota = normalizeQuotaStatus(payload.quota);
 		err.status = res.status;
-		err.requiresAuth = Boolean(payload.requiresAuth || res.status === 401);
+		err.requiresAuth = Boolean(payload?.requiresAuth || res.status === 401);
 		throw err;
 	}
+	if (!isJson || !payload || typeof payload.answer !== "string" || !payload.answer.trim()) throw new Error(input.lang === "ar" ? "لم يستجب خادم الذكاء الاصطناعي ببيانات صالحة. تأكد من نشر مسارات /api وتفعيل مفاتيح Cloudflare على الخادم." : "AI backend did not return a valid response.");
 	return {
-		answer: String(payload.answer || ""),
-		quota: payload.quota || {
-			dailyLimit: 10,
-			costPerRequest: 2,
-			pointsUsed: 2,
-			pointsRemaining: 8,
-			dateKey: (/* @__PURE__ */ new Date()).toISOString().slice(0, 10),
-			resetAtIso: new Date(Date.now() + 864e5).toISOString()
-		}
+		answer: payload.answer,
+		quota: normalizeQuotaStatus(payload.quota)
 	};
 }
 // src/components/NourAiAssistantModal.tsx
@@ -80048,7 +80119,10 @@ var NourAiAssistantModal = ({ open, lang, isGuest, onClose, onOpenAuth }) => {
 		if (!open || isGuest) return;
 		setErrorMsg(null);
 		setLoadingQuota(true);
-		fetchAiQuota(lang).then((q) => setQuota(q)).catch(() => {}).finally(() => setLoadingQuota(false));
+		fetchAiQuota(lang).then((q) => setQuota(normalizeQuotaStatus(q))).catch((err) => {
+			const typed = err;
+			if (typed?.message && !typed.requiresAuth) setErrorMsg(typed.message);
+		}).finally(() => setLoadingQuota(false));
 	}, [
 		open,
 		isGuest,
@@ -80097,7 +80171,7 @@ var NourAiAssistantModal = ({ open, lang, isGuest, onClose, onOpenAuth }) => {
 				lang,
 				history
 			});
-			setQuota(res.quota);
+			setQuota(normalizeQuotaStatus(res.quota));
 			setMessages((prev) => [...prev, {
 				id: `a_${Date.now()}`,
 				role: "assistant",
@@ -80106,7 +80180,7 @@ var NourAiAssistantModal = ({ open, lang, isGuest, onClose, onOpenAuth }) => {
 			}]);
 		} catch (err) {
 			const typed = err;
-			if (typed.quota) setQuota(typed.quota);
+			if (typed.quota) setQuota(normalizeQuotaStatus(typed.quota));
 			setErrorMsg(typed.message || (lang === "ar" ? "حدث خطأ أثناء التواصل مع المساعد." : "Error contacting assistant."));
 		} finally {
 			setSending(false);

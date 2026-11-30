@@ -13,7 +13,12 @@ import {
   X,
 } from 'lucide-react';
 import { AiAssistantMode, AiQuotaStatus, Language } from '../types/nour';
-import { AiChatTurn, askNourAssistant, fetchAiQuota } from '../services/aiAssistantService';
+import {
+  AiChatTurn,
+  askNourAssistant,
+  fetchAiQuota,
+  normalizeQuotaStatus,
+} from '../services/aiAssistantService';
 import { mapFirebaseAuthError, signInGoogle } from '../services/firebase';
 import { formatNumber } from '../i18n/translations';
 import { GoogleBrandIcon } from './GoogleBrandIcon';
@@ -122,8 +127,13 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
     setErrorMsg(null);
     setLoadingQuota(true);
     fetchAiQuota(lang)
-      .then((q) => setQuota(q))
-      .catch(() => {})
+      .then((q) => setQuota(normalizeQuotaStatus(q)))
+      .catch((err: unknown) => {
+        const typed = err as Error & { requiresAuth?: boolean };
+        if (typed?.message && !typed.requiresAuth) {
+          setErrorMsg(typed.message);
+        }
+      })
       .finally(() => setLoadingQuota(false));
   }, [open, isGuest, lang]);
 
@@ -180,7 +190,7 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
         lang,
         history,
       });
-      setQuota(res.quota);
+      setQuota(normalizeQuotaStatus(res.quota));
       setMessages((prev) => [
         ...prev,
         {
@@ -192,7 +202,7 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
       ]);
     } catch (err) {
       const typed = err as Error & { quota?: AiQuotaStatus };
-      if (typed.quota) setQuota(typed.quota);
+      if (typed.quota) setQuota(normalizeQuotaStatus(typed.quota));
       setErrorMsg(
         typed.message ||
           (lang === 'ar' ? 'حدث خطأ أثناء التواصل مع المساعد.' : 'Error contacting assistant.')

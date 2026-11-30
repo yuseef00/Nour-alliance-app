@@ -1,11 +1,11 @@
 apply plugin: 'com.android.application'
 
 android {
-    namespace = "app.vercel.nouralqran.twa"
+    namespace = "com.nourquran.app"
     compileSdk = rootProject.ext.compileSdkVersion
     def resolvedVersionCode = Math.max(2, (System.getenv("NOUR_VERSION_CODE") ?: "2").toInteger())
     defaultConfig {
-        applicationId "app.vercel.nouralqran.twa"
+        applicationId "com.nourquran.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode resolvedVersionCode

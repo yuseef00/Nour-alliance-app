@@ -233,9 +233,10 @@ export function t(lang: Language) {
   return strings[lang];
 }
 
-export function formatNumber(n: number, lang: Language): string {
+export function formatNumber(n: number | undefined | null, lang: Language): string {
+  const safe = typeof n === 'number' && Number.isFinite(n) ? n : 0;
   if (lang === 'ar') {
-    return n.toLocaleString('ar-EG');
+    return safe.toLocaleString('ar-EG');
   }
-  return n.toLocaleString('en-US');
+  return safe.toLocaleString('en-US');
 }

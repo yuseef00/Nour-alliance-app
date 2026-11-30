@@ -9,6 +9,7 @@ import {
   setNativeAthanFlipMonitor,
   showNativePinnedPrayerBar,
   stopNativeAthanNotification,
+  updateNativePrayerWidget,
 } from './nourNativeBridge';
 
 const OS_BOARD_ENABLED_KEY = 'nour_prayer_os_board_v1';
@@ -971,9 +972,59 @@ async function dispatchSystemNotification(
   }
 }
 
+export async function syncNativePrayerWidget(lang: Language): Promise<void> {
+  if (!Capacitor.isNativePlatform()) return;
+  try {
+    const loc = loadSavedLocation();
+    const now = new Date();
+    const schedule = calculatePrayerSchedule(loc.lat, loc.lng, loc.method, now);
+    const fmt = (d: Date) =>
+      d.toLocaleTimeString(lang === 'ar' ? 'ar-SA' : 'en-US', {
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+    const nextKey = schedule.activePrayerNowName || schedule.nextPrayerName;
+    const nextLabel = getPrayerLabel(nextKey, lang);
+    const nextTimeStr = schedule.activePrayerNowName
+      ? lang === 'ar'
+        ? 'الآن'
+        : 'Now'
+      : fmt(schedule.nextPrayerTime);
+
+    await updateNativePrayerWidget({
+      title: lang === 'ar' ? 'نور · مواقيت الصلاة' : 'Nour · Prayer Times',
+      city: `📍 ${lang === 'ar' ? loc.labelAr : loc.labelEn}`,
+      nextPill:
+        lang === 'ar'
+          ? schedule.activePrayerNowName
+            ? `الآن: ${nextLabel}`
+            : `القادمة: ${nextLabel} ${nextTimeStr}`
+          : schedule.activePrayerNowName
+          ? `Now: ${nextLabel}`
+          : `Next: ${nextLabel} ${nextTimeStr}`,
+      nextKey,
+      fajrLabel: getPrayerLabel('fajr', lang),
+      fajrTime: fmt(schedule.fajr),
+      dhuhrLabel: getPrayerLabel('dhuhr', lang),
+      dhuhrTime: fmt(schedule.dhuhr),
+      asrLabel: getPrayerLabel('asr', lang),
+      asrTime: fmt(schedule.asr),
+      maghribLabel: getPrayerLabel('maghrib', lang),
+      maghribTime: fmt(schedule.maghrib),
+      ishaLabel: getPrayerLabel('isha', lang),
+      ishaTime: fmt(schedule.isha),
+    });
+  } catch {
+    // ignore widget sync issues
+  }
+}
+
 export async function pushPrayerBoardNotification(lang: Language): Promise<boolean> {
   activeLangRef = lang;
   const isNative = Capacitor.isNativePlatform();
+  if (isNative) {
+    void syncNativePrayerWidget(lang);
+  }
   if (isNative) {
     try {
       const perm = await LocalNotifications.checkPermissions();
@@ -1283,6 +1334,9 @@ export function getPrayerBackgroundSupportInfo(): PrayerBackgroundSupportInfo {
 export async function syncPrayerNotificationsSchedule(lang: Language): Promise<number> {
   activeLangRef = lang;
   schedulePreciseNextPrayerTimeout(lang);
+  if (Capacitor.isNativePlatform()) {
+    void syncNativePrayerWidget(lang);
+  }
 
   const enabled = isPrayerSoundEnabled() || isOsPrayerBoardEnabled();
   if (!enabled) {

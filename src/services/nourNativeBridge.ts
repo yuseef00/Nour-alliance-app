@@ -14,11 +14,29 @@ export interface NativePinnedPrayerBarOptions {
   showStopAthan?: boolean;
 }
 
+export interface NativePrayerWidgetOptions {
+  title: string;
+  city: string;
+  nextPill: string;
+  nextKey: string;
+  fajrLabel: string;
+  fajrTime: string;
+  dhuhrLabel: string;
+  dhuhrTime: string;
+  asrLabel: string;
+  asrTime: string;
+  maghribLabel: string;
+  maghribTime: string;
+  ishaLabel: string;
+  ishaTime: string;
+}
+
 interface NourNativePluginInterface {
   showPinnedPrayerNotification(options: NativePinnedPrayerBarOptions): Promise<void>;
   clearPinnedPrayerNotification(): Promise<void>;
   stopNativeAthanNotification(): Promise<void>;
   setAthanFlipMonitor(options: { active: boolean; enabled: boolean }): Promise<void>;
+  updatePrayerWidget(options: NativePrayerWidgetOptions): Promise<void>;
   syncMediaPlayback(options: {
     active: boolean;
     playing: boolean;
@@ -101,6 +119,15 @@ export async function syncNativeMediaPlayback(options: {
     await NourNative.syncMediaPlayback(options);
   } catch {
     // ignore foreground service bridge warnings
+  }
+}
+
+export async function updateNativePrayerWidget(options: NativePrayerWidgetOptions): Promise<void> {
+  if (!Capacitor.isNativePlatform()) return;
+  try {
+    await NourNative.updatePrayerWidget(options);
+  } catch {
+    // ignore widget update warnings on unsupported platforms
   }
 }
 

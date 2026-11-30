@@ -2564,7 +2564,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     onChange={(e) =>
                       setDraftUpdate((prev) => ({ ...prev, updateUrl: e.target.value }))
                     }
-                    placeholder="https://play.google.com/store/apps/details?id=app.vercel.nouralqran.twa"
+                    placeholder="https://play.google.com/store/apps/details?id=com.nourquran.app"
                     dir="ltr"
                     className="w-full min-h-[42px] px-4 rounded-xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/20 text-xs"
                   />
