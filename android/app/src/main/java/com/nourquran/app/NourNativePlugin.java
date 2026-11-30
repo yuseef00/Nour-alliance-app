@@ -3,6 +3,7 @@ package com.nourquran.app;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
+import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -12,6 +13,7 @@ import android.hardware.Sensor;
 import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
 import android.hardware.SensorManager;
+import android.net.Uri;
 import android.os.Build;
 
 import androidx.core.app.NotificationCompat;
@@ -33,6 +35,7 @@ public class NourNativePlugin extends Plugin implements SensorEventListener {
     private static final int SCHEDULED_ATHAN_ID_MAX = 1199;
 
     private static volatile NourNativePlugin activeInstance;
+    private static volatile String pendingNativeAuthUrl = null;
 
     private SensorManager sensorManager;
     private Sensor accelerometer;
@@ -55,11 +58,39 @@ public class NourNativePlugin extends Plugin implements SensorEventListener {
                 accelerometer = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
             }
         }
+        android.app.Activity activity = getActivity();
+        if (activity != null) {
+            captureAuthIntent(activity.getIntent());
+        }
+    }
+
+    @Override
+    protected void handleOnNewIntent(Intent intent) {
+        super.handleOnNewIntent(intent);
+        captureAuthIntent(intent);
+    }
+
+    private void captureAuthIntent(Intent intent) {
+        if (intent == null) return;
+        Uri data = intent.getData();
+        if (data == null) return;
+        if ("nourapp".equalsIgnoreCase(data.getScheme()) && "auth".equalsIgnoreCase(data.getHost())) {
+            String urlStr = data.toString();
+            pendingNativeAuthUrl = urlStr;
+            intent.setData(null);
+            JSObject payload = new JSObject();
+            payload.put("url", urlStr);
+            dispatchEvent("nativeAuthCallback", payload);
+        }
     }
 
     @Override
     protected void handleOnResume() {
         super.handleOnResume();
+        android.app.Activity activity = getActivity();
+        if (activity != null) {
+            captureAuthIntent(activity.getIntent());
+        }
         if (flipMonitorEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             Context ctx = getContext();
             if (ctx != null) {
@@ -430,5 +461,40 @@ public class NourNativePlugin extends Plugin implements SensorEventListener {
             NourPrayerWidgetProvider.updateAllWidgets(ctx);
         }
         call.resolve();
+    }
+
+    @PluginMethod
+    public void openExternalUrl(PluginCall call) {
+        String rawUrl = call.getString("url", "");
+        if (rawUrl == null || (!rawUrl.startsWith("https://") && !rawUrl.startsWith("http://"))) {
+            call.reject("Invalid external URL");
+            return;
+        }
+        try {
+            Uri uri = Uri.parse(rawUrl);
+            Intent viewIntent = new Intent(Intent.ACTION_VIEW, uri);
+            viewIntent.addCategory(Intent.CATEGORY_BROWSABLE);
+            viewIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            Context ctx = getActivity() != null ? getActivity() : getContext();
+            if (ctx == null) {
+                call.reject("Android context unavailable");
+                return;
+            }
+            ctx.startActivity(viewIntent);
+            call.resolve();
+        } catch (ActivityNotFoundException ex) {
+            call.reject("No browser found on device", ex);
+        } catch (Exception ex) {
+            call.reject("Failed to open external browser", ex);
+        }
+    }
+
+    @PluginMethod
+    public void consumePendingAuthCallback(PluginCall call) {
+        String pending = pendingNativeAuthUrl;
+        pendingNativeAuthUrl = null;
+        JSObject ret = new JSObject();
+        ret.put("url", pending);
+        call.resolve(ret);
     }
 }

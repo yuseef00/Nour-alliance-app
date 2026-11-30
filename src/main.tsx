@@ -1,22 +1,30 @@
 import {createRoot} from 'react-dom/client';
-import {registerSW} from 'virtual:pwa-register';
+import {Capacitor} from '@capacitor/core';
 import App from './App.tsx';
 import './index.css';
 
-if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
-  if (import.meta.env.PROD) {
-    registerSW({
-      immediate: true,
-      onOfflineReady() {
-        window.dispatchEvent(new CustomEvent('nour-sw-offline-ready'));
-      },
-    });
-  } else {
-    navigator.serviceWorker.getRegistrations().then((registrations) => {
-      registrations.forEach((registration) => {
-        void registration.unregister();
-      });
-    }).catch(() => {});
+if (typeof window !== 'undefined' && !Capacitor.isNativePlatform()) {
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker
+      .getRegistrations()
+      .then((registrations) => {
+        registrations.forEach((registration) => {
+          void registration.unregister();
+        });
+      })
+      .catch(() => {});
+  }
+  if ('caches' in window) {
+    caches
+      .keys()
+      .then((keys) => {
+        keys
+          .filter((k) => k.includes('workbox') || k.includes('precache'))
+          .forEach((k) => {
+            void caches.delete(k).catch(() => false);
+          });
+      })
+      .catch(() => {});
   }
 }
 

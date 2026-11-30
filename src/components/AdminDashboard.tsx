@@ -31,6 +31,7 @@ import { User } from 'firebase/auth';
 import {
   AdminRoleRecord,
   AppAppearance,
+  AppDownloadConfig,
   NavIconsConfig,
   AppUpdateConfig,
   Language,
@@ -45,10 +46,15 @@ import {
   auth,
   checkIsAdmin,
   DEFAULT_APP_APPEARANCE,
+  DEFAULT_APP_DOWNLOAD_CONFIG,
   DEFAULT_APP_UPDATE_CONFIG,
   DEFAULT_NAV_ICONS,
+  deleteApkPackageFromFirestore,
+  formatApkSizeMb,
+  isAppDownloadAvailable,
   subscribeToNavIcons,
   updateNavIcons,
+  sanitizeAppDownloadUrl,
   sanitizeIconUrl,
   deleteReciterPortrait,
   deleteVisitRecord,
@@ -70,8 +76,10 @@ import {
   subscribeToReciterPortraits,
   subscribeToTicketMessages,
   updateAppAppearance,
+  updateAppDownloadConfig,
   updateAppUpdateConfig,
   updateSupportTicketStatus,
+  uploadApkFileToFirestore,
   upsertReciterPortrait,
 } from '../services/firebase';
 import {
@@ -92,10 +100,11 @@ interface AdminDashboardProps {
   lang: Language;
   currentAppearance: AppAppearance;
   currentAppUpdate: AppUpdateConfig;
+  currentAppDownload: AppDownloadConfig;
   onExitAdmin: () => void;
 }
 
-type AdminTab = 'analytics' | 'users' | 'reciters' | 'appearance' | 'navIcons' | 'updates' | 'support' | 'admins';
+type AdminTab = 'analytics' | 'users' | 'reciters' | 'appearance' | 'navIcons' | 'updates' | 'appDownload' | 'support' | 'admins';
 type TimeframeFilter = 'today' | '7d' | 'all';
 type DeviceFilter = 'all' | 'mobile' | 'tablet' | 'desktop';
 
@@ -261,6 +270,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   lang,
   currentAppearance,
   currentAppUpdate,
+  currentAppDownload,
   onExitAdmin,
 }) => {
   const [user, setUser] = useState<User | null>(() => auth.currentUser);
@@ -357,6 +367,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [savingUpdate, setSavingUpdate] = useState(false);
   const [updateNotice, setUpdateNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
+  // Public App Download (APK File or Direct URL) State
+  const [draftAppDownload, setDraftAppDownload] = useState<AppDownloadConfig>(
+    currentAppDownload || DEFAULT_APP_DOWNLOAD_CONFIG
+  );
+  const [apkUploading, setApkUploading] = useState(false);
+  const [apkUploadProgress, setApkUploadProgress] = useState(0);
+  const [savingAppDownload, setSavingAppDownload] = useState(false);
+  const [appDownloadNotice, setAppDownloadNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
   // Reciter Portraits Manager State
   const [recitersList, setRecitersList] = useState<Reciter[]>([]);
   const [loadingReciters, setLoadingReciters] = useState(false);
@@ -389,6 +408,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   useEffect(() => {
     setDraftUpdate(currentAppUpdate || DEFAULT_APP_UPDATE_CONFIG);
   }, [currentAppUpdate]);
+
+  useEffect(() => {
+    setDraftAppDownload(currentAppDownload || DEFAULT_APP_DOWNLOAD_CONFIG);
+  }, [currentAppDownload]);
 
   useEffect(() => {
     const unsub = subscribeToAuth(async (u) => {
@@ -605,6 +628,145 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         ? 'تم إيقاف التحديث الإجباري؛ يمكن للمستخدمين استخدام التطبيق بشكل طبيعي.'
         : 'Forced update disabled.'
     );
+  };
+
+  const handleSaveAppDownload = async (
+    target: AppDownloadConfig = draftAppDownload,
+    successMsg?: string
+  ) => {
+    setAppDownloadNotice(null);
+    const trimmedUrl = target.downloadUrl.trim();
+    if (trimmedUrl && !sanitizeAppDownloadUrl(trimmedUrl)) {
+      setAppDownloadNotice({
+        type: 'err',
+        text:
+          lang === 'ar'
+            ? 'رابط التحميل يجب أن يبدأ بـ https://'
+            : 'Download URL must start with https://',
+      });
+      return;
+    }
+    if (target.enabled && target.sourceType === 'link' && !sanitizeAppDownloadUrl(trimmedUrl)) {
+      setAppDownloadNotice({
+        type: 'err',
+        text:
+          lang === 'ar'
+            ? 'يرجى إدخال رابط تحميل صحيح يبدأ بـ https:// أو التبديل لخيار رفع ملف APK.'
+            : 'Please enter a valid https:// download link or switch to APK file upload.',
+      });
+      return;
+    }
+    if (target.enabled && target.sourceType === 'file' && (!target.packageId || target.totalChunks <= 0)) {
+      setAppDownloadNotice({
+        type: 'err',
+        text:
+          lang === 'ar'
+            ? 'يرجى اختيار ورفع ملف التطبيق (APK) من هاتفك أو جهازك أولاً.'
+            : 'Please select and upload the APK file from your device first.',
+      });
+      return;
+    }
+
+    setSavingAppDownload(true);
+    try {
+      await updateAppDownloadConfig(target);
+      setDraftAppDownload(target);
+      setAppDownloadNotice({
+        type: 'ok',
+        text:
+          successMsg ||
+          (lang === 'ar'
+            ? 'تم حفظ ونشر إعدادات تحميل التطبيق للزوار بنجاح.'
+            : 'App download settings saved and published.'),
+      });
+    } catch (err) {
+      setAppDownloadNotice({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Failed to save app download settings',
+      });
+    } finally {
+      setSavingAppDownload(false);
+    }
+  };
+
+  const handleUploadApkFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setAppDownloadNotice(null);
+    setApkUploading(true);
+    setApkUploadProgress(0);
+    const oldPackageId = draftAppDownload.packageId;
+    const oldTotalChunks = draftAppDownload.totalChunks;
+
+    try {
+      const uploaded = await uploadApkFileToFirestore(
+        file,
+        draftAppDownload.versionLabel || CURRENT_APP_VERSION,
+        setApkUploadProgress
+      );
+      const next: AppDownloadConfig = {
+        ...draftAppDownload,
+        enabled: true,
+        sourceType: 'file',
+        packageId: uploaded.packageId,
+        fileName: uploaded.fileName,
+        fileSizeBytes: uploaded.fileSizeBytes,
+        totalChunks: uploaded.totalChunks,
+      };
+      await updateAppDownloadConfig(next);
+      setDraftAppDownload(next);
+      if (oldPackageId && oldPackageId !== uploaded.packageId) {
+        void deleteApkPackageFromFirestore(oldPackageId, oldTotalChunks).catch(() => {});
+      }
+      setAppDownloadNotice({
+        type: 'ok',
+        text:
+          lang === 'ar'
+            ? `تم رفع ملف «${uploaded.fileName}» (${formatApkSizeMb(uploaded.fileSizeBytes)}) ونشره للتحميل بنجاح!`
+            : `Uploaded and published ${uploaded.fileName} (${formatApkSizeMb(uploaded.fileSizeBytes)})!`,
+      });
+    } catch (err) {
+      setAppDownloadNotice({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Failed to upload APK file',
+      });
+    } finally {
+      setApkUploading(false);
+    }
+  };
+
+  const handleClearUploadedApk = async () => {
+    const oldPackageId = draftAppDownload.packageId;
+    const oldTotalChunks = draftAppDownload.totalChunks;
+    setSavingAppDownload(true);
+    setAppDownloadNotice(null);
+    try {
+      const next: AppDownloadConfig = {
+        ...draftAppDownload,
+        enabled: draftAppDownload.sourceType === 'link' ? draftAppDownload.enabled : false,
+        packageId: '',
+        fileName: 'Nour-Quran.apk',
+        fileSizeBytes: 0,
+        totalChunks: 0,
+      };
+      await updateAppDownloadConfig(next);
+      setDraftAppDownload(next);
+      if (oldPackageId) {
+        void deleteApkPackageFromFirestore(oldPackageId, oldTotalChunks).catch(() => {});
+      }
+      setAppDownloadNotice({
+        type: 'ok',
+        text: lang === 'ar' ? 'تم حذف ملف التطبيق المرفوع.' : 'Uploaded APK file removed.',
+      });
+    } catch (err) {
+      setAppDownloadNotice({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Failed to remove uploaded APK',
+      });
+    } finally {
+      setSavingAppDownload(false);
+    }
   };
 
   const handleUploadBackgroundFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -1144,6 +1306,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     { id: 'reciters', labelAr: 'صور القراء', labelEn: 'Reciter Photos' },
     { id: 'appearance', labelAr: 'خلفية التطبيق', labelEn: 'Appearance' },
     { id: 'navIcons', labelAr: 'أيقونات شريط التنقل', labelEn: 'Nav Icons' },
+    { id: 'appDownload', labelAr: 'ملف وتحميل التطبيق (APK)', labelEn: 'App Download (APK)' },
     { id: 'updates', labelAr: 'نشر التحديثات', labelEn: 'App Updates' },
     {
       id: 'support',
@@ -2733,6 +2896,382 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         <span>{lang === 'ar' ? 'تحديث التطبيق الآن' : 'Update App Now'}</span>
                       </span>
                     </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB: APP DOWNLOAD (APK FILE UPLOAD OR DIRECT LINK) */}
+        {activeTab === 'appDownload' && (
+          <div className="rounded-3xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-6 space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-bold flex items-center gap-2">
+                  <Download className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c]" />
+                  <span>
+                    {lang === 'ar'
+                      ? 'إدارة ملف وتحميل التطبيق للزوار (APK / رابط مباشر)'
+                      : 'App Download Manager (Upload APK File or HTTPS Link)'}
+                  </span>
+                </h2>
+                <p className="text-xs text-[#5c6862] dark:text-[#98a69f]">
+                  {lang === 'ar'
+                    ? 'بدلاً من PWA، يمكنك رفع ملف التطبيق (.apk) مباشرة من هاتفك أو لصق رابط تحميل مباشر ليظهر لزوار الموقع.'
+                    : 'Upload the Android APK directly from your phone/computer or provide a direct HTTPS download link for web visitors.'}
+                </p>
+              </div>
+
+              <span
+                className={`px-3.5 py-1.5 rounded-full text-[11px] font-bold border ${
+                  isAppDownloadAvailable(currentAppDownload)
+                    ? 'bg-[#0f6b4f]/12 border-[#0f6b4f]/30 text-[#0f6b4f] dark:text-[#34d399]'
+                    : 'bg-amber-500/12 border-amber-500/30 text-amber-700 dark:text-amber-300'
+                }`}
+              >
+                {isAppDownloadAvailable(currentAppDownload)
+                  ? lang === 'ar'
+                    ? 'متاح للزوار الآن'
+                    : 'Live for Visitors'
+                  : lang === 'ar'
+                  ? 'غير متاح / غير مفعّل'
+                  : 'Inactive'}
+              </span>
+            </div>
+
+            {appDownloadNotice && (
+              <div
+                className={`rounded-xl px-4 py-2.5 text-xs font-semibold border ${
+                  appDownloadNotice.type === 'ok'
+                    ? 'bg-[#0f6b4f]/12 border-[#0f6b4f]/30 text-[#0f6b4f] dark:text-[#34d399]'
+                    : 'bg-red-500/10 border-red-500/30 text-red-600 dark:text-red-300'
+                }`}
+              >
+                {appDownloadNotice.text}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+              <div className="lg:col-span-7 space-y-4">
+                <label className="rounded-2xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/15 p-4 flex items-center justify-between gap-3 cursor-pointer">
+                  <div className="space-y-0.5">
+                    <p className="text-xs font-bold">
+                      {lang === 'ar' ? 'إظهار زر تحميل التطبيق لزوار الموقع' : 'Show App Download Button on Website'}
+                    </p>
+                    <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f]">
+                      {lang === 'ar'
+                        ? 'يظهر للزوار على المتصفح فقط ويختفي تلقائياً داخل تطبيق الأندرويد المثبّت.'
+                        : 'Shown to web browser visitors and hidden inside the installed Android app.'}
+                    </p>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={draftAppDownload.enabled}
+                    onChange={(e) =>
+                      setDraftAppDownload((prev) => ({
+                        ...prev,
+                        enabled: e.target.checked,
+                      }))
+                    }
+                    className="w-5 h-5 accent-[#0f6b4f] shrink-0"
+                  />
+                </label>
+
+                {/* Source Type Selector */}
+                <div className="space-y-2">
+                  <p className="text-xs font-bold">
+                    {lang === 'ar' ? 'مصدر التحميل:' : 'Download Source:'}
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setDraftAppDownload((prev) => ({ ...prev, sourceType: 'file' }))
+                      }
+                      className={`p-3.5 rounded-2xl border text-start flex items-center gap-3 transition-colors ${
+                        draftAppDownload.sourceType === 'file'
+                          ? 'bg-[#0f6b4f] text-white border-[#0f6b4f] shadow-sm'
+                          : 'bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border-[#0f6b4f]/20 hover:border-[#0f6b4f]/45'
+                      }`}
+                    >
+                      <Upload className="w-5 h-5 shrink-0" />
+                      <div>
+                        <p className="text-xs font-bold">
+                          {lang === 'ar' ? 'رفع ملف APK من الهاتف' : 'Upload APK from Phone/PC'}
+                        </p>
+                        <p className="text-[11px] opacity-80">
+                          {lang === 'ar' ? 'حتى ٦٢ ميجابايت مباشرة' : 'Up to 62 MB directly'}
+                        </p>
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setDraftAppDownload((prev) => ({ ...prev, sourceType: 'link' }))
+                      }
+                      className={`p-3.5 rounded-2xl border text-start flex items-center gap-3 transition-colors ${
+                        draftAppDownload.sourceType === 'link'
+                          ? 'bg-[#0f6b4f] text-white border-[#0f6b4f] shadow-sm'
+                          : 'bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border-[#0f6b4f]/20 hover:border-[#0f6b4f]/45'
+                      }`}
+                    >
+                      <ExternalLink className="w-5 h-5 shrink-0" />
+                      <div>
+                        <p className="text-xs font-bold">
+                          {lang === 'ar' ? 'رابط تحميل مباشر (HTTPS)' : 'Direct HTTPS Link'}
+                        </p>
+                        <p className="text-[11px] opacity-80">
+                          {lang === 'ar' ? 'Uptodown / Drive / GitHub' : 'Store, Drive or Releases URL'}
+                        </p>
+                      </div>
+                    </button>
+                  </div>
+                </div>
+
+                {draftAppDownload.sourceType === 'file' ? (
+                  <div className="rounded-2xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/20 p-4 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <p className="text-xs font-bold">
+                          {lang === 'ar' ? 'ملف حزمة الأندرويد (.apk)' : 'Android Package File (.apk)'}
+                        </p>
+                        <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f]">
+                          {lang === 'ar'
+                            ? 'اختر ملف التطبيق من هاتفك وسيُرفع ويُنشر تلقائياً بدون حدود سيرفر.'
+                            : 'Select the APK from your phone/device; it uploads safely in chunks.'}
+                        </p>
+                      </div>
+                      <label className="min-h-[40px] px-4 rounded-full bg-[#0f6b4f] text-white text-xs font-bold inline-flex items-center gap-2 cursor-pointer hover:bg-[#0a4e39]">
+                        <Upload className="w-4 h-4 text-[#c9a44c]" />
+                        <span>
+                          {apkUploading
+                            ? lang === 'ar'
+                              ? `جاري الرفع ${apkUploadProgress}%`
+                              : `Uploading ${apkUploadProgress}%`
+                            : draftAppDownload.packageId
+                            ? lang === 'ar'
+                              ? 'استبدال الملف من الهاتف'
+                              : 'Replace APK File'
+                            : lang === 'ar'
+                            ? 'اختيار ملف APK من الهاتف'
+                            : 'Choose APK File'}
+                        </span>
+                        <input
+                          type="file"
+                          accept=".apk,application/vnd.android.package-archive,application/octet-stream"
+                          disabled={apkUploading}
+                          onChange={(e) => void handleUploadApkFile(e)}
+                          className="hidden"
+                        />
+                      </label>
+                    </div>
+
+                    {apkUploading && (
+                      <div className="space-y-1.5">
+                        <div className="w-full h-2.5 rounded-full bg-[#0f6b4f]/15 overflow-hidden">
+                          <div
+                            className="h-full bg-[#0f6b4f] transition-all duration-200"
+                            style={{ width: `${apkUploadProgress}%` }}
+                          />
+                        </div>
+                        <p className="text-[11px] text-[#0f6b4f] dark:text-[#34d399] font-semibold">
+                          {lang === 'ar'
+                            ? `جاري رفع ملف التطبيق بأمان... ${apkUploadProgress}% (لا تغلق الصفحة)`
+                            : `Uploading APK safely... ${apkUploadProgress}% (keep page open)`}
+                        </p>
+                      </div>
+                    )}
+
+                    {draftAppDownload.packageId && draftAppDownload.fileSizeBytes > 0 && !apkUploading && (
+                      <div className="rounded-xl bg-white/85 dark:bg-[#13201b] border border-[#0f6b4f]/20 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <div className="space-y-0.5 min-w-0">
+                          <p className="font-bold truncate text-[#0f6b4f] dark:text-[#c9a44c]">
+                            {draftAppDownload.fileName}
+                          </p>
+                          <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f] tabular-nums">
+                            {formatApkSizeMb(draftAppDownload.fileSizeBytes)} ·{' '}
+                            {lang === 'ar'
+                              ? `${formatNumber(draftAppDownload.totalChunks, lang)} جزء`
+                              : `${draftAppDownload.totalChunks} chunks`}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={savingAppDownload}
+                          onClick={() => void handleClearUploadedApk()}
+                          className="min-h-[34px] px-3 rounded-full border border-red-500/30 text-red-600 dark:text-red-400 text-[11px] font-bold flex items-center gap-1 hover:bg-red-500/10"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>{lang === 'ar' ? 'حذف الملف' : 'Remove File'}</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <label className="space-y-1 text-xs block">
+                    <span className="font-bold block">
+                      {lang === 'ar'
+                        ? 'رابط تحميل التطبيق (HTTPS — مثلاً رابط Uptodown أو رابط APK مباشر)'
+                        : 'App Download Link (HTTPS — Uptodown, Play Store, or direct APK URL)'}
+                    </span>
+                    <input
+                      type="url"
+                      value={draftAppDownload.downloadUrl}
+                      onChange={(e) =>
+                        setDraftAppDownload((prev) => ({ ...prev, downloadUrl: e.target.value }))
+                      }
+                      placeholder="https://..."
+                      dir="ltr"
+                      className="w-full min-h-[42px] px-4 rounded-xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/20 text-xs"
+                    />
+                  </label>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <label className="space-y-1 text-xs">
+                    <span className="font-bold block">
+                      {lang === 'ar' ? 'رقم الإصدار المعروض' : 'Displayed Version'}
+                    </span>
+                    <input
+                      type="text"
+                      maxLength={32}
+                      value={draftAppDownload.versionLabel}
+                      onChange={(e) =>
+                        setDraftAppDownload((prev) => ({ ...prev, versionLabel: e.target.value }))
+                      }
+                      placeholder={CURRENT_APP_VERSION}
+                      dir="ltr"
+                      className="w-full min-h-[40px] px-3.5 rounded-xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/20 text-xs tabular-nums"
+                    />
+                  </label>
+
+                  <label className="space-y-1 text-xs">
+                    <span className="font-bold block">
+                      {lang === 'ar' ? 'اسم الملف عند التحميل' : 'Download Filename'}
+                    </span>
+                    <input
+                      type="text"
+                      maxLength={120}
+                      value={draftAppDownload.fileName}
+                      onChange={(e) =>
+                        setDraftAppDownload((prev) => ({ ...prev, fileName: e.target.value }))
+                      }
+                      placeholder="Nour-Quran.apk"
+                      dir="ltr"
+                      className="w-full min-h-[40px] px-3.5 rounded-xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/20 text-xs"
+                    />
+                  </label>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <label className="space-y-1 text-xs">
+                    <span className="font-bold block">{lang === 'ar' ? 'وصف التحميل (عربي)' : 'Download Note (Arabic)'}</span>
+                    <textarea
+                      rows={3}
+                      maxLength={500}
+                      value={draftAppDownload.notesAr}
+                      onChange={(e) =>
+                        setDraftAppDownload((prev) => ({ ...prev, notesAr: e.target.value }))
+                      }
+                      className="w-full p-3 rounded-xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/20 text-xs"
+                    />
+                  </label>
+                  <label className="space-y-1 text-xs">
+                    <span className="font-bold block">{lang === 'ar' ? 'وصف التحميل (إنجليزي)' : 'Download Note (English)'}</span>
+                    <textarea
+                      rows={3}
+                      maxLength={500}
+                      value={draftAppDownload.notesEn}
+                      onChange={(e) =>
+                        setDraftAppDownload((prev) => ({ ...prev, notesEn: e.target.value }))
+                      }
+                      dir="ltr"
+                      className="w-full p-3 rounded-xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/20 text-xs"
+                    />
+                  </label>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2.5 pt-2">
+                  <button
+                    type="button"
+                    disabled={savingAppDownload || apkUploading}
+                    onClick={() => void handleSaveAppDownload()}
+                    className="min-h-[46px] px-5 rounded-full bg-[#0f6b4f] text-white text-xs font-bold flex items-center gap-2 hover:bg-[#0a4e39] disabled:opacity-60 shadow-sm"
+                  >
+                    <Check className="w-4 h-4 text-[#c9a44c]" />
+                    <span>
+                      {savingAppDownload
+                        ? lang === 'ar'
+                          ? 'جاري الحفظ...'
+                          : 'Saving...'
+                        : lang === 'ar'
+                        ? 'حفظ ونشر زر التحميل'
+                        : 'Save & Publish Download'}
+                    </span>
+                  </button>
+
+                  {draftAppDownload.enabled && (
+                    <button
+                      type="button"
+                      disabled={savingAppDownload || apkUploading}
+                      onClick={() =>
+                        void handleSaveAppDownload(
+                          { ...draftAppDownload, enabled: false },
+                          lang === 'ar' ? 'تم إخفاء زر تحميل التطبيق عن الزوار.' : 'App download hidden.'
+                        )
+                      }
+                      className="min-h-[46px] px-4 rounded-full border border-red-500/30 text-red-600 dark:text-red-400 text-xs font-bold flex items-center gap-1.5 hover:bg-red-500/10 disabled:opacity-60"
+                    >
+                      <PowerOff className="w-4 h-4" />
+                      <span>{lang === 'ar' ? 'إخفاء التحميل' : 'Disable Download'}</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Visitor Preview */}
+              <div className="lg:col-span-5 space-y-2.5">
+                <p className="text-xs font-bold">
+                  {lang === 'ar' ? 'معاينة بطاقة التحميل للزوار:' : 'Visitor Download Card Preview:'}
+                </p>
+                <div className="rounded-3xl hero-emerald-surface text-[#f7f3ea] p-5 border border-[#c9a44c]/50 space-y-3 shadow-xl">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5">
+                      <span className="w-10 h-10 rounded-2xl bg-white/12 border border-[#c9a44c]/55 flex items-center justify-center">
+                        <Smartphone className="w-5 h-5 text-[#c9a44c]" />
+                      </span>
+                      <div>
+                        <p className="text-sm font-bold">
+                          {lang === 'ar' ? 'تحميل تطبيق نور (Android APK)' : 'Download Nour (Android APK)'}
+                        </p>
+                        <p className="text-[11px] text-[#c9a44c] tabular-nums">
+                          v{draftAppDownload.versionLabel || CURRENT_APP_VERSION}
+                          {draftAppDownload.sourceType === 'file' && draftAppDownload.fileSizeBytes > 0
+                            ? ` · ${formatApkSizeMb(draftAppDownload.fileSizeBytes)}`
+                            : ''}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                  <p className="text-xs text-[#f7f3ea]/85 leading-relaxed">
+                    {(lang === 'ar' ? draftAppDownload.notesAr : draftAppDownload.notesEn) ||
+                      (lang === 'ar' ? DEFAULT_APP_DOWNLOAD_CONFIG.notesAr : DEFAULT_APP_DOWNLOAD_CONFIG.notesEn)}
+                  </p>
+                  <div className="pt-1">
+                    <span className="w-full min-h-[42px] px-4 rounded-full bg-[#c9a44c] text-[#17211d] text-xs font-bold inline-flex items-center justify-center gap-2">
+                      <Download className="w-4 h-4" />
+                      <span>
+                        {draftAppDownload.sourceType === 'file'
+                          ? lang === 'ar'
+                            ? 'تحميل ملف APK الآن'
+                            : 'Download APK Now'
+                          : lang === 'ar'
+                          ? 'الانتقال لصفحة التحميل'
+                          : 'Download App'}
+                      </span>
+                    </span>
                   </div>
                 </div>
               </div>

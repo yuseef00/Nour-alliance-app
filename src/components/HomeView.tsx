@@ -7,6 +7,7 @@ import {
   Calendar,
   Clock,
   Compass,
+  Download,
   Eye,
   EyeOff,
   Flame,
@@ -18,10 +19,13 @@ import {
   RefreshCw,
   Repeat,
   Search,
+  Smartphone,
   Sparkles,
   X,
 } from 'lucide-react';
+import { Capacitor } from '@capacitor/core';
 import {
+  AppDownloadConfig,
   AppTab,
   Chapter,
   Language,
@@ -49,6 +53,7 @@ import {
   saveUserLocation,
 } from '../services/worshipService';
 import { formatFullCountdown } from '../services/prayerNotificationService';
+import { formatApkSizeMb, isAppDownloadAvailable } from '../services/firebase';
 import { readUserScoped, writeUserScoped } from '../utils/userStorage';
 import { ReciterAvatar } from './ReciterAvatar';
 
@@ -69,6 +74,11 @@ interface HomeViewProps {
   onOpenWorshipSection?: (section: 'prayer' | 'adhkar' | 'ruqyah') => void;
   onOpenQibla?: () => void;
   onOpenAiAssistant?: () => void;
+  appDownloadConfig?: AppDownloadConfig;
+  downloadingApp?: boolean;
+  downloadAppProgress?: number;
+  downloadAppError?: string | null;
+  onDownloadApp?: () => void;
 }
 
 const WELCOME_DISMISSED_KEY = 'nour_welcome_dismissed_v1';
@@ -90,6 +100,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
   onOpenWorshipSection,
   onOpenQibla,
   onOpenAiAssistant,
+  appDownloadConfig,
+  downloadingApp = false,
+  downloadAppProgress = 0,
+  downloadAppError = null,
+  onDownloadApp,
 }) => {
   const copy = t(lang);
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -610,6 +625,75 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </span>
         </button>
       </section>
+
+      {!Capacitor.isNativePlatform() &&
+        appDownloadConfig &&
+        isAppDownloadAvailable(appDownloadConfig) &&
+        onDownloadApp && (
+          <section className="rounded-3xl hero-emerald-surface text-[#f7f3ea] border border-[#c9a44c]/55 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-md">
+            <div className="flex items-start gap-3 min-w-0">
+              <div className="w-11 h-11 rounded-2xl bg-white/12 border border-[#c9a44c]/55 flex items-center justify-center shrink-0">
+                <Smartphone className="w-5 h-5 text-[#c9a44c]" />
+              </div>
+              <div className="space-y-1 min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="text-sm font-bold">
+                    {lang === 'ar' ? 'تطبيق نور للأندرويد (APK)' : 'Nour Android App (APK)'}
+                  </h2>
+                  <span className="text-[11px] font-bold text-[#c9a44c] tabular-nums">
+                    v{appDownloadConfig.versionLabel}
+                    {appDownloadConfig.sourceType === 'file' && appDownloadConfig.fileSizeBytes > 0
+                      ? ` · ${formatApkSizeMb(appDownloadConfig.fileSizeBytes)}`
+                      : ''}
+                  </span>
+                </div>
+                <p className="text-xs text-[#f7f3ea]/85 leading-relaxed">
+                  {lang === 'ar' ? appDownloadConfig.notesAr : appDownloadConfig.notesEn}
+                </p>
+                {downloadingApp && appDownloadConfig.sourceType === 'file' && (
+                  <div className="pt-1 space-y-1 max-w-xs">
+                    <div className="w-full h-2 rounded-full bg-white/15 overflow-hidden">
+                      <div
+                        className="h-full bg-[#c9a44c] transition-all duration-200"
+                        style={{ width: `${downloadAppProgress}%` }}
+                      />
+                    </div>
+                    <p className="text-[10px] text-[#c9a44c] font-bold tabular-nums">
+                      {lang === 'ar'
+                        ? `جاري تجهيز الملف... ${downloadAppProgress}%`
+                        : `Preparing APK... ${downloadAppProgress}%`}
+                    </p>
+                  </div>
+                )}
+                {downloadAppError && (
+                  <p className="text-[11px] text-amber-300 font-semibold">{downloadAppError}</p>
+                )}
+              </div>
+            </div>
+
+            <button
+              type="button"
+              disabled={downloadingApp}
+              onClick={onDownloadApp}
+              className="min-h-[44px] px-5 rounded-full bg-[#c9a44c] text-[#17211d] text-xs font-bold flex items-center justify-center gap-2 hover:brightness-105 transition-all shrink-0 disabled:opacity-70 shadow-sm"
+            >
+              {downloadingApp ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Download className="w-4 h-4" />
+              )}
+              <span>
+                {downloadingApp
+                  ? lang === 'ar'
+                    ? `جاري التحميل ${downloadAppProgress}%`
+                    : `Downloading ${downloadAppProgress}%`
+                  : lang === 'ar'
+                  ? 'تحميل التطبيق الآن'
+                  : 'Download App'}
+              </span>
+            </button>
+          </section>
+        )}
 
       {locationError && (
         <div

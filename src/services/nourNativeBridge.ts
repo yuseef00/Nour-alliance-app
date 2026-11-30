@@ -48,6 +48,8 @@ interface NourNativePluginInterface {
     positionMs?: number;
     durationMs?: number;
   }): Promise<void>;
+  openExternalUrl(options: { url: string }): Promise<void>;
+  consumePendingAuthCallback(): Promise<{ url?: string | null }>;
   addListener(
     eventName: 'mediaAction',
     listenerFunc: (event: { action?: NativeMediaActionType; seekMs?: number }) => void
@@ -59,6 +61,10 @@ interface NourNativePluginInterface {
   addListener(
     eventName: 'prayerAction',
     listenerFunc: (event: { action?: NativePrayerActionType }) => void
+  ): Promise<PluginListenerHandle>;
+  addListener(
+    eventName: 'nativeAuthCallback',
+    listenerFunc: (event: { url?: string }) => void
   ): Promise<PluginListenerHandle>;
 }
 
@@ -201,6 +207,54 @@ export function addNativePrayerActionListener(
   void NourNative.addListener('prayerAction', (event) => {
     if (!cancelled && event?.action) {
       callback(event.action);
+    }
+  })
+    .then((h) => {
+      if (cancelled) {
+        void h.remove();
+      } else {
+        handle = h;
+      }
+    })
+    .catch(() => {});
+
+  return () => {
+    cancelled = true;
+    if (handle) {
+      void handle.remove();
+      handle = null;
+    }
+  };
+}
+
+export async function openExternalBrowserUrl(url: string): Promise<boolean> {
+  if (!Capacitor.isNativePlatform()) return false;
+  try {
+    await NourNative.openExternalUrl({ url });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function consumePendingNativeAuthCallback(): Promise<string | null> {
+  if (!Capacitor.isNativePlatform()) return null;
+  try {
+    const res = await NourNative.consumePendingAuthCallback();
+    return res?.url ? String(res.url) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function addNativeAuthCallbackListener(callback: (url: string) => void): () => void {
+  if (!Capacitor.isNativePlatform()) return () => {};
+  let handle: PluginListenerHandle | null = null;
+  let cancelled = false;
+
+  void NourNative.addListener('nativeAuthCallback', (event) => {
+    if (!cancelled && event?.url) {
+      callback(String(event.url));
     }
   })
     .then((h) => {

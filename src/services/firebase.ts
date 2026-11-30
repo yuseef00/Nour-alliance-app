@@ -7,6 +7,7 @@ import {
   GoogleAuthProvider,
   signInWithPopup,
   signInWithRedirect,
+  signInWithCredential,
   getRedirectResult,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
@@ -20,6 +21,7 @@ import {
   deleteUser,
   onAuthStateChanged,
   type ActionCodeSettings,
+  type UserCredential,
   User,
 } from 'firebase/auth';
 import {
@@ -47,6 +49,8 @@ import firebaseConfig from '../../firebase-applet-config.json';
 import {
   AdminRoleRecord,
   AppAppearance,
+  AppDownloadConfig,
+  AppDownloadSourceType,
   NavIconsConfig,
   AppUpdateConfig,
   FavoriteRadio,
@@ -62,6 +66,7 @@ import {
   VisitRecord,
 } from '../types/nour';
 import { CURRENT_APP_VERSION, CURRENT_BUILD_NUMBER } from '../config/appVersion';
+import { openExternalBrowserUrl } from './nourNativeBridge';
 
 const app = initializeApp(firebaseConfig);
 
@@ -97,6 +102,7 @@ export const APP_EMAIL_BRAND_EN = 'Nour — Quran Companion';
 export const AUTH_VERIFICATION_STATUS_EVENT = 'nour:auth-verification-status';
 
 const PRODUCTION_SITE_ORIGIN = 'https://nouralqran.vercel.app';
+export const NATIVE_MOBILE_AUTH_BRIDGE_URL = `${PRODUCTION_SITE_ORIGIN}/?nourMobileAuth=1`;
 
 let pendingSignUpPromise: Promise<void> | null = null;
 
@@ -111,9 +117,13 @@ export async function waitForPendingSignUp(): Promise<void> {
 }
 
 function buildActionCodeSettings(lang: Language, originOverride?: string): ActionCodeSettings {
+  const isLocalOrNative =
+    Capacitor.isNativePlatform() ||
+    (typeof window !== 'undefined' &&
+      (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'));
   const origin =
     originOverride ||
-    (typeof window !== 'undefined' && window.location.origin
+    (!isLocalOrNative && typeof window !== 'undefined' && window.location.origin
       ? window.location.origin
       : PRODUCTION_SITE_ORIGIN);
   return {
@@ -315,6 +325,62 @@ async function fetchFirestoreRestAppUpdate(): Promise<AppUpdateConfig | null> {
   }
 }
 
+async function fetchFirestoreRestAppDownload(): Promise<AppDownloadConfig | null> {
+  if (typeof fetch !== 'function') return null;
+  const endpoint = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+    firebaseConfig.projectId
+  )}/databases/${encodeURIComponent(
+    firebaseConfig.firestoreDatabaseId
+  )}/documents/appConfig/appDownload?key=${encodeURIComponent(firebaseConfig.apiKey)}`;
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = controller && typeof window !== 'undefined' ? window.setTimeout(() => controller.abort(), 9000) : null;
+  try {
+    const res = await fetch(endpoint, controller ? { signal: controller.signal } : undefined);
+    if (!res.ok) return null;
+    const json = (await res.json()) as {
+      fields?: {
+        enabled?: { booleanValue?: boolean };
+        sourceType?: { stringValue?: string };
+        downloadUrl?: { stringValue?: string };
+        packageId?: { stringValue?: string };
+        fileName?: { stringValue?: string };
+        fileSizeBytes?: { integerValue?: string; doubleValue?: number };
+        totalChunks?: { integerValue?: string; doubleValue?: number };
+        versionLabel?: { stringValue?: string };
+        notesAr?: { stringValue?: string };
+        notesEn?: { stringValue?: string };
+        updatedBy?: { stringValue?: string };
+        updatedAt?: { timestampValue?: string };
+      };
+    };
+    const f = json?.fields;
+    if (!f) return null;
+    const sourceTypeRaw = f.sourceType?.stringValue === 'file' ? 'file' : 'link';
+    const fileSizeRaw = Number(f.fileSizeBytes?.integerValue ?? f.fileSizeBytes?.doubleValue ?? 0);
+    const totalChunksRaw = Number(f.totalChunks?.integerValue ?? f.totalChunks?.doubleValue ?? 0);
+    return {
+      enabled: Boolean(f.enabled?.booleanValue),
+      sourceType: sourceTypeRaw,
+      downloadUrl: sanitizeAppDownloadUrl(String(f.downloadUrl?.stringValue || '')),
+      packageId: String(f.packageId?.stringValue || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128),
+      fileName: String(f.fileName?.stringValue || 'Nour-Quran.apk').slice(0, 120),
+      fileSizeBytes: Math.max(0, Math.min(65000000, Math.round(Number.isFinite(fileSizeRaw) ? fileSizeRaw : 0))),
+      totalChunks: Math.max(0, Math.min(150, Math.round(Number.isFinite(totalChunksRaw) ? totalChunksRaw : 0))),
+      versionLabel: String(f.versionLabel?.stringValue || CURRENT_APP_VERSION).slice(0, 32),
+      notesAr: String(f.notesAr?.stringValue || DEFAULT_APP_DOWNLOAD_CONFIG.notesAr).slice(0, 500),
+      notesEn: String(f.notesEn?.stringValue || DEFAULT_APP_DOWNLOAD_CONFIG.notesEn).slice(0, 500),
+      updatedBy: f.updatedBy?.stringValue,
+      updatedAt: f.updatedAt?.timestampValue,
+    };
+  } catch {
+    return null;
+  } finally {
+    if (timer !== null && typeof window !== 'undefined') {
+      window.clearTimeout(timer);
+    }
+  }
+}
+
 async function probeFirestoreRestReachable(): Promise<boolean> {
   if (typeof fetch !== 'function') return false;
   const endpoint = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
@@ -391,6 +457,62 @@ export async function consumeGoogleRedirectResult(
   }
 }
 
+export function extractGoogleOAuthRedirectUrl(cred: UserCredential | null): string | null {
+  if (!cred) return null;
+  const oauthCred = GoogleAuthProvider.credentialFromResult(cred);
+  if (!oauthCred) return null;
+  const params = new URLSearchParams();
+  if (oauthCred.idToken) params.set('idToken', oauthCred.idToken);
+  if (oauthCred.accessToken) params.set('accessToken', oauthCred.accessToken);
+  if (!oauthCred.idToken && !oauthCred.accessToken) return null;
+  return `nourapp://auth#${params.toString()}`;
+}
+
+export async function signInWithGoogleNativeCallbackUrl(
+  callbackUrl: string,
+  lang: Language = 'ar'
+): Promise<{ user: User | null; error?: string }> {
+  try {
+    if (!callbackUrl || !callbackUrl.startsWith('nourapp://auth')) {
+      return { user: null };
+    }
+    const hashIdx = callbackUrl.indexOf('#');
+    const queryIdx = callbackUrl.indexOf('?');
+    const rawParams =
+      hashIdx !== -1
+        ? callbackUrl.slice(hashIdx + 1)
+        : queryIdx !== -1
+        ? callbackUrl.slice(queryIdx + 1)
+        : '';
+    const params = new URLSearchParams(rawParams);
+    const errParam = params.get('error');
+    if (errParam) {
+      return { user: null, error: mapFirebaseAuthError(new Error(errParam), lang) };
+    }
+    const idToken = params.get('idToken') || null;
+    const accessToken = params.get('accessToken') || null;
+    if (!idToken && !accessToken) {
+      return {
+        user: null,
+        error:
+          lang === 'ar'
+            ? 'لم تصل بيانات اعتماد Google بشكل كامل من المتصفح. حاول مجدداً.'
+            : 'Google credentials were not received completely from the browser. Please try again.',
+      };
+    }
+
+    const credential = GoogleAuthProvider.credential(idToken, accessToken);
+    const userCred = await signInWithCredential(auth, credential);
+    if (userCred.user) {
+      await userCred.user.getIdToken(true).catch(() => {});
+      return { user: userCred.user };
+    }
+    return { user: null };
+  } catch (err) {
+    return { user: null, error: mapFirebaseAuthError(err, lang) };
+  }
+}
+
 export async function signInGoogle(lang: Language = 'ar') {
   auth.languageCode = lang === 'en' ? 'en' : 'ar';
   googleProvider.setCustomParameters({ prompt: 'select_account' });
@@ -398,8 +520,14 @@ export async function signInGoogle(lang: Language = 'ar') {
   const isInIframe = typeof window !== 'undefined' && window.self !== window.top;
   const isNative = Capacitor.isNativePlatform();
 
-  // In Capacitor Android WebView, popup windows are blocked by default; use redirect directly.
+  // In Capacitor Android APK, open Chrome on our authorized domain and return via nourapp://auth deep link
+  // so Google OAuth works cleanly without requiring localhost in Firebase Authorized domains.
   if (isNative && !isInIframe) {
+    const bridgeUrl = `${NATIVE_MOBILE_AUTH_BRIDGE_URL}&lang=${lang === 'en' ? 'en' : 'ar'}`;
+    const opened = await openExternalBrowserUrl(bridgeUrl);
+    if (opened) {
+      return null;
+    }
     await signInWithRedirect(auth, googleProvider);
     return null;
   }
@@ -548,14 +676,20 @@ export function mapFirebaseAuthError(err: unknown, lang: Language): string {
   const host = typeof window !== 'undefined' ? window.location.hostname : '';
 
   if (code === 'auth/unauthorized-domain' || msg.includes('unauthorized-domain')) {
+    const isNativeLocal = Capacitor.isNativePlatform() || host === 'localhost' || host === '127.0.0.1';
+    if (isNativeLocal) {
+      return lang === 'ar'
+        ? 'نطاق التطبيق الداخلي (localhost) غير مضاف بعد في قائمة Authorized domains داخل مشروع Firebase (solar-oven-f07pf). أضف كلمة localhost هناك، أو سجّل الدخول بالبريد الإلكتروني وكلمة المرور.'
+        : 'Internal app domain (localhost) is not yet listed in Authorized domains for Firebase project solar-oven-f07pf. Add "localhost" there, or sign in with Email & Password.';
+    }
     return lang === 'ar'
-      ? `النطاق (${host || 'Vercel'}) غير مضاف بعد في قائمة النطاقات المصرح بها في Firebase Console ← Authentication ← Settings ← Authorized domains. أضفه هناك لتفعيل الدخول وإنشاء الحساب فوراً.`
-      : `Domain (${host || 'Vercel'}) is not yet listed in Firebase Console -> Authentication -> Settings -> Authorized domains. Add it there to enable sign-up and sign-in.`;
+      ? `النطاق (${host || 'Vercel'}) غير مضاف بعد في قائمة النطاقات المصرح بها في Firebase Console (مشروع solar-oven-f07pf) ← Authentication ← Settings ← Authorized domains. أضفه هناك لتفعيل الدخول وإنشاء الحساب فوراً.`
+      : `Domain (${host || 'Vercel'}) is not yet listed in Firebase Console (project solar-oven-f07pf) -> Authentication -> Settings -> Authorized domains. Add it there to enable sign-up and sign-in.`;
   }
   if (code === 'auth/unauthorized-continue-uri' || code === 'auth/invalid-continue-uri') {
     return lang === 'ar'
-      ? `نطاق إعادة التوجيه (${host || 'Vercel'}) يحتاج لإضافته في Authorized domains داخل Firebase Console.`
-      : `Continue domain (${host || 'Vercel'}) must be added to Authorized domains in Firebase Console.`;
+      ? `نطاق إعادة التوجيه (${host || 'Vercel'}) يحتاج لإضافته في Authorized domains داخل Firebase Console (solar-oven-f07pf).`
+      : `Continue domain (${host || 'Vercel'}) must be added to Authorized domains in Firebase Console (solar-oven-f07pf).`;
   }
   if (code === 'auth/operation-not-allowed' || msg.includes('operation-not-allowed')) {
     return lang === 'ar'
@@ -1315,6 +1449,399 @@ export async function updateAppUpdateConfig(config: AppUpdateConfig): Promise<vo
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
   }
+}
+
+export const APK_CHUNK_SIZE_BYTES = 480 * 1024;
+export const MAX_APK_FILE_BYTES = 65_000_000;
+export const MAX_APK_CHUNKS = 150;
+
+export const DEFAULT_APP_DOWNLOAD_CONFIG: AppDownloadConfig = {
+  enabled: false,
+  sourceType: 'link',
+  downloadUrl: '',
+  packageId: '',
+  fileName: 'Nour-Quran.apk',
+  fileSizeBytes: 0,
+  totalChunks: 0,
+  versionLabel: CURRENT_APP_VERSION,
+  notesAr: 'حمّل تطبيق نور للأندرويد للحصول على التجربة الكاملة مع إشعارات الأذان وودجت الشاشة الرئيسية.',
+  notesEn: 'Download the Nour Android app for the complete experience with Adhan alerts and home screen widget.',
+};
+
+export function sanitizeAppDownloadUrl(rawUrl: string): string {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return '';
+  if (/^https:\/\/[^\s]+$/i.test(trimmed)) {
+    return trimmed.slice(0, 1000);
+  }
+  return '';
+}
+
+export function isAppDownloadAvailable(config: AppDownloadConfig): boolean {
+  if (!config.enabled) return false;
+  if (config.sourceType === 'link') {
+    return Boolean(sanitizeAppDownloadUrl(config.downloadUrl));
+  }
+  return Boolean(config.packageId) && config.totalChunks > 0 && config.fileSizeBytes > 0;
+}
+
+export function formatApkSizeMb(bytes: number): string {
+  if (!bytes || bytes <= 0) return '0 MB';
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function uint8ToBase64(bytes: Uint8Array): string {
+  const sliceLen = 0x4000;
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += sliceLen) {
+    const sub = bytes.subarray(i, Math.min(i + sliceLen, bytes.length));
+    let chunkStr = '';
+    for (let j = 0; j < sub.length; j += 1) {
+      chunkStr += String.fromCharCode(sub[j]);
+    }
+    binary += chunkStr;
+  }
+  return btoa(binary);
+}
+
+function base64ToUint8(base64: string): Uint8Array<ArrayBuffer> {
+  const binary = atob(base64);
+  const len = binary.length;
+  const buffer = new ArrayBuffer(len);
+  const bytes = new Uint8Array(buffer);
+  for (let i = 0; i < len; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
+}
+
+export function subscribeToAppDownload(cb: (config: AppDownloadConfig) => void): () => void {
+  let cancelled = false;
+  let unsub: (() => void) | null = null;
+
+  void fetchFirestoreRestAppDownload().then((restConfig) => {
+    if (!cancelled && restConfig) {
+      cb(restConfig);
+    }
+  });
+
+  void connectionReadyPromise.then((sdkReachable) => {
+    if (cancelled || !sdkReachable) return;
+    const ref = doc(db, 'appConfig', 'appDownload');
+    unsub = onSnapshot(
+      ref,
+      (snap) => {
+        if (cancelled) return;
+        if (!snap.exists()) {
+          cb(DEFAULT_APP_DOWNLOAD_CONFIG);
+          return;
+        }
+        const d = snap.data();
+        const sourceType: AppDownloadSourceType = d.sourceType === 'file' ? 'file' : 'link';
+        const fileSizeRaw = Number(d.fileSizeBytes ?? 0);
+        const totalChunksRaw = Number(d.totalChunks ?? 0);
+        cb({
+          enabled: Boolean(d.enabled),
+          sourceType,
+          downloadUrl: sanitizeAppDownloadUrl(String(d.downloadUrl || '')),
+          packageId: String(d.packageId || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128),
+          fileName: String(d.fileName || 'Nour-Quran.apk').slice(0, 120),
+          fileSizeBytes: Math.max(0, Math.min(MAX_APK_FILE_BYTES, Math.round(Number.isFinite(fileSizeRaw) ? fileSizeRaw : 0))),
+          totalChunks: Math.max(0, Math.min(MAX_APK_CHUNKS, Math.round(Number.isFinite(totalChunksRaw) ? totalChunksRaw : 0))),
+          versionLabel: String(d.versionLabel || CURRENT_APP_VERSION).slice(0, 32),
+          notesAr: String(d.notesAr ?? DEFAULT_APP_DOWNLOAD_CONFIG.notesAr).slice(0, 500),
+          notesEn: String(d.notesEn ?? DEFAULT_APP_DOWNLOAD_CONFIG.notesEn).slice(0, 500),
+          updatedBy: d.updatedBy ? String(d.updatedBy) : undefined,
+          updatedAt: d.updatedAt instanceof Timestamp ? d.updatedAt.toDate().toISOString() : undefined,
+        });
+      },
+      (error) => {
+        console.warn('App download subscription warning:', error);
+      }
+    );
+  });
+
+  return () => {
+    cancelled = true;
+    unsub?.();
+  };
+}
+
+export async function updateAppDownloadConfig(config: AppDownloadConfig): Promise<void> {
+  if (!auth.currentUser || !auth.currentUser.emailVerified) {
+    throw new Error('Verified admin authentication required');
+  }
+  const sourceType: AppDownloadSourceType = config.sourceType === 'file' ? 'file' : 'link';
+  const trimmedUrl = config.downloadUrl.trim();
+  const safeUrl = sanitizeAppDownloadUrl(trimmedUrl);
+  if (sourceType === 'link' && config.enabled && !safeUrl) {
+    throw new Error('Download URL must start with https://');
+  }
+  if (trimmedUrl && !safeUrl) {
+    throw new Error('Download URL must start with https://');
+  }
+  const safePackageId = config.packageId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128);
+  if (safePackageId) {
+    assertValidId(safePackageId);
+  }
+  if (sourceType === 'file' && config.enabled && (!safePackageId || config.totalChunks <= 0)) {
+    throw new Error('Please upload an APK file first');
+  }
+  const path = 'appConfig/appDownload';
+  const payload = {
+    enabled: Boolean(config.enabled),
+    sourceType,
+    downloadUrl: safeUrl,
+    packageId: safePackageId,
+    fileName: (config.fileName.trim() || 'Nour-Quran.apk').slice(0, 120),
+    fileSizeBytes: Math.max(0, Math.min(MAX_APK_FILE_BYTES, Math.round(Number(config.fileSizeBytes) || 0))),
+    totalChunks: Math.max(0, Math.min(MAX_APK_CHUNKS, Math.round(Number(config.totalChunks) || 0))),
+    versionLabel: (config.versionLabel.trim() || CURRENT_APP_VERSION).slice(0, 32),
+    notesAr: config.notesAr.trim().slice(0, 500),
+    notesEn: config.notesEn.trim().slice(0, 500),
+    updatedBy: auth.currentUser.uid,
+    updatedAt: serverTimestamp(),
+  };
+  try {
+    await setDoc(doc(db, 'appConfig', 'appDownload'), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function deleteApkPackageFromFirestore(
+  packageId: string,
+  knownTotalChunks?: number
+): Promise<void> {
+  if (!auth.currentUser || !auth.currentUser.emailVerified) {
+    throw new Error('Verified admin authentication required');
+  }
+  const cleanId = packageId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128);
+  if (!cleanId) return;
+  assertValidId(cleanId);
+
+  let totalChunks = Math.max(0, Math.min(MAX_APK_CHUNKS, Math.round(knownTotalChunks || 0)));
+  if (!totalChunks) {
+    try {
+      const metaSnap = await getDoc(doc(db, 'appPackages', cleanId));
+      if (metaSnap.exists()) {
+        totalChunks = Math.max(0, Math.min(MAX_APK_CHUNKS, Number(metaSnap.data().totalChunks || 0)));
+      }
+    } catch {
+      // Ignore read failure and still attempt removing parent doc
+    }
+  }
+
+  for (let start = 0; start < totalChunks; start += 8) {
+    const batchIndices: number[] = [];
+    for (let idx = start; idx < Math.min(start + 8, totalChunks); idx += 1) {
+      batchIndices.push(idx);
+    }
+    await Promise.all(
+      batchIndices.map((idx) =>
+        deleteDoc(doc(db, 'appPackages', cleanId, 'chunks', `chunk_${idx}`)).catch(() => {})
+      )
+    );
+  }
+
+  try {
+    await deleteDoc(doc(db, 'appPackages', cleanId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `appPackages/${cleanId}`);
+  }
+}
+
+export async function uploadApkFileToFirestore(
+  file: File,
+  versionLabel: string,
+  onProgress?: (pct: number) => void
+): Promise<{
+  packageId: string;
+  fileName: string;
+  fileSizeBytes: number;
+  totalChunks: number;
+}> {
+  if (!auth.currentUser || !auth.currentUser.emailVerified) {
+    throw new Error('Verified admin authentication required');
+  }
+  if (!file || file.size <= 0) {
+    throw new Error('Empty file selected');
+  }
+  if (file.size > MAX_APK_FILE_BYTES) {
+    throw new Error('File exceeds maximum allowed 62 MB limit');
+  }
+
+  const totalChunks = Math.ceil(file.size / APK_CHUNK_SIZE_BYTES);
+  if (totalChunks < 1 || totalChunks > MAX_APK_CHUNKS) {
+    throw new Error('File exceeds maximum chunk count');
+  }
+
+  const rawName = (file.name || 'Nour-Quran.apk').trim();
+  const safeFileName = (rawName.replace(/[^\w.\-\u0600-\u06FF ]+/g, '_').slice(0, 120) || 'Nour-Quran.apk');
+  const packageId = `apk_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  assertValidId(packageId);
+
+  const buffer = await file.arrayBuffer();
+  const allBytes = new Uint8Array(buffer);
+  const safeVersion = (versionLabel.trim() || CURRENT_APP_VERSION).slice(0, 32);
+
+  onProgress?.(2);
+
+  try {
+    await setDoc(doc(db, 'appPackages', packageId), {
+      packageId,
+      fileName: safeFileName,
+      mimeType: 'application/vnd.android.package-archive',
+      fileSizeBytes: allBytes.byteLength,
+      chunkSizeBytes: APK_CHUNK_SIZE_BYTES,
+      totalChunks,
+      versionLabel: safeVersion,
+      uploadedBy: auth.currentUser.uid,
+      createdAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `appPackages/${packageId}`);
+  }
+
+  let completed = 0;
+  try {
+    for (let start = 0; start < totalChunks; start += 3) {
+      const batch: number[] = [];
+      for (let i = start; i < Math.min(start + 3, totalChunks); i += 1) {
+        batch.push(i);
+      }
+      await Promise.all(
+        batch.map(async (chunkIndex) => {
+          const offset = chunkIndex * APK_CHUNK_SIZE_BYTES;
+          const end = Math.min(offset + APK_CHUNK_SIZE_BYTES, allBytes.byteLength);
+          const chunkBytes = allBytes.subarray(offset, end);
+          const dataBase64 = uint8ToBase64(chunkBytes);
+          const chunkId = `chunk_${chunkIndex}`;
+          await setDoc(doc(db, 'appPackages', packageId, 'chunks', chunkId), {
+            packageId,
+            chunkId,
+            chunkIndex,
+            dataBase64,
+            uploadedBy: auth.currentUser!.uid,
+            createdAt: serverTimestamp(),
+          });
+          completed += 1;
+          onProgress?.(Math.min(99, Math.round((completed / totalChunks) * 100)));
+        })
+      );
+    }
+    onProgress?.(100);
+    return {
+      packageId,
+      fileName: safeFileName,
+      fileSizeBytes: allBytes.byteLength,
+      totalChunks,
+    };
+  } catch (error) {
+    void deleteApkPackageFromFirestore(packageId, totalChunks).catch(() => {});
+    handleFirestoreError(error, OperationType.CREATE, `appPackages/${packageId}/chunks`);
+  }
+}
+
+async function fetchFirestoreRestApkChunk(packageId: string, chunkId: string): Promise<string | null> {
+  if (typeof fetch !== 'function') return null;
+  const endpoint = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+    firebaseConfig.projectId
+  )}/databases/${encodeURIComponent(
+    firebaseConfig.firestoreDatabaseId
+  )}/documents/appPackages/${encodeURIComponent(packageId)}/chunks/${encodeURIComponent(
+    chunkId
+  )}?key=${encodeURIComponent(firebaseConfig.apiKey)}`;
+  const res = await fetch(endpoint);
+  if (!res.ok) return null;
+  const json = (await res.json()) as {
+    fields?: {
+      dataBase64?: { stringValue?: string };
+    };
+  };
+  return json?.fields?.dataBase64?.stringValue || null;
+}
+
+export async function downloadAppFromConfig(
+  config: AppDownloadConfig,
+  onProgress?: (pct: number) => void
+): Promise<void> {
+  if (typeof window === 'undefined') return;
+
+  if (config.sourceType === 'link') {
+    const safeUrl = sanitizeAppDownloadUrl(config.downloadUrl);
+    if (!safeUrl) {
+      throw new Error('Download link is unavailable');
+    }
+    const anchor = document.createElement('a');
+    anchor.href = safeUrl;
+    anchor.target = '_blank';
+    anchor.rel = 'noopener noreferrer';
+    if (config.fileName) {
+      anchor.download = config.fileName;
+    }
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    return;
+  }
+
+  const packageId = config.packageId.replace(/[^a-zA-Z0-9_-]/g, '');
+  const totalChunks = config.totalChunks;
+  if (!packageId || totalChunks <= 0) {
+    throw new Error('Uploaded app package is unavailable');
+  }
+  assertValidId(packageId);
+
+  onProgress?.(1);
+  const sdkReachable = await connectionReadyPromise;
+  const orderedParts: Uint8Array<ArrayBuffer>[] = new Array(totalChunks);
+  let completed = 0;
+
+  for (let start = 0; start < totalChunks; start += 4) {
+    const batch: number[] = [];
+    for (let i = start; i < Math.min(start + 4, totalChunks); i += 1) {
+      batch.push(i);
+    }
+    await Promise.all(
+      batch.map(async (chunkIndex) => {
+        const chunkId = `chunk_${chunkIndex}`;
+        let base64: string | null = null;
+        if (sdkReachable) {
+          try {
+            const snap = await getDoc(doc(db, 'appPackages', packageId, 'chunks', chunkId));
+            if (snap.exists()) {
+              base64 = String(snap.data().dataBase64 || '');
+            }
+          } catch {
+            // Fall back to REST API
+          }
+        }
+        if (!base64) {
+          base64 = await fetchFirestoreRestApkChunk(packageId, chunkId);
+        }
+        if (!base64) {
+          throw new Error(`Missing package chunk ${chunkIndex + 1}/${totalChunks}`);
+        }
+        orderedParts[chunkIndex] = base64ToUint8(base64);
+        completed += 1;
+        onProgress?.(Math.min(99, Math.round((completed / totalChunks) * 100)));
+      })
+    );
+  }
+
+  onProgress?.(100);
+  const blob = new Blob(orderedParts, { type: 'application/vnd.android.package-archive' });
+  const blobUrl = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = blobUrl;
+  anchor.download = (config.fileName || 'Nour-Quran.apk').trim();
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  window.setTimeout(() => {
+    URL.revokeObjectURL(blobUrl);
+  }, 60_000);
 }
 
 export async function checkIsAdmin(user: User | null): Promise<boolean> {

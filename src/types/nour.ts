@@ -241,6 +241,23 @@ export interface AppUpdateConfig {
   updatedAt?: string;
 }
 
+export type AppDownloadSourceType = 'link' | 'file';
+
+export interface AppDownloadConfig {
+  enabled: boolean;
+  sourceType: AppDownloadSourceType;
+  downloadUrl: string;
+  packageId: string;
+  fileName: string;
+  fileSizeBytes: number;
+  totalChunks: number;
+  versionLabel: string;
+  notesAr: string;
+  notesEn: string;
+  updatedBy?: string;
+  updatedAt?: string;
+}
+
 export type AiAssistantMode = 'dream' | 'religious' | 'general';
 
 export interface AiQuotaStatus {

@@ -6,9 +6,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { AnimatePresence, motion } from 'motion/react';
-import { Bell, CheckCircle2, Compass, ExternalLink, HeartHandshake, Loader2, MailCheck, Menu, Moon, RefreshCw, Rocket, Share2, ShieldCheck, Smartphone, Sparkles, Square, Sun, Volume2, X } from 'lucide-react';
+import { Bell, CheckCircle2, Compass, Download, ExternalLink, HeartHandshake, Loader2, MailCheck, Menu, Moon, RefreshCw, Rocket, Share2, ShieldCheck, Smartphone, Sparkles, Square, Sun, Volume2, X } from 'lucide-react';
 import {
   AppAppearance,
+  AppDownloadConfig,
   NavIconsConfig,
   AppTab,
   AppUpdateConfig,
@@ -32,12 +33,15 @@ import {
   checkIsAdmin,
   consumeGoogleRedirectResult,
   DEFAULT_APP_APPEARANCE,
+  DEFAULT_APP_DOWNLOAD_CONFIG,
   DEFAULT_APP_UPDATE_CONFIG,
   DEFAULT_NAV_ICONS,
   deleteCurrentAccount,
+  downloadAppFromConfig,
   fetchFavoriteRadios,
   fetchMemorizationItems,
   fetchUserBookmarks,
+  isAppDownloadAvailable,
   loadOrCreateUserProfile,
   logoutAccount,
   mapFirebaseAuthError,
@@ -45,7 +49,9 @@ import {
   reloadCurrentUser,
   removeVerseBookmark,
   resendVerificationEmail,
+  signInWithGoogleNativeCallbackUrl,
   subscribeToAppAppearance,
+  subscribeToAppDownload,
   subscribeToAppUpdate,
   subscribeToNavIcons,
   subscribeToAuth,
@@ -83,6 +89,7 @@ import { OfflineIndicator } from './components/OfflineIndicator';
 import { PrayerNotificationBoard } from './components/PrayerNotificationBoard';
 import { PrivacyPolicyView } from './components/PrivacyPolicyView';
 import { NourAiAssistantModal } from './components/NourAiAssistantModal';
+import { MobileGoogleAuthBridge } from './components/MobileGoogleAuthBridge';
 import { shareNourApp } from './utils/shareApp';
 import {
   checkAndNotifyExactPrayerTime,
@@ -107,7 +114,9 @@ import {
   unlockPrayerAudio,
 } from './services/prayerNotificationService';
 import {
+  addNativeAuthCallbackListener,
   addNativeMediaActionListener,
+  consumePendingNativeAuthCallback,
   syncNativeMediaPlayback,
 } from './services/nourNativeBridge';
 import { getReciterPortraitUrl, setCustomReciterPortraitsMap } from './services/reciterPortraits';
@@ -283,6 +292,10 @@ function NourRoot() {
   const [appearance, setAppearance] = useState<AppAppearance>(DEFAULT_APP_APPEARANCE);
   const [navIcons, setNavIcons] = useState<NavIconsConfig>(DEFAULT_NAV_ICONS);
   const [appUpdateConfig, setAppUpdateConfig] = useState<AppUpdateConfig>(DEFAULT_APP_UPDATE_CONFIG);
+  const [appDownloadConfig, setAppDownloadConfig] = useState<AppDownloadConfig>(DEFAULT_APP_DOWNLOAD_CONFIG);
+  const [downloadingApp, setDownloadingApp] = useState(false);
+  const [downloadAppProgress, setDownloadAppProgress] = useState(0);
+  const [downloadAppError, setDownloadAppError] = useState<string | null>(null);
   const [updatingAppNow, setUpdatingAppNow] = useState(false);
   const [showPrayerBoard, setShowPrayerBoard] = useState<boolean>(() => isInAppPrayerBoardVisible());
   const [athanPlaying, setAthanPlaying] = useState<boolean>(() => isPrayerAudioPlaying());
@@ -438,6 +451,7 @@ function NourRoot() {
     const unsubAppearance = subscribeToAppAppearance(setAppearance);
     const unsubNavIcons = subscribeToNavIcons(setNavIcons);
     const unsubAppUpdate = subscribeToAppUpdate(setAppUpdateConfig);
+    const unsubAppDownload = subscribeToAppDownload(setAppDownloadConfig);
     const unsubPortraits = subscribeToReciterPortraits((portraits) => {
       setCustomReciterPortraitsMap(portraits);
     });
@@ -448,9 +462,30 @@ function NourRoot() {
       unsubAppearance();
       unsubNavIcons();
       unsubAppUpdate();
+      unsubAppDownload();
       unsubPortraits();
     };
   }, []);
+
+  const handleDownloadAndroidApp = useCallback(async () => {
+    if (downloadingApp) return;
+    setDownloadAppError(null);
+    setDownloadingApp(true);
+    setDownloadAppProgress(0);
+    try {
+      await downloadAppFromConfig(appDownloadConfig, setDownloadAppProgress);
+    } catch (err) {
+      setDownloadAppError(
+        err instanceof Error
+          ? err.message
+          : lang === 'ar'
+          ? 'تعذر تحميل ملف التطبيق حالياً.'
+          : 'Unable to download the app right now.'
+      );
+    } finally {
+      setDownloadingApp(false);
+    }
+  }, [appDownloadConfig, downloadingApp, lang]);
 
   // Load Quran chapters for the active language
   useEffect(() => {
@@ -466,6 +501,59 @@ function NourRoot() {
       }
     });
   }, []);
+
+  // Complete Chrome-to-APK Google OAuth handoff via nourapp://auth#idToken=... deep link
+  const processedNativeAuthUrlsRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
+
+    const handleNativeCallbackUrl = async (url: string) => {
+      if (!url || !url.startsWith('nourapp://auth')) return;
+      if (processedNativeAuthUrlsRef.current.has(url)) return;
+      processedNativeAuthUrlsRef.current.add(url);
+
+      // Bare nourapp://auth (user tapped "Back to Nour App" without signing in)
+      if (!url.includes('#') && !url.includes('?')) return;
+
+      const res = await signInWithGoogleNativeCallbackUrl(url, lang);
+      if (res.error) {
+        setGoogleRedirectError(res.error);
+        setStage('auth');
+      } else if (res.user) {
+        setGoogleRedirectError(null);
+      }
+    };
+
+    const checkPendingCallback = () => {
+      void consumePendingNativeAuthCallback().then((pendingUrl) => {
+        if (pendingUrl) {
+          void handleNativeCallbackUrl(pendingUrl);
+        }
+      });
+    };
+
+    const unsubListener = addNativeAuthCallbackListener((url) => {
+      void handleNativeCallbackUrl(url);
+    });
+    checkPendingCallback();
+
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        checkPendingCallback();
+      }
+    };
+    const onFocus = () => {
+      checkPendingCallback();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('focus', onFocus);
+
+    return () => {
+      unsubListener();
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [lang]);
 
   // Subscribe to Firebase Authentication (never auto-logout; strict per-UID account isolation)
   useEffect(() => {
@@ -1756,6 +1844,7 @@ function NourRoot() {
         lang={lang}
         currentAppearance={appearance}
         currentAppUpdate={appUpdateConfig}
+        currentAppDownload={appDownloadConfig}
         onExitAdmin={() => {
           window.history.pushState(null, '', '/');
           setIsAdminRoute(false);
@@ -2074,6 +2163,29 @@ function NourRoot() {
         </div>
 
         <div className="space-y-2.5">
+          {!Capacitor.isNativePlatform() && isAppDownloadAvailable(appDownloadConfig) && (
+            <button
+              type="button"
+              disabled={downloadingApp}
+              onClick={() => void handleDownloadAndroidApp()}
+              className="w-full min-h-[42px] px-3.5 rounded-full bg-[#0f6b4f] text-white text-xs font-bold flex items-center justify-center gap-2 hover:bg-[#0a4e39] shadow-xs transition-colors disabled:opacity-70"
+            >
+              {downloadingApp ? (
+                <Loader2 className="w-4 h-4 text-[#c9a44c] animate-spin" />
+              ) : (
+                <Download className="w-4 h-4 text-[#c9a44c]" />
+              )}
+              <span>
+                {downloadingApp
+                  ? lang === 'ar'
+                    ? `جاري التحميل ${downloadAppProgress}%`
+                    : `Downloading ${downloadAppProgress}%`
+                  : lang === 'ar'
+                  ? 'تحميل تطبيق الأندرويد'
+                  : 'Download Android App'}
+              </span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setAiModalOpen(true)}
@@ -2275,6 +2387,36 @@ function NourRoot() {
                 <HeartHandshake className="w-5 h-5 text-[#0f6b4f] dark:text-[#c9a44c] shrink-0" />
                 <span className="truncate">{lang === 'ar' ? 'الأذكار والرقية' : 'Adhkar & Ruqyah'}</span>
               </button>
+              {!Capacitor.isNativePlatform() && isAppDownloadAvailable(appDownloadConfig) && (
+                <button
+                  type="button"
+                  disabled={downloadingApp}
+                  onClick={() => {
+                    void handleDownloadAndroidApp();
+                  }}
+                  className="col-span-2 min-h-[52px] rounded-2xl bg-[#0f6b4f] text-white px-3.5 py-2.5 flex items-center justify-between gap-2.5 text-xs font-bold hover:bg-[#0a4e39] transition-colors text-start disabled:opacity-70"
+                >
+                  <span className="flex items-center gap-2.5 truncate">
+                    {downloadingApp ? (
+                      <Loader2 className="w-5 h-5 text-[#c9a44c] animate-spin shrink-0" />
+                    ) : (
+                      <Download className="w-5 h-5 text-[#c9a44c] shrink-0" />
+                    )}
+                    <span className="truncate">
+                      {downloadingApp
+                        ? lang === 'ar'
+                          ? `جاري تحميل التطبيق (${downloadAppProgress}%)`
+                          : `Downloading App (${downloadAppProgress}%)`
+                        : lang === 'ar'
+                        ? 'تحميل تطبيق نور للأندرويد (APK)'
+                        : 'Download Nour Android App (APK)'}
+                    </span>
+                  </span>
+                  <span className="text-[10px] font-bold text-[#c9a44c] shrink-0">
+                    v{appDownloadConfig.versionLabel}
+                  </span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {
@@ -2614,6 +2756,11 @@ function NourRoot() {
                       navigateToTab('worship', '/prayer-times');
                     }}
                     onOpenAiAssistant={() => setAiModalOpen(true)}
+                    appDownloadConfig={appDownloadConfig}
+                    downloadingApp={downloadingApp}
+                    downloadAppProgress={downloadAppProgress}
+                    downloadAppError={downloadAppError}
+                    onDownloadApp={handleDownloadAndroidApp}
                   />
                 )}
 
@@ -2732,6 +2879,11 @@ function NourRoot() {
                     onPlayTrack={handlePlayTrack}
                     onOpenLibrary={() => navigateToTab('library', '/library')}
                     onSyncCloudNow={handleSyncCloudNow}
+                    appDownloadConfig={appDownloadConfig}
+                    downloadingApp={downloadingApp}
+                    downloadAppProgress={downloadAppProgress}
+                    downloadAppError={downloadAppError}
+                    onDownloadApp={handleDownloadAndroidApp}
                     onOpenAdmin={
                       isAdminUser
                         ? () => {
@@ -2973,6 +3125,19 @@ function NourRoot() {
 }
 
 export default function App() {
+  const isMobileAuthBridge =
+    typeof window !== 'undefined' &&
+    !Capacitor.isNativePlatform() &&
+    new URLSearchParams(window.location.search).get('nourMobileAuth') === '1';
+
+  if (isMobileAuthBridge) {
+    return (
+      <ErrorBoundary>
+        <MobileGoogleAuthBridge />
+      </ErrorBoundary>
+    );
+  }
+
   return (
     <ErrorBoundary>
       <NourRoot />

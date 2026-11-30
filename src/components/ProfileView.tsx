@@ -34,9 +34,12 @@ import {
   WifiOff,
   X,
 } from 'lucide-react';
-import { AudioTrack, Chapter, Language, Reciter, ThemeMode, UserProfile, VerseBookmark } from '../types/nour';
+import { Capacitor } from '@capacitor/core';
+import { AppDownloadConfig, AudioTrack, Chapter, Language, Reciter, ThemeMode, UserProfile, VerseBookmark } from '../types/nour';
 import { formatNumber, t } from '../i18n/translations';
 import {
+  formatApkSizeMb,
+  isAppDownloadAvailable,
   mapFirebaseAuthError,
   resendVerificationEmail,
   resetPasswordEmail,
@@ -117,6 +120,11 @@ interface ProfileViewProps {
   onOpenAdmin?: () => void;
   onLogout: () => void;
   onDeleteAccount: () => void;
+  appDownloadConfig?: AppDownloadConfig;
+  downloadingApp?: boolean;
+  downloadAppProgress?: number;
+  downloadAppError?: string | null;
+  onDownloadApp?: () => void;
 }
 
 export const ProfileView: React.FC<ProfileViewProps> = ({
@@ -141,6 +149,11 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   onOpenAdmin,
   onLogout,
   onDeleteAccount,
+  appDownloadConfig,
+  downloadingApp = false,
+  downloadAppProgress = 0,
+  downloadAppError = null,
+  onDownloadApp,
 }) => {
   const copy = t(lang);
   const [profileTab, setProfileTab] = useState<'overview' | 'settings' | 'offline' | 'support'>('overview');
@@ -1610,6 +1623,48 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               </span>
               <span>JSON</span>
             </button>
+
+            {!Capacitor.isNativePlatform() &&
+              appDownloadConfig &&
+              isAppDownloadAvailable(appDownloadConfig) &&
+              onDownloadApp && (
+                <div className="space-y-1.5">
+                  <button
+                    type="button"
+                    disabled={downloadingApp}
+                    onClick={onDownloadApp}
+                    className="w-full min-h-[54px] px-4 rounded-2xl bg-[#0f6b4f] text-white flex items-center justify-between text-xs font-bold hover:bg-[#0a4e39] transition-colors disabled:opacity-70"
+                  >
+                    <span className="flex items-center gap-3">
+                      <span className="w-8 h-8 rounded-full bg-white/15 flex items-center justify-center">
+                        {downloadingApp ? (
+                          <Loader2 className="w-4 h-4 text-[#c9a44c] animate-spin" />
+                        ) : (
+                          <Smartphone className="w-4 h-4 text-[#c9a44c]" />
+                        )}
+                      </span>
+                      <span>
+                        {downloadingApp
+                          ? lang === 'ar'
+                            ? `جاري التحميل (${downloadAppProgress}%)`
+                            : `Downloading (${downloadAppProgress}%)`
+                          : lang === 'ar'
+                          ? 'تحميل تطبيق الأندرويد (APK)'
+                          : 'Download Android App (APK)'}
+                      </span>
+                    </span>
+                    <span className="text-[#c9a44c] tabular-nums">
+                      v{appDownloadConfig.versionLabel}
+                      {appDownloadConfig.sourceType === 'file' && appDownloadConfig.fileSizeBytes > 0
+                        ? ` · ${formatApkSizeMb(appDownloadConfig.fileSizeBytes)}`
+                        : ''}
+                    </span>
+                  </button>
+                  {downloadAppError && (
+                    <p className="text-[11px] text-red-600 dark:text-red-400 px-2">{downloadAppError}</p>
+                  )}
+                </div>
+              )}
 
             <button
               type="button"
