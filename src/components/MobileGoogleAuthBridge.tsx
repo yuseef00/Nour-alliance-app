@@ -12,6 +12,11 @@ import { GoogleBrandIcon } from './GoogleBrandIcon';
 
 const SPLASH_EMBLEM = '/src/assets/images/nour_logo.png';
 
+function buildAndroidIntentUrl(deepLink: string): string {
+  const withoutScheme = deepLink.replace(/^nourapp:\/\//i, '');
+  return `intent://${withoutScheme}#Intent;scheme=nourapp;package=com.nourquran.app;end`;
+}
+
 export const MobileGoogleAuthBridge: React.FC = () => {
   const [lang] = useState<Language>(() => {
     if (typeof window === 'undefined') return 'ar';
@@ -132,22 +137,28 @@ export const MobileGoogleAuthBridge: React.FC = () => {
         )}
 
         {deepLinkUrl ? (
-          <div className="space-y-3">
+          <div className="space-y-2.5">
             <div className="rounded-2xl bg-[#0f6b4f]/10 border border-[#0f6b4f]/25 px-4 py-3 text-xs font-semibold text-[#0f6b4f] dark:text-[#34d399] flex items-center justify-center gap-2">
               <CheckCircle2 className="w-4 h-4 shrink-0" />
               <span>{lang === 'ar' ? 'تم تسجيل الدخول بنجاح' : 'Signed in successfully'}</span>
             </div>
             <a
-              href={deepLinkUrl}
+              href={buildAndroidIntentUrl(deepLinkUrl)}
               className="w-full min-h-[48px] px-5 rounded-full bg-[#0f6b4f] text-white text-sm font-bold flex items-center justify-center gap-2 hover:bg-[#0a4e39] shadow-md transition-colors"
             >
               <ExternalLink className="w-4 h-4 text-[#c9a44c]" />
               <span>{lang === 'ar' ? 'العودة إلى تطبيق نور الآن' : 'Return to Nour App Now'}</span>
             </a>
+            <a
+              href={deepLinkUrl}
+              className="w-full min-h-[40px] rounded-full border border-[#0f6b4f]/25 text-xs font-semibold text-[#0f6b4f] dark:text-[#c9a44c] flex items-center justify-center gap-1.5 hover:bg-[#0f6b4f]/10 transition-colors"
+            >
+              <span>{lang === 'ar' ? 'فتح التطبيق مباشرة (رابط بديل)' : 'Open App Directly (Alternate Link)'}</span>
+            </a>
             <button
               type="button"
               onClick={() => void handleStartGoogleSignIn()}
-              className="w-full min-h-[40px] rounded-full text-xs font-semibold text-[#5c6862] dark:text-[#98a69f] hover:text-[#0f6b4f]"
+              className="w-full min-h-[38px] rounded-full text-xs font-semibold text-[#5c6862] dark:text-[#98a69f] hover:text-[#0f6b4f]"
             >
               {lang === 'ar' ? 'استخدام حساب Google آخر' : 'Use another Google account'}
             </button>
@@ -177,7 +188,7 @@ export const MobileGoogleAuthBridge: React.FC = () => {
             </button>
 
             <a
-              href="nourapp://auth"
+              href={buildAndroidIntentUrl('nourapp://auth')}
               className="w-full min-h-[40px] rounded-full border border-[#0f6b4f]/20 text-xs font-semibold text-[#0f6b4f] dark:text-[#c9a44c] flex items-center justify-center gap-1.5 hover:bg-[#0f6b4f]/10 transition-colors"
             >
               <ArrowRight className="w-3.5 h-3.5" />

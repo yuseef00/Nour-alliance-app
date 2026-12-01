@@ -132,6 +132,7 @@ export interface AudioTrack {
   surahNumber?: number;
   ayahNumber?: number;
   reciterId?: number;
+  qdcReciterId?: number;
   reciterName?: string;
   moshafServer?: string;
   verseKey?: string;
@@ -176,6 +177,23 @@ export interface AppAppearance {
   updatedAt?: string;
 }
 
+export type BuiltinAppIconKey =
+  | 'home'
+  | 'quran'
+  | 'listen'
+  | 'library'
+  | 'worship'
+  | 'profile'
+  | 'appLogo'
+  | 'tafsir'
+  | 'assistant'
+  | 'qibla'
+  | 'adhkar'
+  | 'radios'
+  | 'prayerTimes'
+  | 'downloads'
+  | 'appDownload';
+
 export interface NavIconsConfig {
   home?: string;
   quran?: string;
@@ -183,6 +201,25 @@ export interface NavIconsConfig {
   library?: string;
   worship?: string;
   profile?: string;
+  appLogo?: string;
+  tafsir?: string;
+  assistant?: string;
+  qibla?: string;
+  adhkar?: string;
+  radios?: string;
+  prayerTimes?: string;
+  downloads?: string;
+  appDownload?: string;
+  updatedBy?: string;
+  updatedAt?: string;
+}
+
+export interface CustomIconRecord {
+  iconId: string;
+  targetKey: string;
+  labelAr: string;
+  labelEn: string;
+  iconUrl: string;
   updatedBy?: string;
   updatedAt?: string;
 }
@@ -263,6 +300,7 @@ export type AiAssistantMode = 'dream' | 'religious' | 'general';
 export interface AiQuotaStatus {
   dailyLimit: number;
   costPerRequest: number;
+  cooldownHours?: number;
   pointsUsed: number;
   pointsRemaining: number;
   dateKey: string;

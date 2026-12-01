@@ -592,6 +592,7 @@ export const ListenView: React.FC<ListenViewProps> = ({
       verseText: verse.text_uthmani,
       pageNumber: verse.page_number,
       reciterId: selectedReciter.id,
+      qdcReciterId: recitationId,
       reciterName: selectedReciter.name,
     });
   };
@@ -1639,14 +1640,30 @@ export const ListenView: React.FC<ListenViewProps> = ({
                           type: 'radio',
                           title: radio.name,
                           subtitle: reciterHint || (lang === 'ar' ? 'إذاعة القرآن المباشرة' : copy.radios),
+                          reciterName: reciterHint || undefined,
                           url: radio.url,
                         });
                     }}
                     className="flex items-center gap-3 text-start flex-1 min-w-0 min-h-[52px]"
                   >
-                    <span className="w-11 h-11 rounded-full bg-[#0f6b4f]/14 text-[#0f6b4f] dark:text-[#c9a44c] flex items-center justify-center shrink-0">
-                      {isThis && isPlaying ? <Pause className="w-4 h-4" /> : <Radio className="w-4 h-4" />}
-                    </span>
+                    {reciterHint ? (
+                      <div className="relative shrink-0">
+                        <ReciterAvatar
+                          name={reciterHint}
+                          size="md"
+                          active={isThis && isPlaying}
+                        />
+                        {isThis && isPlaying && (
+                          <span className="absolute -bottom-0.5 -end-0.5 w-4 h-4 rounded-full bg-[#c9a44c] text-[#17211d] flex items-center justify-center shadow-xs">
+                            <Pause className="w-2.5 h-2.5" />
+                          </span>
+                        )}
+                      </div>
+                    ) : (
+                      <span className="w-11 h-11 rounded-full bg-[#0f6b4f]/14 text-[#0f6b4f] dark:text-[#c9a44c] flex items-center justify-center shrink-0">
+                        {isThis && isPlaying ? <Pause className="w-4 h-4" /> : <Radio className="w-4 h-4" />}
+                      </span>
+                    )}
                     <div className="min-w-0 flex-1 space-y-0.5">
                       <p className="text-sm font-bold truncate">{radio.name}</p>
                       <div className="flex items-center gap-2 text-[11px] text-[#5c6862] dark:text-[#98a69f]">

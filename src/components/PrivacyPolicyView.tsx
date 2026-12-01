@@ -25,7 +25,7 @@ export const PrivacyPolicyView: React.FC<PrivacyPolicyViewProps> = ({ lang, onNa
         </button>
         <span className="text-xs text-[#5c6862] dark:text-[#98a69f] flex items-center gap-1.5">
           <Calendar className="w-3.5 h-3.5" />
-          <span>آخر تحديث: ٢٥ نوفمبر ٢٠٢٦</span>
+          <span>{lang === 'ar' ? 'آخر تحديث: ١ ديسمبر ٢٠٢٦' : 'Last updated: Dec 1, 2026'}</span>
         </span>
       </div>
 
@@ -117,22 +117,60 @@ export const PrivacyPolicyView: React.FC<PrivacyPolicyViewProps> = ({ lang, onNa
           </p>
         </div>
 
-        {/* Section 7: Contact */}
+        {/* Section 7: Contact & Ownership */}
         <div className="crystal-card rounded-2xl border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-6 space-y-3">
           <h2 className="text-lg font-bold flex items-center gap-2 text-[#0f6b4f] dark:text-[#c9a44c]">
             <Mail className="w-5 h-5" />
-            <span>7. التواصل مع مطور التطبيق</span>
+            <span>
+              {lang === 'ar'
+                ? '7. ملكية التطبيق والتواصل مع المطور'
+                : '7. App Ownership & Developer Contact'}
+            </span>
           </h2>
           <p className="text-sm leading-relaxed text-[#5c6862] dark:text-[#98a69f]">
-            نرحب دائماً باستفساراتكم وملاحظاتكم حول سياسة الخصوصية أو أي اقتراحات لتطوير تطبيق نور. يمكنكم التواصل معنا عبر البريد الإلكتروني للدعم الفني:
+            {lang === 'ar'
+              ? 'نرحب دائماً باستفساراتكم وملاحظاتكم حول سياسة الخصوصية أو التحقق من حقوق النشر والتوزيع الرسمية لتطبيق نور — رفيق القرآن الكريم.'
+              : 'We welcome all inquiries regarding privacy or official distribution rights verification for Nour — Quran Companion.'}
           </p>
+          <div className="rounded-xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/70 border border-[#0f6b4f]/10 dark:border-[#c9a44c]/15 p-4 text-xs space-y-1.5 text-[#17211d] dark:text-[#ede7da]">
+            <p>
+              <span className="font-bold text-[#0f6b4f] dark:text-[#c9a44c]">
+                {lang === 'ar' ? 'المطور الرسمي (Developer): ' : 'Official Developer: '}
+              </span>
+              <span dir="ltr">yuseef.tel</span>
+            </p>
+            <p>
+              <span className="font-bold text-[#0f6b4f] dark:text-[#c9a44c]">
+                {lang === 'ar' ? 'معرّف الحزمة (Package ID): ' : 'Android Package ID: '}
+              </span>
+              <span dir="ltr" className="font-mono">com.nourquran.app</span>
+            </p>
+            <p>
+              <span className="font-bold text-[#0f6b4f] dark:text-[#c9a44c]">
+                {lang === 'ar' ? 'الموقع الرسمي (Official Website): ' : 'Official Website: '}
+              </span>
+              <a
+                href="https://nouralqran.vercel.app/"
+                className="underline hover:text-[#0f6b4f] dark:hover:text-[#c9a44c]"
+                dir="ltr"
+              >
+                https://nouralqran.vercel.app/
+              </a>
+            </p>
+            <p>
+              <span className="font-bold text-[#0f6b4f] dark:text-[#c9a44c]">
+                {lang === 'ar' ? 'البريد الرسمي (Contact Email): ' : 'Official Email: '}
+              </span>
+              <span dir="ltr">ywsfkrt300@gmail.com</span>
+            </p>
+          </div>
           <div className="pt-1">
             <a
               href="mailto:ywsfkrt300@gmail.com"
               className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#0f6b4f] text-white text-xs font-bold hover:bg-[#0a4e39] transition-colors"
             >
               <Mail className="w-4 h-4" />
-              <span>ywsfkrt300@gmail.com</span>
+              <span dir="ltr">ywsfkrt300@gmail.com</span>
             </a>
           </div>
         </div>

@@ -6,12 +6,14 @@ import {
   Check,
   Download,
   ExternalLink,
+  EyeOff,
   Globe2,
   Image as ImageIcon,
   Lock,
   LogOut,
   MessageSquare,
   Monitor,
+  Plus,
   PowerOff,
   RefreshCw,
   Rocket,
@@ -21,6 +23,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   Smartphone,
+  Sparkles,
   Tablet,
   Trash2,
   Upload,
@@ -32,6 +35,8 @@ import {
   AdminRoleRecord,
   AppAppearance,
   AppDownloadConfig,
+  BuiltinAppIconKey,
+  CustomIconRecord,
   NavIconsConfig,
   AppUpdateConfig,
   Language,
@@ -44,16 +49,21 @@ import {
 import {
   addAdminRole,
   auth,
+  BUILTIN_APP_ICON_KEYS,
   checkIsAdmin,
   DEFAULT_APP_APPEARANCE,
   DEFAULT_APP_DOWNLOAD_CONFIG,
   DEFAULT_APP_UPDATE_CONFIG,
   DEFAULT_NAV_ICONS,
   deleteApkPackageFromFirestore,
+  deleteCustomIcon,
   formatApkSizeMb,
+  ICON_HIDDEN_VALUE,
   isAppDownloadAvailable,
+  subscribeToCustomIcons,
   subscribeToNavIcons,
   updateNavIcons,
+  upsertCustomIcon,
   sanitizeAppDownloadUrl,
   sanitizeIconUrl,
   deleteReciterPortrait,
@@ -312,18 +322,32 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [savingAppearance, setSavingAppearance] = useState(false);
   const [appearanceNotice, setAppearanceNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
-  // Nav Icons Manager State
+  // Nav & Global Icons Manager State
   const [navIcons, setNavIcons] = useState<NavIconsConfig>(DEFAULT_NAV_ICONS);
   const [draftNavIcons, setDraftNavIcons] = useState<NavIconsConfig>(DEFAULT_NAV_ICONS);
   const [savingNavIcons, setSavingNavIcons] = useState(false);
   const [navIconsNotice, setNavIconsNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
+  // Custom Arbitrary Icons State (customIcons collection)
+  const [customIconsList, setCustomIconsList] = useState<CustomIconRecord[]>([]);
+  const [editingCustomIconId, setEditingCustomIconId] = useState<string | null>(null);
+  const [customTargetKey, setCustomTargetKey] = useState('assistant');
+  const [customLabelAr, setCustomLabelAr] = useState('');
+  const [customLabelEn, setCustomLabelEn] = useState('');
+  const [customIconUrl, setCustomIconUrl] = useState('');
+  const [savingCustomIcon, setSavingCustomIcon] = useState(false);
+  const [customIconNotice, setCustomIconNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
   useEffect(() => {
-    const unsub = subscribeToNavIcons((icons) => {
+    const unsubNav = subscribeToNavIcons((icons) => {
       setNavIcons(icons);
       setDraftNavIcons(icons);
     });
-    return unsub;
+    const unsubCustom = subscribeToCustomIcons(setCustomIconsList);
+    return () => {
+      unsubNav();
+      unsubCustom();
+    };
   }, []);
 
   const handleSaveNavIcons = async (target: NavIconsConfig = draftNavIcons) => {
@@ -333,19 +357,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       await updateNavIcons(target);
       setNavIconsNotice({
         type: 'ok',
-        text: lang === 'ar' ? 'تم تحديث أيقونات شريط التنقل بنجاح لجميع المستخدمين.' : 'Navigation icons updated successfully for all users.',
+        text: lang === 'ar' ? 'تم حفظ وتحديث جميع أيقونات التطبيق بنجاح.' : 'All app icons updated successfully for all users.',
       });
     } catch (err) {
       setNavIconsNotice({
         type: 'err',
-        text: err instanceof Error ? err.message : 'Failed to save navigation icons',
+        text: err instanceof Error ? err.message : 'Failed to save app icons',
       });
     } finally {
       setSavingNavIcons(false);
     }
   };
 
-  const handleUploadNavIconFile = async (key: keyof NavIconsConfig, e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleUploadNavIconFile = async (key: BuiltinAppIconKey, e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     setNavIconsNotice(null);
@@ -359,6 +383,93 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       });
     } finally {
       e.target.value = '';
+    }
+  };
+
+  const handleUploadCustomIconFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setCustomIconNotice(null);
+    try {
+      const dataUrl = await compressImageFileToDataUrl(file);
+      setCustomIconUrl(dataUrl);
+    } catch (err) {
+      setCustomIconNotice({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Unable to process custom icon image',
+      });
+    } finally {
+      e.target.value = '';
+    }
+  };
+
+  const handleSaveCustomIcon = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setCustomIconNotice(null);
+    const cleanTarget = customTargetKey.trim();
+    if (!cleanTarget) {
+      setCustomIconNotice({
+        type: 'err',
+        text: lang === 'ar' ? 'يرجى تحديد اسم العنصر المستهدف.' : 'Please provide a target key.',
+      });
+      return;
+    }
+    if (!sanitizeIconUrl(customIconUrl)) {
+      setCustomIconNotice({
+        type: 'err',
+        text:
+          lang === 'ar'
+            ? 'يرجى رفع صورة، أو إدخال رابط HTTPS صحيح، أو اختيار "بلا أيقونة".'
+            : 'Please upload an image, enter a valid HTTPS URL, or choose No Icon.',
+      });
+      return;
+    }
+    setSavingCustomIcon(true);
+    try {
+      await upsertCustomIcon({
+        iconId: editingCustomIconId || undefined,
+        targetKey: cleanTarget,
+        labelAr: customLabelAr.trim() || cleanTarget,
+        labelEn: customLabelEn.trim() || cleanTarget,
+        iconUrl: customIconUrl,
+      });
+      setCustomIconNotice({
+        type: 'ok',
+        text: lang === 'ar' ? 'تم حفظ الأيقونة المخصصة وتطبيقها فوراً.' : 'Custom icon saved and applied live.',
+      });
+      setEditingCustomIconId(null);
+      setCustomLabelAr('');
+      setCustomLabelEn('');
+      setCustomIconUrl('');
+    } catch (err) {
+      setCustomIconNotice({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Failed to save custom icon',
+      });
+    } finally {
+      setSavingCustomIcon(false);
+    }
+  };
+
+  const handleDeleteCustomIconItem = async (iconId: string) => {
+    setCustomIconNotice(null);
+    try {
+      await deleteCustomIcon(iconId);
+      if (editingCustomIconId === iconId) {
+        setEditingCustomIconId(null);
+        setCustomLabelAr('');
+        setCustomLabelEn('');
+        setCustomIconUrl('');
+      }
+      setCustomIconNotice({
+        type: 'ok',
+        text: lang === 'ar' ? 'تم حذف الأيقونة المخصصة.' : 'Custom icon deleted.',
+      });
+    } catch (err) {
+      setCustomIconNotice({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Failed to delete custom icon',
+      });
     }
   };
 
@@ -2203,136 +2314,400 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </div>
         )}
 
-        {/* TAB: NAV ICONS MANAGER */}
+        {/* TAB: APP ICONS & CUSTOM ELEMENTS MANAGER */}
         {activeTab === 'navIcons' && (
-          <div className="rounded-3xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-6 space-y-5">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h2 className="text-base font-bold flex items-center gap-2">
-                  <ImageIcon className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c]" />
-                  <span>{lang === 'ar' ? 'تخصيص أيقونات شريط التنقل' : 'Customize Navigation Icons'}</span>
-                </h2>
-                <p className="text-xs text-[#5c6862] dark:text-[#98a69f]">
-                  {lang === 'ar'
-                    ? 'قم بتغيير أيقونات شريط التنقل السفلي والجانبي (الرئيسية، المصحف، الاستماع، المكتبة، العبادات، الملف الشخصي) لجميع المستخدمين.'
-                    : 'Customize icons for Home, Quran, Listen, Library, Worship, and Profile across all visitors.'}
-                </p>
+          <div className="space-y-6">
+            <div className="rounded-3xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-6 space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-base font-bold flex items-center gap-2">
+                    <ImageIcon className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c]" />
+                    <span>{lang === 'ar' ? 'إدارة جميع أيقونات التطبيق' : 'Manage All App Icons'}</span>
+                  </h2>
+                  <p className="text-xs text-[#5c6862] dark:text-[#98a69f]">
+                    {lang === 'ar'
+                      ? 'عدّل أي أيقونة في التطبيق (الشعار، المساعد الذكي، التنقل، التفسير، القبلة، الأذكار، تحميل التطبيق...) أو اختر «بلا أيقونة» لإخفائها.'
+                      : 'Edit any icon across the app (Logo, AI Assistant, Navigation, Tafsir, Qibla, Adhkar, App Download...) or hide any icon ("none").'}
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setDraftNavIcons(DEFAULT_NAV_ICONS)}
+                  className="min-h-[38px] px-4 rounded-full border border-[#0f6b4f]/20 text-xs font-semibold hover:bg-[#0f6b4f]/8"
+                >
+                  {lang === 'ar' ? 'استعادة الافتراضي للجميع' : 'Reset All Default'}
+                </button>
+              </div>
+
+              {navIconsNotice && (
+                <div
+                  className={`rounded-xl px-4 py-2.5 text-xs font-semibold border ${
+                    navIconsNotice.type === 'ok'
+                      ? 'bg-[#0f6b4f]/12 border-[#0f6b4f]/30 text-[#0f6b4f] dark:text-[#34d399]'
+                      : 'bg-red-500/10 border-red-500/30 text-red-600 dark:text-red-300'
+                  }`}
+                >
+                  {navIconsNotice.text}
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                {(
+                  [
+                    { key: 'appLogo', labelAr: 'شعار التطبيق (App Logo)', labelEn: 'App Logo' },
+                    { key: 'assistant', labelAr: 'زر المساعد الذكي العائم (Assistant)', labelEn: 'Global Assistant FAB' },
+                    { key: 'home', labelAr: 'الرئيسية (Home)', labelEn: 'Home Tab' },
+                    { key: 'quran', labelAr: 'المصحف (Quran)', labelEn: 'Quran Tab' },
+                    { key: 'listen', labelAr: 'التلاوات والاستماع (Listen)', labelEn: 'Listen Tab' },
+                    { key: 'library', labelAr: 'المكتبة (Library)', labelEn: 'Library Tab' },
+                    { key: 'worship', labelAr: 'العبادات والمسبحة (Worship)', labelEn: 'Worship Tab' },
+                    { key: 'profile', labelAr: 'الملف الشخصي (Profile)', labelEn: 'Profile Tab' },
+                    { key: 'tafsir', labelAr: 'التفسير والتدبر (Tafsir)', labelEn: 'Tafsir & Study' },
+                    { key: 'qibla', labelAr: 'اتجاه القبلة (Qibla)', labelEn: 'Qibla Compass' },
+                    { key: 'adhkar', labelAr: 'الأذكار والرقية (Adhkar)', labelEn: 'Adhkar & Ruqyah' },
+                    { key: 'radios', labelAr: 'إذاعات القرآن (Radios)', labelEn: 'Quran Radios' },
+                    { key: 'prayerTimes', labelAr: 'مواقيت الصلاة (Prayer Times)', labelEn: 'Prayer Times' },
+                    { key: 'downloads', labelAr: 'التنزيلات الصوتية (Downloads)', labelEn: 'Offline Downloads' },
+                    { key: 'appDownload', labelAr: 'تحميل التطبيق APK (App Download)', labelEn: 'APK Download' },
+                  ] as ReadonlyArray<{ key: BuiltinAppIconKey; labelAr: string; labelEn: string }>
+                ).map((item) => {
+                  const rawVal = draftNavIcons[item.key] ?? DEFAULT_NAV_ICONS[item.key] ?? '';
+                  const isHidden = rawVal.trim().toLowerCase() === ICON_HIDDEN_VALUE;
+                  return (
+                    <div
+                      key={item.key}
+                      className="rounded-2xl border border-[#0f6b4f]/15 bg-[#f7f3ea]/70 dark:bg-[#0b1411]/70 p-4 space-y-3"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-xs font-bold truncate">{lang === 'ar' ? item.labelAr : item.labelEn}</p>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setDraftNavIcons((prev) => ({
+                                ...prev,
+                                [item.key]: ICON_HIDDEN_VALUE,
+                              }))
+                            }
+                            className={`text-[11px] font-semibold flex items-center gap-1 ${
+                              isHidden ? 'text-amber-600 dark:text-amber-400 underline' : 'text-[#5c6862] hover:text-amber-600'
+                            }`}
+                          >
+                            <EyeOff className="w-3 h-3" />
+                            <span>{lang === 'ar' ? 'بلا أيقونة' : 'No Icon'}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setDraftNavIcons((prev) => ({
+                                ...prev,
+                                [item.key]: DEFAULT_NAV_ICONS[item.key] ?? '',
+                              }))
+                            }
+                            className="text-[11px] font-semibold text-[#5c6862] hover:text-[#0f6b4f]"
+                          >
+                            {lang === 'ar' ? 'افتراضي' : 'Default'}
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-3">
+                        <div className="w-14 h-14 rounded-2xl bg-[#fdfaf3] dark:bg-[#13201b] border border-[#c9a44c]/40 p-2 flex items-center justify-center shrink-0 shadow-sm text-center">
+                          {isHidden ? (
+                            <span className="text-[10px] font-bold text-amber-600 dark:text-amber-400 leading-tight">
+                              {lang === 'ar' ? 'مخفية' : 'Hidden'}
+                            </span>
+                          ) : rawVal ? (
+                            <img
+                              src={rawVal}
+                              alt=""
+                              referrerPolicy="no-referrer"
+                              className="w-full h-full object-contain"
+                            />
+                          ) : (
+                            <span className="text-[10px] text-[#5c6862] leading-tight">
+                              {lang === 'ar' ? 'أيقونة النظام' : 'Vector'}
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="space-y-2 flex-1 min-w-0">
+                          <label className="min-h-[36px] px-3 rounded-xl border border-[#0f6b4f]/25 text-[11px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer hover:bg-[#0f6b4f]/8">
+                            <Upload className="w-3.5 h-3.5 text-[#0f6b4f] dark:text-[#c9a44c]" />
+                            <span className="truncate">{lang === 'ar' ? 'رفع صورة أيقونة' : 'Upload Icon'}</span>
+                            <input
+                              type="file"
+                              accept="image/png,image/jpeg,image/webp"
+                              onChange={(e) => void handleUploadNavIconFile(item.key, e)}
+                              className="sr-only"
+                            />
+                          </label>
+                        </div>
+                      </div>
+
+                      <input
+                        type="text"
+                        value={rawVal}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setDraftNavIcons((prev) => ({ ...prev, [item.key]: val }));
+                        }}
+                        dir="ltr"
+                        placeholder={lang === 'ar' ? 'https://... أو none للإخفاء' : 'https://... or "none"'}
+                        className="w-full min-h-[36px] px-3 rounded-xl bg-[#f7f3ea] dark:bg-[#0b1411] border border-[#0f6b4f]/20 text-[11px]"
+                      />
+                    </div>
+                  );
+                })}
               </div>
 
               <button
                 type="button"
-                onClick={() => setDraftNavIcons(DEFAULT_NAV_ICONS)}
-                className="min-h-[38px] px-4 rounded-full border border-[#0f6b4f]/20 text-xs font-semibold hover:bg-[#0f6b4f]/8"
+                disabled={savingNavIcons}
+                onClick={() => void handleSaveNavIcons()}
+                className="min-h-[46px] px-6 rounded-full bg-[#0f6b4f] text-white text-xs font-bold flex items-center gap-2 hover:bg-[#0a4e39] disabled:opacity-60 transition-colors"
               >
-                {lang === 'ar' ? 'استعادة الافتراضي' : 'Reset Default'}
+                <Check className="w-4 h-4" />
+                <span>
+                  {savingNavIcons
+                    ? lang === 'ar'
+                      ? 'جاري حفظ الأيقونات...'
+                      : 'Saving Icons...'
+                    : lang === 'ar'
+                    ? 'حفظ وتطبيق جميع الأيقونات للمستخدمين'
+                    : 'Save & Apply App Icons for All Users'}
+                </span>
               </button>
             </div>
 
-            {navIconsNotice && (
-              <div
-                className={`rounded-xl px-4 py-2.5 text-xs font-semibold border ${
-                  navIconsNotice.type === 'ok'
-                    ? 'bg-[#0f6b4f]/12 border-[#0f6b4f]/30 text-[#0f6b4f] dark:text-[#34d399]'
-                    : 'bg-red-500/10 border-red-500/30 text-red-600 dark:text-red-300'
-                }`}
-              >
-                {navIconsNotice.text}
+            {/* Custom Arbitrary Icons Creator / Editor (customIcons collection) */}
+            <div className="rounded-3xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-6 space-y-5">
+              <div>
+                <h3 className="text-base font-bold flex items-center gap-2">
+                  <Sparkles className="w-4 h-4 text-[#c9a44c]" />
+                  <span>
+                    {lang === 'ar'
+                      ? 'إضافة أو تخصيص أيقونة لأي عنصر في التطبيق'
+                      : 'Add or Override Icon for Any Element'}
+                  </span>
+                </h3>
+                <p className="text-xs text-[#5c6862] dark:text-[#98a69f]">
+                  {lang === 'ar'
+                    ? 'يمكنك إضافة أيقونة مخصصة أو إخفاء أيقونة («بلا أيقونة») لأي مفتاح عنصر داخل التطبيق (مثل assistant، tasbih، qibla، appLogo...).'
+                    : 'Create custom icon overrides or set "none" (no icon) for any target key across the app.'}
+                </p>
               </div>
-            )}
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-              {(
-                [
-                  { key: 'home' as const, labelAr: 'الرئيسية (Home)', labelEn: 'Home Tab' },
-                  { key: 'quran' as const, labelAr: 'المصحف (Quran)', labelEn: 'Quran Tab' },
-                  { key: 'listen' as const, labelAr: 'التلاوات والاستماع (Listen)', labelEn: 'Listen Tab' },
-                  { key: 'library' as const, labelAr: 'المكتبة (Library)', labelEn: 'Library Tab' },
-                  { key: 'worship' as const, labelAr: 'العبادات والأذكار (Worship)', labelEn: 'Worship Tab' },
-                  { key: 'profile' as const, labelAr: 'الملف الشخصي (Profile)', labelEn: 'Profile Tab' },
-                ] as const
-              ).map((item) => {
-                const currentUrl = draftNavIcons[item.key] || DEFAULT_NAV_ICONS[item.key];
-                return (
-                  <div
-                    key={item.key}
-                    className="rounded-2xl border border-[#0f6b4f]/15 bg-[#f7f3ea]/70 dark:bg-[#0b1411]/70 p-4 space-y-3"
+              {customIconNotice && (
+                <div
+                  className={`rounded-xl px-4 py-2.5 text-xs font-semibold border ${
+                    customIconNotice.type === 'ok'
+                      ? 'bg-[#0f6b4f]/12 border-[#0f6b4f]/30 text-[#0f6b4f] dark:text-[#34d399]'
+                      : 'bg-red-500/10 border-red-500/30 text-red-600 dark:text-red-300'
+                  }`}
+                >
+                  {customIconNotice.text}
+                </div>
+              )}
+
+              <form onSubmit={(e) => void handleSaveCustomIcon(e)} className="grid grid-cols-1 md:grid-cols-2 gap-3.5 rounded-2xl border border-[#0f6b4f]/15 bg-[#f7f3ea]/65 dark:bg-[#0b1411]/65 p-4">
+                <label className="space-y-1 text-xs">
+                  <span className="font-bold block">
+                    {lang === 'ar' ? 'اختيار سريع للعنصر المستهدف:' : 'Quick Target Preset:'}
+                  </span>
+                  <select
+                    value={customTargetKey}
+                    onChange={(e) => setCustomTargetKey(e.target.value)}
+                    className="w-full min-h-[40px] px-3 rounded-xl bg-white dark:bg-[#13201b] border border-[#0f6b4f]/20 text-xs font-semibold"
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <p className="text-xs font-bold">{lang === 'ar' ? item.labelAr : item.labelEn}</p>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setDraftNavIcons((prev) => ({
-                            ...prev,
-                            [item.key]: DEFAULT_NAV_ICONS[item.key],
-                          }))
-                        }
-                        className="text-[11px] font-semibold text-[#5c6862] hover:text-[#0f6b4f]"
-                      >
-                        {lang === 'ar' ? 'افتراضي' : 'Default'}
-                      </button>
-                    </div>
+                    {[...BUILTIN_APP_ICON_KEYS, 'tasbih'].map((k) => (
+                      <option key={k} value={k}>
+                        {k}
+                      </option>
+                    ))}
+                  </select>
+                </label>
 
-                    <div className="flex items-center gap-3">
-                      <div className="w-14 h-14 rounded-2xl bg-[#fdfaf3] dark:bg-[#13201b] border border-[#c9a44c]/40 p-2 flex items-center justify-center shrink-0 shadow-sm">
-                        {currentUrl ? (
-                          <img
-                            src={currentUrl}
-                            alt=""
-                            referrerPolicy="no-referrer"
-                            className="w-full h-full object-contain"
-                          />
-                        ) : (
-                          <span className="text-[10px] text-[#5c6862]">No Icon</span>
-                        )}
-                      </div>
+                <label className="space-y-1 text-xs">
+                  <span className="font-bold block">
+                    {lang === 'ar' ? 'مفتاح العنصر (Target Key - يدوي لأي شيء):' : 'Target Key (Custom for anything):'}
+                  </span>
+                  <input
+                    type="text"
+                    required
+                    maxLength={80}
+                    dir="ltr"
+                    value={customTargetKey}
+                    onChange={(e) => setCustomTargetKey(e.target.value)}
+                    placeholder="assistant / tasbih / custom_card"
+                    className="w-full min-h-[40px] px-3 rounded-xl bg-white dark:bg-[#13201b] border border-[#0f6b4f]/20 text-xs"
+                  />
+                </label>
 
-                      <div className="space-y-2 flex-1 min-w-0">
-                        <label className="min-h-[36px] px-3 rounded-xl border border-[#0f6b4f]/25 text-[11px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer hover:bg-[#0f6b4f]/8">
-                          <Upload className="w-3.5 h-3.5 text-[#0f6b4f] dark:text-[#c9a44c]" />
-                          <span className="truncate">{lang === 'ar' ? 'رفع أيقونة' : 'Upload'}</span>
-                          <input
-                            type="file"
-                            accept="image/png,image/jpeg,image/webp"
-                            onChange={(e) => void handleUploadNavIconFile(item.key, e)}
-                            className="sr-only"
-                          />
-                        </label>
-                      </div>
-                    </div>
+                <label className="space-y-1 text-xs">
+                  <span className="font-bold block">{lang === 'ar' ? 'الاسم بالعربية' : 'Arabic Label'}</span>
+                  <input
+                    type="text"
+                    maxLength={80}
+                    value={customLabelAr}
+                    onChange={(e) => setCustomLabelAr(e.target.value)}
+                    placeholder={lang === 'ar' ? 'مثال: أيقونة المسبحة' : 'e.g. Tasbih Icon'}
+                    className="w-full min-h-[40px] px-3 rounded-xl bg-white dark:bg-[#13201b] border border-[#0f6b4f]/20 text-xs"
+                  />
+                </label>
 
-                    <input
-                      type="url"
-                      value={currentUrl}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        setDraftNavIcons((prev) => ({ ...prev, [item.key]: val }));
-                      }}
-                      placeholder="https://... or /src/..."
-                      className="w-full min-h-[36px] px-3 rounded-xl bg-[#f7f3ea] dark:bg-[#0b1411] border border-[#0f6b4f]/20 text-[11px]"
-                    />
+                <label className="space-y-1 text-xs">
+                  <span className="font-bold block">{lang === 'ar' ? 'الاسم بالإنجليزية' : 'English Label'}</span>
+                  <input
+                    type="text"
+                    maxLength={80}
+                    dir="ltr"
+                    value={customLabelEn}
+                    onChange={(e) => setCustomLabelEn(e.target.value)}
+                    placeholder="Tasbih Icon"
+                    className="w-full min-h-[40px] px-3 rounded-xl bg-white dark:bg-[#13201b] border border-[#0f6b4f]/20 text-xs"
+                  />
+                </label>
+
+                <div className="md:col-span-2 space-y-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label className="min-h-[38px] px-3.5 rounded-xl border border-[#0f6b4f]/25 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer hover:bg-[#0f6b4f]/8 bg-white dark:bg-[#13201b]">
+                      <Upload className="w-3.5 h-3.5 text-[#0f6b4f] dark:text-[#c9a44c]" />
+                      <span>{lang === 'ar' ? 'رفع صورة من الجهاز' : 'Upload Image'}</span>
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp"
+                        onChange={(e) => void handleUploadCustomIconFile(e)}
+                        className="sr-only"
+                      />
+                    </label>
+
+                    <button
+                      type="button"
+                      onClick={() => setCustomIconUrl(ICON_HIDDEN_VALUE)}
+                      className={`min-h-[38px] px-3.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 ${
+                        customIconUrl.trim().toLowerCase() === ICON_HIDDEN_VALUE
+                          ? 'border-amber-500 bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                          : 'border-[#0f6b4f]/20 hover:bg-amber-500/10'
+                      }`}
+                    >
+                      <EyeOff className="w-3.5 h-3.5" />
+                      <span>{lang === 'ar' ? 'بلا أيقونة (إخفاء العنصر)' : 'No Icon (none)'}</span>
+                    </button>
                   </div>
-                );
-              })}
-            </div>
 
-            <button
-              type="button"
-              disabled={savingNavIcons}
-              onClick={() => void handleSaveNavIcons()}
-              className="min-h-[46px] px-6 rounded-full bg-[#0f6b4f] text-white text-xs font-bold flex items-center gap-2 hover:bg-[#0a4e39] disabled:opacity-60 transition-colors"
-            >
-              <Check className="w-4 h-4" />
-              <span>
-                {savingNavIcons
-                  ? lang === 'ar'
-                    ? 'جاري حفظ الأيقونات...'
-                    : 'Saving Icons...'
-                  : lang === 'ar'
-                  ? 'حفظ وتطبيق أيقونات التنقل لجميع المستخدمين'
-                  : 'Save & Apply Nav Icons for All Users'}
-              </span>
-            </button>
+                  <input
+                    type="text"
+                    required
+                    dir="ltr"
+                    value={customIconUrl}
+                    onChange={(e) => setCustomIconUrl(e.target.value)}
+                    placeholder="https://... or /assets/... or none"
+                    className="w-full min-h-[40px] px-3 rounded-xl bg-white dark:bg-[#13201b] border border-[#0f6b4f]/20 text-xs"
+                  />
+                </div>
+
+                <div className="md:col-span-2 flex flex-wrap items-center gap-2 pt-1">
+                  <button
+                    type="submit"
+                    disabled={savingCustomIcon}
+                    className="min-h-[42px] px-5 rounded-full bg-[#0f6b4f] text-white text-xs font-bold inline-flex items-center gap-2 hover:bg-[#0a4e39] disabled:opacity-60"
+                  >
+                    <Plus className="w-4 h-4 text-[#c9a44c]" />
+                    <span>
+                      {savingCustomIcon
+                        ? lang === 'ar'
+                          ? 'جاري الحفظ...'
+                          : 'Saving...'
+                        : editingCustomIconId
+                        ? lang === 'ar'
+                          ? 'تحديث الأيقونة المخصصة'
+                          : 'Update Custom Icon'
+                        : lang === 'ar'
+                        ? 'إضافة الأيقونة وتطبيقها'
+                        : 'Add & Apply Icon'}
+                    </span>
+                  </button>
+
+                  {editingCustomIconId && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingCustomIconId(null);
+                        setCustomLabelAr('');
+                        setCustomLabelEn('');
+                        setCustomIconUrl('');
+                      }}
+                      className="min-h-[42px] px-4 rounded-full border border-[#0f6b4f]/25 text-xs font-semibold"
+                    >
+                      {lang === 'ar' ? 'إلغاء التعديل' : 'Cancel Edit'}
+                    </button>
+                  )}
+                </div>
+              </form>
+
+              {customIconsList.length > 0 && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {customIconsList.map((item) => {
+                    const isHidden = item.iconUrl.trim().toLowerCase() === ICON_HIDDEN_VALUE;
+                    return (
+                      <div
+                        key={item.iconId}
+                        className="rounded-2xl border border-[#0f6b4f]/15 bg-[#f7f3ea]/60 dark:bg-[#0b1411]/60 p-3.5 flex items-center justify-between gap-3"
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className="w-11 h-11 rounded-xl bg-[#fdfaf3] dark:bg-[#13201b] border border-[#c9a44c]/40 p-1.5 flex items-center justify-center shrink-0">
+                            {isHidden ? (
+                              <EyeOff className="w-4 h-4 text-amber-600" />
+                            ) : (
+                              <img
+                                src={item.iconUrl}
+                                alt=""
+                                referrerPolicy="no-referrer"
+                                className="w-full h-full object-contain"
+                              />
+                            )}
+                          </div>
+                          <div className="min-w-0">
+                            <p className="text-xs font-bold truncate">
+                              {lang === 'ar' ? item.labelAr : item.labelEn}
+                            </p>
+                            <p className="text-[10px] text-[#5c6862] dark:text-[#98a69f] font-mono truncate">
+                              {item.targetKey} {isHidden ? '· (none)' : ''}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingCustomIconId(item.iconId);
+                              setCustomTargetKey(item.targetKey);
+                              setCustomLabelAr(item.labelAr);
+                              setCustomLabelEn(item.labelEn);
+                              setCustomIconUrl(item.iconUrl);
+                            }}
+                            className="px-2.5 py-1.5 rounded-lg border border-[#0f6b4f]/25 text-[11px] font-semibold hover:bg-[#0f6b4f]/10"
+                          >
+                            {lang === 'ar' ? 'تعديل' : 'Edit'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleDeleteCustomIconItem(item.iconId)}
+                            aria-label={lang === 'ar' ? 'حذف' : 'Delete'}
+                            className="p-1.5 rounded-lg border border-red-500/30 text-red-600 dark:text-red-400 hover:bg-red-500/10"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           </div>
         )}
 
@@ -3390,7 +3765,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                               <div className="flex items-center justify-between gap-2 text-[11px] text-[#5c6862] dark:text-[#98a69f]">
                                 <span className="truncate">{getTicketCategoryLabel(tkt.category, lang)}</span>
                                 <span className="shrink-0 tabular-nums">
-                                  {formatNumber(tkt.wordCount, lang)} {lang === 'ar' ? 'كلمة' : 'w'}
+                                  {formatNumber(tkt.description.length, lang)} {lang === 'ar' ? 'حرف' : 'ch'}
                                 </span>
                               </div>
                             </button>

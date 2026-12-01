@@ -28,9 +28,11 @@ import {
   AppDownloadConfig,
   AppTab,
   Chapter,
+  CustomIconRecord,
   Language,
   LastListenedInfo,
   MemorizationItem,
+  NavIconsConfig,
   Reciter,
   UserProfile,
   Verse,
@@ -53,7 +55,7 @@ import {
   saveUserLocation,
 } from '../services/worshipService';
 import { formatFullCountdown } from '../services/prayerNotificationService';
-import { formatApkSizeMb, isAppDownloadAvailable } from '../services/firebase';
+import { formatApkSizeMb, isAppDownloadAvailable, resolveAppIconSlot } from '../services/firebase';
 import { readUserScoped, writeUserScoped } from '../utils/userStorage';
 import { ReciterAvatar } from './ReciterAvatar';
 
@@ -79,6 +81,8 @@ interface HomeViewProps {
   downloadAppProgress?: number;
   downloadAppError?: string | null;
   onDownloadApp?: () => void;
+  navIcons?: NavIconsConfig;
+  customIcons?: CustomIconRecord[];
 }
 
 const WELCOME_DISMISSED_KEY = 'nour_welcome_dismissed_v1';
@@ -105,6 +109,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
   downloadAppProgress = 0,
   downloadAppError = null,
   onDownloadApp,
+  navIcons,
+  customIcons,
 }) => {
   const copy = t(lang);
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -632,9 +638,19 @@ export const HomeView: React.FC<HomeViewProps> = ({
         onDownloadApp && (
           <section className="rounded-3xl hero-emerald-surface text-[#f7f3ea] border border-[#c9a44c]/55 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-md">
             <div className="flex items-start gap-3 min-w-0">
-              <div className="w-11 h-11 rounded-2xl bg-white/12 border border-[#c9a44c]/55 flex items-center justify-center shrink-0">
-                <Smartphone className="w-5 h-5 text-[#c9a44c]" />
-              </div>
+              {(() => {
+                const appDlIcon = resolveAppIconSlot(navIcons, customIcons, 'appDownload', '');
+                if (appDlIcon.hidden) return null;
+                return (
+                  <div className="w-11 h-11 rounded-2xl bg-white/12 border border-[#c9a44c]/55 flex items-center justify-center shrink-0 overflow-hidden p-1.5">
+                    {appDlIcon.src ? (
+                      <img src={appDlIcon.src} alt="" referrerPolicy="no-referrer" className="w-full h-full object-contain" />
+                    ) : (
+                      <Smartphone className="w-5 h-5 text-[#c9a44c]" />
+                    )}
+                  </div>
+                );
+              })()}
               <div className="space-y-1 min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
                   <h2 className="text-sm font-bold">
@@ -906,7 +922,19 @@ export const HomeView: React.FC<HomeViewProps> = ({
         <div className="flex items-stretch gap-2.5 overflow-x-auto pb-1 px-1 lg:grid lg:grid-cols-4 lg:overflow-visible">
           {quickDestinations.map((item) => {
             const ItemIcon = item.Icon;
-            const customImg =
+            const iconKeyMap: Record<string, string> = {
+              tafsir: 'tafsir',
+              radios: 'radios',
+              ruqyah: 'adhkar',
+              library: 'library',
+              qibla: 'qibla',
+              ai_assistant: 'assistant',
+              baqarah: 'quran',
+              kahf: 'quran',
+              yasin: 'quran',
+              mulk: 'quran',
+            };
+            const defaultQuickImg =
               item.id === 'tafsir'
                 ? '/assets/aistudio/quran_01fb2fd7.png'
                 : item.id === 'radios'
@@ -915,7 +943,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 ? '/src/assets/images/icons/library.png'
                 : item.id === 'baqarah' || item.id === 'kahf' || item.id === 'yasin' || item.id === 'mulk'
                 ? '/src/assets/images/icons/book.png'
-                : null;
+                : '';
+            const slot = resolveAppIconSlot(navIcons, customIcons, iconKeyMap[item.id] || item.id, defaultQuickImg);
             return (
               <button
                 key={item.id}
@@ -923,13 +952,15 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 onClick={item.action}
                 className="min-w-[155px] lg:min-w-0 min-h-[72px] rounded-2xl crystal-card card-lift border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 px-3.5 py-3 flex items-center gap-3 text-start hover:border-[#0f6b4f] dark:hover:border-[#c9a44c] transition-colors shrink-0"
               >
-                <span className="w-9 h-9 rounded-full bg-[#fdfaf3] dark:bg-[#0f6b4f]/20 border border-[#c9a44c]/30 flex items-center justify-center shrink-0 p-1.5">
-                  {customImg ? (
-                    <img src={customImg} alt="" className="w-full h-full object-contain" />
-                  ) : (
-                    <ItemIcon className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c]" />
-                  )}
-                </span>
+                {!slot.hidden && (
+                  <span className="w-9 h-9 rounded-full bg-[#fdfaf3] dark:bg-[#0f6b4f]/20 border border-[#c9a44c]/30 flex items-center justify-center shrink-0 p-1.5 overflow-hidden">
+                    {slot.src ? (
+                      <img src={slot.src} alt="" referrerPolicy="no-referrer" className="w-full h-full object-contain" />
+                    ) : (
+                      <ItemIcon className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c]" />
+                    )}
+                  </span>
+                )}
                 <div className="min-w-0">
                   <p className="text-xs sm:text-sm font-bold truncate">{item.title}</p>
                   <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f] truncate">{item.meta}</p>

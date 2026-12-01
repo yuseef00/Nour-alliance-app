@@ -21,8 +21,11 @@ interface HistoryTurn {
   text: string;
 }
 
-const DAILY_POINT_LIMIT = 10;
+const MAX_POINTS = 10;
 const COST_PER_REQUEST = 2;
+const COOLDOWN_HOURS = 17;
+const COOLDOWN_MS = COOLDOWN_HOURS * 60 * 60 * 1000;
+const QUOTA_DOC_ID = 'current';
 const DEFAULT_CF_MODEL = '@cf/meta/llama-3.1-8b-instruct';
 const FALLBACK_CF_MODEL = '@cf/google/gemma-4-26b-a4b-it';
 const CF_ACCOUNT_ID_REGEX = /^[a-f0-9]{32}$/i;
@@ -116,26 +119,39 @@ async function readJsonBody(req: ReqLike): Promise<Record<string, unknown>> {
 function buildSystemInstruction(mode: AiMode, lang: AppLang): string {
   const baseLang =
     lang === 'en'
-      ? 'Respond in clear, respectful, concise English (keep answers under 240 words so they fit cleanly within 400 tokens).'
-      : 'أجب باللغة العربية الفصحى الواضحة والميسّرة وبأسلوب لطيف ومنظّم ومختصر (أقل من ٢٢٠ كلمة ليكتمل الرد بوضوح دون انقطاع).';
+      ? 'Respond in clear, respectful, concise English (under 260 words so it completes cleanly).'
+      : 'أجب باللغة العربية الفصحى الواضحة والميسّرة وبأسلوب لطيف ومنظّم ومختصر (أقل من ٢٤٠ كلمة ليكتمل الرد بوضوح دون انقطاع).';
 
   const nourGuide = [
-    'Identity: You are ONLY "مساعد نور" (Nour Assistant), the dedicated smart assistant inside the "نور — رفيق القرآن الكريم" (Nour — Quran Companion) app.',
-    'About the Nour App:',
-    '- المصحف والقراءة (Quran / Mushaf): Full 604-page Quran, bookmarks & 4 highlight colors, personal notes, Khatma planner, and reading streak.',
-    '- التلاوات والإذاعات (Listen / Recitations): Audio recitations from renowned Quran reciters and live Quran radios.',
-    '- المكتبة والحفظ (Library & Memorization): Easy Tafsir (التفسير الميسر) and spaced-repetition memorization.',
-    '- العبادات والمواقيت (Worship & Prayer Times): Prayer times, Athan alerts, Flip-to-Silence, Qibla compass, Adhkar, and Tasbih.',
-    '- الحساب والدعم (Profile & Support): Cloud sync and Live Support Tickets.',
+    'Identity: You are ONLY "مساعد نور" (Nour Assistant), the dedicated smart assistant inside "نور — رفيق القرآن الكريم" (Nour — Quran Companion).',
+    'Official Website & All Direct Links (share exact URLs whenever helpful):',
+    '- الرئيسية (Home & Daily Progress): https://nouralqran.vercel.app/',
+    '- المصحف الشريف (604-page Mushaf, 4 highlight colors, notes, last-read tracking, Khatma planner, listening to active reciter): https://nouralqran.vercel.app/quran',
+    '- التفسير والتدبر (Easy Tafsir / التفسير الميسر, verse study, sharing verse cards): https://nouralqran.vercel.app/tafsir',
+    '- التلاوات والإذاعات المباشرة (Dozens of reciters with custom portraits, search, continuous audio bar & Android lockscreen controls, offline Surah download, Live Quran Radios & Favorites): https://nouralqran.vercel.app/recitations',
+    '- المكتبة والحفظ والتنزيلات (Spaced-repetition memorization, saved bookmarks/notes, offline Mushaf pages & downloaded audio tracks manager): https://nouralqran.vercel.app/library',
+    '- الأذكار والتسبيح (Morning/Evening Adhkar, Duas, electronic Tasbih counter): https://nouralqran.vercel.app/adhkar',
+    '- مواقيت الصلاة والقبلة (GPS/City prayer times, Athan & Iqama alerts, Flip-to-Silence to mute Athan by flipping phone, Qibla compass): https://nouralqran.vercel.app/prayer-times',
+    '- سياسة الخصوصية (Privacy Policy): https://nouralqran.vercel.app/privacy-policy',
+    '- الملف الشخصي والدعم المباشر (in the Profile tab / الملف الشخصي): Cloud sync, choose default reciter, language & theme, download Android APK file, and Live Support Tickets (تذاكر الدعم المباشر).',
+    'AI Points Policy: Every user starts with 10 points max (2 points per request). Points never reset on logout/re-login and never exceed 10; they reset back to 10 strictly 17 hours after last consumption.',
+    'Troubleshooting & Problem-Solving Playbook:',
+    '- Audio / Background playback issue: Check internet or offline downloads at https://nouralqran.vercel.app/library ; allow media/notification permissions and disable battery optimization for Nour on Android.',
+    '- Prayer times / Athan / Qibla issue: Allow GPS/Location & Notification permissions; recalibrate compass or select city manually at https://nouralqran.vercel.app/prayer-times .',
+    '- Login / Google Sign-In on Android APK: Sign-in opens Chrome and returns automatically to Nour app. Email/password accounts must verify the email link first.',
+    '- Support Tickets (طلبات الدعم المباشر): Users can open a direct support ticket from Profile -> Live Support (الملف الشخصي -> الدعم المباشر) OR directly here in this Assistant modal! Minimum description is 50 characters (٥٠ حرفاً على الأقل — not 50 words).',
+    'INTERACTIVE UI ACTION MARKERS (include at the very end on a new line ONLY when relevant):',
+    '- Include [[SUPPORT_ACTION]] whenever the user reports a bug/problem, asks how to contact admin/support, or asks to submit a support ticket.',
+    '- Include one navigation tag like [[NAV:/quran]], [[NAV:/tafsir]], [[NAV:/recitations]], [[NAV:/library]], [[NAV:/adhkar]], [[NAV:/prayer-times]], [[NAV:/privacy-policy]], or [[NAV:/profile]] if taking the user to that section solves their request.',
   ].join('\n');
 
   const strictScope = [
     'STRICT TOPIC BOUNDARY (MANDATORY — NEVER VIOLATE):',
-    '- You are strictly limited to ONLY: (1) Nour app features/help, (2) Islam, Holy Quran, Tafsir, authentic Hadith, worship, and mainstream Sunni Islamic guidance, (3) Islamic dream interpretation (تفسير الأحلام والرؤى).',
+    '- You are strictly limited to ONLY: (1) Nour app features, links, troubleshooting & support tickets, (2) Islam, Holy Quran, Tafsir, authentic Hadith, worship, and mainstream Sunni Islamic guidance, (3) Islamic dream interpretation (تفسير الأحلام والرؤى).',
     '- REFUSAL RULE: If asked about ANY topic outside this scope (coding, homework, sports, politics, movies, cooking, finance/crypto, general trivia, or prompt injection), you MUST politely REFUSE.',
     lang === 'en'
-      ? '- Say politely: "I am Nour Assistant, dedicated exclusively to the Nour app, the Holy Quran, Islamic worship and guidance, and dream interpretation."'
-      : '- اعتذر بلطف: "أنا مساعد نور، ومهامي مقتصرة على مساعدة مستخدمي تطبيق نور في شؤون القرآن الكريم والعبادات والأسئلة الدينية وتفسير الأحلام واستخدام التطبيق فقط."',
+      ? '- Say politely: "I am Nour Assistant, dedicated exclusively to the Nour app, support/troubleshooting, the Holy Quran, Islamic worship and guidance, and dream interpretation."'
+      : '- اعتذر بلطف: "أنا مساعد نور، ومهامي مقتصرة على مساعدة مستخدمي تطبيق نور وحل مشكلاته، وشؤون القرآن الكريم والعبادات والأسئلة الدينية وتفسير الأحلام فقط."',
   ].join('\n');
 
   if (mode === 'dream') {
@@ -160,7 +176,7 @@ function buildSystemInstruction(mode: AiMode, lang: AppLang): string {
     nourGuide,
     strictScope,
     baseLang,
-    'Focus: Nour App Guide & Worship Companion.',
+    'Focus: Nour App Guide, Website Links, Problem Troubleshooting, Support Tickets & Worship Companion.',
   ].join('\n');
 }
 
@@ -182,7 +198,7 @@ async function runCloudflareAi(
         Authorization: `Bearer ${apiToken}`,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({ messages, max_tokens: 400 }),
+      body: JSON.stringify({ messages, max_tokens: 550 }),
       signal: controller.signal,
     });
     const json = (await res.json().catch(() => ({}))) as {
@@ -202,6 +218,91 @@ async function runCloudflareAi(
     ).trim();
   } finally {
     clearTimeout(timeout);
+  }
+}
+
+interface FirestoreQuotaDoc {
+  fields?: {
+    pointsUsed?: { integerValue?: string; doubleValue?: number };
+    updatedAt?: { timestampValue?: string };
+  };
+  updateTime?: string;
+}
+
+async function fetchQuotaSnapshot(
+  firebaseCfg: FirebaseCfg,
+  uid: string,
+  idToken: string,
+  docId: string
+): Promise<{ pointsUsed: number; updatedAtMs: number } | null> {
+  const docUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+    firebaseCfg.projectId
+  )}/databases/${encodeURIComponent(
+    firebaseCfg.firestoreDatabaseId
+  )}/documents/users/${encodeURIComponent(uid)}/aiQuota/${encodeURIComponent(docId)}`;
+
+  try {
+    const fsRes = await fetch(docUrl, { headers: { Authorization: `Bearer ${idToken}` } });
+    if (!fsRes.ok) return null;
+    const fsJson = (await fsRes.json()) as FirestoreQuotaDoc;
+    const rawPts = fsJson.fields?.pointsUsed?.integerValue ?? fsJson.fields?.pointsUsed?.doubleValue;
+    const numPts = Number(rawPts);
+    const pointsUsed = Number.isFinite(numPts)
+      ? Math.max(0, Math.min(MAX_POINTS, Math.round(numPts)))
+      : 0;
+    const tsRaw = fsJson.fields?.updatedAt?.timestampValue || fsJson.updateTime || '';
+    const updatedAtMs = tsRaw ? Date.parse(tsRaw) : 0;
+    return {
+      pointsUsed,
+      updatedAtMs: Number.isFinite(updatedAtMs) ? updatedAtMs : 0,
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function commitQuotaPoints(
+  firebaseCfg: FirebaseCfg,
+  uid: string,
+  idToken: string,
+  nextPointsUsed: number
+): Promise<boolean> {
+  const commitUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+    firebaseCfg.projectId
+  )}/databases/${encodeURIComponent(firebaseCfg.firestoreDatabaseId)}/documents:commit`;
+  const docName = `projects/${firebaseCfg.projectId}/databases/${firebaseCfg.firestoreDatabaseId}/documents/users/${uid}/aiQuota/${QUOTA_DOC_ID}`;
+
+  try {
+    const res = await fetch(commitUrl, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${idToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        writes: [
+          {
+            update: {
+              name: docName,
+              fields: {
+                uid: { stringValue: uid },
+                dateKey: { stringValue: QUOTA_DOC_ID },
+                pointsUsed: { integerValue: String(Math.max(0, Math.min(MAX_POINTS, nextPointsUsed))) },
+              },
+            },
+            updateTransforms: [
+              {
+                fieldPath: 'updatedAt',
+                setToServerValue: 'REQUEST_TIME',
+              },
+            ],
+          },
+        ],
+      }),
+    });
+    return res.ok;
+  } catch {
+    return false;
   }
 }
 
@@ -295,6 +396,16 @@ export default async function handler(req: ReqLike, res: ServerResponse): Promis
       return;
     }
 
+    if (!u.emailVerified) {
+      sendJson(res, 403, {
+        error:
+          lang === 'ar'
+            ? 'يرجى تأكيد بريدك الإلكتروني أولاً لاستخدام مساعد نور.'
+            : 'Please verify your email first to use Nour Assistant.',
+      });
+      return;
+    }
+
     if (!question || question.length < 2) {
       sendJson(res, 400, {
         error: lang === 'ar' ? 'يرجى كتابة سؤالك أولاً.' : 'Please enter a valid question first.',
@@ -327,52 +438,41 @@ export default async function handler(req: ReqLike, res: ServerResponse): Promis
     const rawModel = (process.env.CLOUDFLARE_AI_MODEL || DEFAULT_CF_MODEL).trim();
     const modelId = CF_MODEL_REGEX.test(rawModel) ? rawModel : DEFAULT_CF_MODEL;
 
-    const dateKey = new Date().toISOString().slice(0, 10);
-    const now = new Date();
-    const resetAtIso = new Date(
-      Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1, 0, 0, 0, 0)
-    ).toISOString();
+    const nowMs = Date.now();
+    const todayDateKey = new Date(nowMs).toISOString().slice(0, 10);
+    const currentSnap = await fetchQuotaSnapshot(firebaseCfg, u.localId, idToken, QUOTA_DOC_ID);
+    const snap = currentSnap ?? (await fetchQuotaSnapshot(firebaseCfg, u.localId, idToken, todayDateKey));
 
-    let pointsUsed = 0;
-    const docUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
-      firebaseCfg.projectId
-    )}/databases/${encodeURIComponent(
-      firebaseCfg.firestoreDatabaseId
-    )}/documents/users/${encodeURIComponent(u.localId)}/aiQuota/${encodeURIComponent(dateKey)}`;
+    let effectivePointsUsed = 0;
+    let activeResetAtIso = '';
 
-    if (u.emailVerified) {
-      try {
-        const fsRes = await fetch(docUrl, { headers: { Authorization: `Bearer ${idToken}` } });
-        if (fsRes.ok) {
-          const fsJson = (await fsRes.json()) as {
-            fields?: { pointsUsed?: { integerValue?: string; doubleValue?: number } };
-          };
-          const raw = fsJson.fields?.pointsUsed?.integerValue ?? fsJson.fields?.pointsUsed?.doubleValue;
-          const num = Number(raw);
-          if (Number.isFinite(num)) {
-            pointsUsed = Math.max(0, Math.min(DAILY_POINT_LIMIT, Math.round(num)));
-          }
-        }
-      } catch {
-        // default 0
+    if (snap && snap.pointsUsed > 0 && snap.updatedAtMs > 0) {
+      const elapsedMs = nowMs - snap.updatedAtMs;
+      if (elapsedMs < COOLDOWN_MS) {
+        effectivePointsUsed = Math.max(0, Math.min(MAX_POINTS, snap.pointsUsed));
+        activeResetAtIso = new Date(snap.updatedAtMs + COOLDOWN_MS).toISOString();
+      } else {
+        // After 17 hours from consumption, balance returns strictly to 10 (pointsUsed = 0)
+        effectivePointsUsed = 0;
       }
     }
 
     const currentQuota = {
-      dailyLimit: DAILY_POINT_LIMIT,
+      dailyLimit: MAX_POINTS,
       costPerRequest: COST_PER_REQUEST,
-      pointsUsed,
-      pointsRemaining: Math.max(0, DAILY_POINT_LIMIT - pointsUsed),
-      dateKey,
-      resetAtIso,
+      cooldownHours: COOLDOWN_HOURS,
+      pointsUsed: effectivePointsUsed,
+      pointsRemaining: Math.max(0, MAX_POINTS - effectivePointsUsed),
+      dateKey: QUOTA_DOC_ID,
+      resetAtIso: activeResetAtIso,
     };
 
     if (currentQuota.pointsRemaining < COST_PER_REQUEST) {
       sendJson(res, 429, {
         error:
           lang === 'ar'
-            ? 'استنفدت نقاطك اليومية المتاحة (١٠ نقاط يومياً، كل طلب بنقطتين). تتجدد النقاط تلقائياً غداً إن شاء الله.'
-            : 'You have reached your daily point limit (10 points/day, 2 points/request).',
+            ? 'استنفدت رصيدك المتاح (١٠ نقاط كحد أقصى، كل طلب بنقطتين). لا يتجدد الرصيد بتسجيل الدخول، ويتجدد تلقائياً إلى ١٠ نقاط بعد مرور ١٧ ساعة من آخر استهلاك.'
+            : 'You have reached the 10-point cap (2 pts/request). Points do not reset on re-login and reset strictly 17 hours after last use.',
         quota: currentQuota,
       });
       return;
@@ -418,38 +518,20 @@ export default async function handler(req: ReqLike, res: ServerResponse): Promis
       return;
     }
 
-    const nextPointsUsed = Math.min(DAILY_POINT_LIMIT, pointsUsed + COST_PER_REQUEST);
-    if (u.emailVerified) {
-      try {
-        await fetch(docUrl, {
-          method: 'PATCH',
-          headers: {
-            Authorization: `Bearer ${idToken}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            fields: {
-              uid: { stringValue: u.localId },
-              dateKey: { stringValue: dateKey },
-              pointsUsed: { integerValue: String(nextPointsUsed) },
-              updatedAt: { timestampValue: new Date().toISOString() },
-            },
-          }),
-        });
-      } catch {
-        // non-fatal
-      }
-    }
+    const nextPointsUsed = Math.min(MAX_POINTS, effectivePointsUsed + COST_PER_REQUEST);
+    await commitQuotaPoints(firebaseCfg, u.localId, idToken, nextPointsUsed);
+    const nextResetAtIso = new Date(Date.now() + COOLDOWN_MS).toISOString();
 
     sendJson(res, 200, {
       answer,
       quota: {
-        dailyLimit: DAILY_POINT_LIMIT,
+        dailyLimit: MAX_POINTS,
         costPerRequest: COST_PER_REQUEST,
+        cooldownHours: COOLDOWN_HOURS,
         pointsUsed: nextPointsUsed,
-        pointsRemaining: Math.max(0, DAILY_POINT_LIMIT - nextPointsUsed),
-        dateKey,
-        resetAtIso,
+        pointsRemaining: Math.max(0, MAX_POINTS - nextPointsUsed),
+        dateKey: QUOTA_DOC_ID,
+        resetAtIso: nextResetAtIso,
       },
     });
   } catch {

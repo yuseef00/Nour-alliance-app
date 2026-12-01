@@ -21,7 +21,6 @@ import {
   UserProfile,
 } from '../types/nour';
 import {
-  countWords,
   createSupportTicket,
   sendSupportMessage,
   subscribeToTicketMessages,
@@ -98,8 +97,8 @@ export const SupportTicketsPanel: React.FC<SupportTicketsPanelProps> = ({
   const chatBottomRef = useRef<HTMLDivElement | null>(null);
 
   const isVerifiedUser = !profile.isGuest && profile.emailVerified !== false;
-  const wordCount = useMemo(() => countWords(description), [description]);
-  const wordsRemaining = Math.max(0, 50 - wordCount);
+  const charCount = useMemo(() => description.trim().length, [description]);
+  const charsRemaining = Math.max(0, 50 - charCount);
 
   useEffect(() => {
     if (!isVerifiedUser) {
@@ -149,16 +148,16 @@ export const SupportTicketsPanel: React.FC<SupportTicketsPanelProps> = ({
       });
       return;
     }
-    if (wordCount < 50) {
+    if (charCount < 50) {
       setFormNotice({
         type: 'err',
         text:
           lang === 'ar'
-            ? `وصف المشكلة يجب ألا يقل عن ٥٠ كلمة لمساعدتك بدقة (المتبقي: ${formatNumber(
-                wordsRemaining,
+            ? `وصف المشكلة يجب ألا يقل عن ٥٠ حرفاً لمساعدتك بدقة (المتبقي: ${formatNumber(
+                charsRemaining,
                 lang
-              )} كلمة).`
-            : `Description must be at least 50 words (${wordsRemaining} words remaining).`,
+              )} حرف).`
+            : `Description must be at least 50 characters (${charsRemaining} characters remaining).`,
       });
       return;
     }
@@ -318,8 +317,8 @@ export const SupportTicketsPanel: React.FC<SupportTicketsPanelProps> = ({
             </h4>
             <p className="text-xs text-[#5c6862] dark:text-[#98a69f]">
               {lang === 'ar'
-                ? 'حدّد الفئة واكتب عنواناً ووصفاً تفصيلياً لا يقل عن ٥٠ كلمة لتصلك المساعدة الدقيقة.'
-                : 'Select category, enter a title, and write a detailed description (minimum 50 words).'}
+                ? 'حدّد الفئة واكتب عنواناً ووصفاً تفصيلياً لا يقل عن ٥٠ حرفاً لتصلك المساعدة الدقيقة.'
+                : 'Select category, enter a title, and write a detailed description (minimum 50 characters).'}
             </p>
           </div>
 
@@ -366,21 +365,21 @@ export const SupportTicketsPanel: React.FC<SupportTicketsPanelProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="font-bold">
                 {lang === 'ar'
-                  ? 'وصف المشكلة بالتفصيل (٥٠ كلمة على الأقل) *'
-                  : 'Detailed Description (minimum 50 words) *'}
+                  ? 'وصف المشكلة بالتفصيل (٥٠ حرفاً على الأقل) *'
+                  : 'Detailed Description (minimum 50 characters) *'}
               </span>
               <span
                 className={`font-bold tabular-nums ${
-                  wordCount >= 50
+                  charCount >= 50
                     ? 'text-[#0f6b4f] dark:text-[#34d399]'
                     : 'text-[#c9a44c]'
                 }`}
               >
                 {lang === 'ar'
-                  ? `${formatNumber(wordCount, lang)} / ٥٠ كلمة${
-                      wordCount >= 50 ? ' ✓ مكتمل' : ` (متبقي ${formatNumber(wordsRemaining, lang)})`
+                  ? `${formatNumber(charCount, lang)} / ٥٠ حرف${
+                      charCount >= 50 ? ' ✓ مكتمل' : ` (متبقي ${formatNumber(charsRemaining, lang)})`
                     }`
-                  : `${wordCount} / 50 words${wordCount >= 50 ? ' ✓ Ready' : ` (${wordsRemaining} left)`}`}
+                  : `${charCount} / 50 chars${charCount >= 50 ? ' ✓ Ready' : ` (${charsRemaining} left)`}`}
               </span>
             </div>
             <textarea
@@ -391,8 +390,8 @@ export const SupportTicketsPanel: React.FC<SupportTicketsPanelProps> = ({
               onChange={(e) => setDescription(e.target.value)}
               placeholder={
                 lang === 'ar'
-                  ? 'اشرح خطوات حدوث المشكلة، نوع جهازك، ومتى ظهرت بالتفصيل (لا يقل عن ٥٠ كلمة)...'
-                  : 'Explain what happened, your device, and exact steps to reproduce (at least 50 words)...'
+                  ? 'اشرح خطوات حدوث المشكلة، نوع جهازك، ومتى ظهرت بالتفصيل (لا يقل عن ٥٠ حرفاً)...'
+                  : 'Explain what happened, your device, and exact steps to reproduce (at least 50 characters)...'
               }
               className="w-full p-3.5 rounded-2xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/20 text-xs sm:text-sm leading-relaxed focus:outline-none focus:border-[#0f6b4f]"
             />
@@ -410,7 +409,7 @@ export const SupportTicketsPanel: React.FC<SupportTicketsPanelProps> = ({
             )}
             <button
               type="submit"
-              disabled={submittingTicket || wordCount < 50 || title.trim().length < 3}
+              disabled={submittingTicket || charCount < 50 || title.trim().length < 3}
               className="min-h-[44px] px-6 rounded-full bg-[#0f6b4f] text-white text-xs font-bold flex items-center gap-2 hover:bg-[#0a4e39] disabled:opacity-50 shadow-sm"
             >
               {submittingTicket ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}

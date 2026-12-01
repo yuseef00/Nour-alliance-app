@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   Bookmark,
+  BookOpen,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -11,16 +12,22 @@ import {
   Play,
   X,
 } from 'lucide-react';
-import { HighlightColor, Language, TafsirSlug, Verse, VerseBookmark } from '../types/nour';
+import { CustomIconRecord, HighlightColor, Language, NavIconsConfig, TafsirSlug, Verse, VerseBookmark } from '../types/nour';
 import { formatNumber, t } from '../i18n/translations';
-import { fetchAyahAudioUrl, fetchTafsirByAyah } from '../services/quranApi';
+import { fetchAyahAudioUrl, fetchQdcReciters, fetchTafsirByAyah, matchReciterToQdcId } from '../services/quranApi';
 import { getOfflineTracksMeta, OFFLINE_UPDATED_EVENT, removeOfflineAudio, saveAudioOffline } from '../services/mp3QuranApi';
+import { resolveAppIconSlot } from '../services/firebase';
+import { ReciterAvatar } from './ReciterAvatar';
 
 interface VerseSheetProps {
   verse: Verse | null;
   surahName: string;
   lang: Language;
   existingBookmark?: VerseBookmark;
+  activeReciterId?: number;
+  activeReciterName?: string;
+  navIcons?: NavIconsConfig;
+  customIcons?: CustomIconRecord[];
   canStepPrev?: boolean;
   canStepNext?: boolean;
   onStepVerse?: (delta: -1 | 1) => void;
@@ -42,6 +49,10 @@ export const VerseSheet: React.FC<VerseSheetProps> = ({
   surahName,
   lang,
   existingBookmark,
+  activeReciterId,
+  activeReciterName,
+  navIcons,
+  customIcons,
   canStepPrev = false,
   canStepNext = false,
   onStepVerse,
@@ -50,6 +61,8 @@ export const VerseSheet: React.FC<VerseSheetProps> = ({
   onPlayVerse,
 }) => {
   const copy = t(lang);
+  const tafsirIconSlot = resolveAppIconSlot(navIcons, customIcons, 'tafsir', '/assets/aistudio/quran_01fb2fd7.png');
+  const displayReciterName = activeReciterName || (lang === 'ar' ? 'مشاري راشد العفاسي' : 'Mishary Rashid Alafasy');
   const [tafsirSlug, setTafsirSlug] = useState<TafsirSlug>('muyassar');
   const [tafsirText, setTafsirText] = useState('');
   const [tafsirResourceName, setTafsirResourceName] = useState('');
@@ -130,12 +143,23 @@ export const VerseSheet: React.FC<VerseSheetProps> = ({
     }
     setSavingAudio(true);
     try {
-      const url = await fetchAyahAudioUrl(verse.verse_key, 7);
+      let matchedQdcId = 7;
+      if (activeReciterName) {
+        try {
+          const qdcList = await fetchQdcReciters();
+          matchedQdcId = matchReciterToQdcId(activeReciterName, qdcList) || 7;
+        } catch {
+          matchedQdcId = 7;
+        }
+      }
+      const url = await fetchAyahAudioUrl(verse.verse_key, matchedQdcId).catch(() =>
+        fetchAyahAudioUrl(verse.verse_key, 7)
+      );
       const surahNum = Number(verse.verse_key.split(':')[0]);
       await saveAudioOffline({
         url,
         title: `${surahName} · ${copy.ayah} ${formatNumber(verse.verse_number, lang)}`,
-        subtitle: lang === 'ar' ? 'مشاري العفاسي' : 'Mishary Alafasy',
+        subtitle: displayReciterName,
         savedAt: new Date().toISOString(),
         kind: 'ayah',
         surahNumber: surahNum,
@@ -143,8 +167,8 @@ export const VerseSheet: React.FC<VerseSheetProps> = ({
         verseKey: verse.verse_key,
         verseText: verse.text_uthmani,
         pageNumber: verse.page_number,
-        reciterId: 7,
-        reciterName: lang === 'ar' ? 'مشاري راشد العفاسي' : 'Mishary Rashid Alafasy',
+        reciterId: activeReciterId || matchedQdcId || 7,
+        reciterName: displayReciterName,
       });
       setSavedAudioUrl(url);
     } catch {
@@ -280,9 +304,15 @@ export const VerseSheet: React.FC<VerseSheetProps> = ({
           <button
             type="button"
             onClick={() => onPlayVerse(verse)}
-            className="min-h-[42px] px-4 rounded-full bg-[#0f6b4f] text-white text-xs font-semibold flex items-center gap-2 hover:bg-[#0a4e39]"
+            className="min-h-[42px] ps-2 pe-4 rounded-full bg-[#0f6b4f] text-white text-xs font-semibold flex items-center gap-2 hover:bg-[#0a4e39]"
           >
-            <Play className="w-4 h-4 fill-current" />
+            <ReciterAvatar
+              name={displayReciterName}
+              reciterId={activeReciterId}
+              size="xs"
+              className="border-white/60"
+            />
+            <Play className="w-3.5 h-3.5 fill-current" />
             <span>{copy.playFromHere}</span>
           </button>
           <button
@@ -371,7 +401,12 @@ export const VerseSheet: React.FC<VerseSheetProps> = ({
         <div className="space-y-3 pt-3 border-t border-[#0f6b4f]/10 dark:border-[#c9a44c]/15">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h3 className="text-sm font-bold flex items-center gap-2">
-              <img src="/assets/aistudio/quran_01fb2fd7.png" alt="" className="w-5 h-5 object-contain shrink-0" />
+              {!tafsirIconSlot.hidden &&
+                (tafsirIconSlot.src ? (
+                  <img src={tafsirIconSlot.src} alt="" referrerPolicy="no-referrer" className="w-5 h-5 object-contain shrink-0" />
+                ) : (
+                  <BookOpen className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c] shrink-0" />
+                ))}
               <span>{copy.tafsir}</span>
             </h3>
             <div className="flex gap-1 p-1 rounded-xl bg-[#f7f3ea] dark:bg-[#0b1411]">

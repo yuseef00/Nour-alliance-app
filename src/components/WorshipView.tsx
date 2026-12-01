@@ -14,8 +14,9 @@ import {
   Square,
   Volume2,
 } from 'lucide-react';
-import { Language } from '../types/nour';
+import { CustomIconRecord, Language, NavIconsConfig } from '../types/nour';
 import { formatNumber, t } from '../i18n/translations';
+import { resolveAppIconSlot } from '../services/firebase';
 import {
   clearPrayerBoardNotification,
   enableOsPrayerBoard,
@@ -62,6 +63,8 @@ interface WorshipViewProps {
   onClearInitialSection?: () => void;
   initialAdhkarTab?: 'morning' | 'evening' | 'ruqyah' | null;
   onClearInitialAdhkarTab?: () => void;
+  navIcons?: NavIconsConfig;
+  customIcons?: CustomIconRecord[];
 }
 
 const TASBIH_PHRASES = [
@@ -86,6 +89,8 @@ export const WorshipView: React.FC<WorshipViewProps> = ({
   onClearInitialSection,
   initialAdhkarTab = null,
   onClearInitialAdhkarTab,
+  navIcons,
+  customIcons,
 }) => {
   const copy = t(lang);
   const [activeSection, setActiveSection] = useState<WorshipSectionTab>(
@@ -354,14 +359,20 @@ export const WorshipView: React.FC<WorshipViewProps> = ({
         >
           {(
             [
-              { id: 'prayer', label: lang === 'ar' ? 'الصلاة' : 'Prayer', Icon: Clock },
-              { id: 'adhkar', label: lang === 'ar' ? 'الأذكار' : 'Adhkar', Icon: HeartHandshake },
-              { id: 'tasbih', label: lang === 'ar' ? 'المسبحة' : 'Tasbih', Icon: Sparkles },
-              { id: 'qibla', label: lang === 'ar' ? 'القبلة' : 'Qibla', Icon: Compass },
+              { id: 'prayer', targetKey: 'prayerTimes', label: lang === 'ar' ? 'الصلاة' : 'Prayer', Icon: Clock },
+              { id: 'adhkar', targetKey: 'adhkar', label: lang === 'ar' ? 'الأذكار' : 'Adhkar', Icon: HeartHandshake },
+              { id: 'tasbih', targetKey: 'tasbih', label: lang === 'ar' ? 'المسبحة' : 'Tasbih', Icon: Sparkles },
+              { id: 'qibla', targetKey: 'qibla', label: lang === 'ar' ? 'القبلة' : 'Qibla', Icon: Compass },
             ] as const
           ).map((tab) => {
             const TabIcon = tab.Icon;
             const active = activeSection === tab.id;
+            const slot = resolveAppIconSlot(
+              navIcons,
+              customIcons,
+              tab.targetKey,
+              tab.id === 'tasbih' ? '' : undefined
+            );
             return (
               <button
                 key={tab.id}
@@ -373,7 +384,12 @@ export const WorshipView: React.FC<WorshipViewProps> = ({
                     : 'text-[#5c6862] dark:text-[#98a69f] hover:bg-[#0f6b4f]/8'
                 }`}
               >
-                <TabIcon className="w-3.5 h-3.5 shrink-0" />
+                {!slot.hidden &&
+                  (slot.src ? (
+                    <img src={slot.src} alt="" referrerPolicy="no-referrer" className="w-4 h-4 object-contain shrink-0" />
+                  ) : (
+                    <TabIcon className="w-3.5 h-3.5 shrink-0" />
+                  ))}
                 <span className="truncate">{tab.label}</span>
               </button>
             );

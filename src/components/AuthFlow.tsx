@@ -1,12 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { ArrowLeft, ArrowRight, Check, Eye, EyeOff, Globe, Loader2, MailCheck, Moon, ShieldCheck, Sun } from 'lucide-react';
-import { AuthStage, Language, ThemeMode } from '../types/nour';
+import { AuthStage, CustomIconRecord, Language, NavIconsConfig, ThemeMode } from '../types/nour';
 import { t } from '../i18n/translations';
 import {
   auth,
   mapFirebaseAuthError,
   resetPasswordEmail,
+  resolveAppIconSlot,
   signInEmail,
   signInGoogle,
   signUpEmail,
@@ -33,6 +34,8 @@ interface AuthFlowProps {
   onChangeStage: (stage: AuthStage) => void;
   onGuestContinue: () => void;
   onOpenPrivacyPolicy?: () => void;
+  navIcons?: NavIconsConfig;
+  customIcons?: CustomIconRecord[];
 }
 
 export const AuthFlow: React.FC<AuthFlowProps> = ({
@@ -47,8 +50,11 @@ export const AuthFlow: React.FC<AuthFlowProps> = ({
   onChangeStage,
   onGuestContinue,
   onOpenPrivacyPolicy,
+  navIcons,
+  customIcons,
 }) => {
   const copy = t(lang);
+  const logoSlot = resolveAppIconSlot(navIcons, customIcons, 'appLogo', SPLASH_EMBLEM);
   const [slideIdx, setSlideIdx] = useState(0);
   const [mode, setMode] = useState<'login' | 'signup' | 'forgot'>(initialAuthMode);
   const [name, setName] = useState('');
@@ -238,14 +244,16 @@ export const AuthFlow: React.FC<AuthFlowProps> = ({
           transition={{ duration: 0.5 }}
           className="flex flex-col items-center text-center gap-5"
         >
-          <div className="w-36 h-36 rounded-full overflow-hidden border-2 border-[#c9a44c]/80 shadow-2xl bg-[#fdfaf3] p-2.5 flex items-center justify-center">
-            <img
-              src={SPLASH_EMBLEM}
-              alt="شعار نور للقرآن الكريم"
-              referrerPolicy="no-referrer"
-              className="w-full h-full object-contain"
-            />
-          </div>
+          {!logoSlot.hidden && (
+            <div className="w-36 h-36 rounded-full overflow-hidden border-2 border-[#c9a44c]/80 shadow-2xl bg-[#fdfaf3] p-2.5 flex items-center justify-center">
+              <img
+                src={logoSlot.src || SPLASH_EMBLEM}
+                alt="شعار نور للقرآن الكريم"
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-contain"
+              />
+            </div>
+          )}
           <h2 className="font-quran text-5xl font-bold tracking-tight text-[#f7f3ea]">{copy.appName}</h2>
           <p className="text-sm text-[#f7f3ea]/80 max-w-xs">{copy.appTagline}</p>
           <div className="w-8 h-8 rounded-full border-2 border-[#f7f3ea]/25 border-t-[#c9a44c] animate-spin mt-1" />
@@ -258,9 +266,11 @@ export const AuthFlow: React.FC<AuthFlowProps> = ({
     <div className="min-h-screen text-[#17211d] dark:text-[#ede7da] flex flex-col">
       <header className="w-full max-w-6xl mx-auto px-5 py-4 flex items-center justify-between gap-4">
         <div className="flex items-center gap-3">
-          <div className="w-11 h-11 rounded-full overflow-hidden border border-[#c9a44c]/60 bg-[#fdfaf3] p-1 shrink-0 flex items-center justify-center shadow-sm">
-            <img src={SPLASH_EMBLEM} alt="شعار نور للقرآن الكريم" referrerPolicy="no-referrer" className="w-full h-full object-contain" />
-          </div>
+          {!logoSlot.hidden && (
+            <div className="w-11 h-11 rounded-full overflow-hidden border border-[#c9a44c]/60 bg-[#fdfaf3] p-1 shrink-0 flex items-center justify-center shadow-sm">
+              <img src={logoSlot.src || SPLASH_EMBLEM} alt="شعار نور للقرآن الكريم" referrerPolicy="no-referrer" className="w-full h-full object-contain" />
+            </div>
+          )}
           <span className="font-quran text-2xl font-bold text-[#0f6b4f] dark:text-[#c9a44c]">{copy.appName}</span>
         </div>
         <div className="flex items-center gap-2">
@@ -432,8 +442,8 @@ export const AuthFlow: React.FC<AuthFlowProps> = ({
                   <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5 text-[#c9a44c]" />
                   <span>
                     {lang === 'ar'
-                      ? 'حسابك يفتح لك المزامنة السحابية للختمة والعلامات، المساعد الذكي «نور» (١٠ نقاط يومياً)، والدعم المباشر.'
-                      : 'Your account unlocks cloud sync, Nour Smart Assistant (10 pts/day), and live support.'}
+                      ? 'حسابك يفتح لك المزامنة السحابية للختمة والعلامات، المساعد الذكي «نور» (١٠ نقاط تتجدد بعد ١٧ ساعة من الاستهلاك)، والدعم المباشر.'
+                      : 'Your account unlocks cloud sync, Nour Smart Assistant (10 pts · 17h cooldown), and live support.'}
                   </span>
                 </div>
               )}

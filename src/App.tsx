@@ -10,6 +10,7 @@ import { Bell, CheckCircle2, Compass, Download, ExternalLink, HeartHandshake, Lo
 import {
   AppAppearance,
   AppDownloadConfig,
+  CustomIconRecord,
   NavIconsConfig,
   AppTab,
   AppUpdateConfig,
@@ -49,10 +50,12 @@ import {
   reloadCurrentUser,
   removeVerseBookmark,
   resendVerificationEmail,
+  resolveAppIconSlot,
   signInWithGoogleNativeCallbackUrl,
   subscribeToAppAppearance,
   subscribeToAppDownload,
   subscribeToAppUpdate,
+  subscribeToCustomIcons,
   subscribeToNavIcons,
   subscribeToAuth,
   subscribeToReciterPortraits,
@@ -72,7 +75,7 @@ import {
   fetchVersePageNumber,
   matchReciterToQdcId,
 } from './services/quranApi';
-import { buildSurahAudioUrl, fetchReciters, resolveAudioPlaybackUrl } from './services/mp3QuranApi';
+import { buildSurahAudioUrl, extractRadioReciterHint, fetchReciters, resolveAudioPlaybackUrl } from './services/mp3QuranApi';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { AuthFlow } from './components/AuthFlow';
 import { LaunchSplash } from './components/LaunchSplash';
@@ -119,7 +122,11 @@ import {
   consumePendingNativeAuthCallback,
   syncNativeMediaPlayback,
 } from './services/nourNativeBridge';
-import { getReciterPortraitUrl, setCustomReciterPortraitsMap } from './services/reciterPortraits';
+import {
+  getReciterPortraitUrl,
+  RECITER_PORTRAITS_UPDATED_EVENT,
+  setCustomReciterPortraitsMap,
+} from './services/reciterPortraits';
 import { LOCATION_UPDATED_EVENT } from './services/worshipService';
 import {
   applyRouteDocumentMeta,
@@ -285,12 +292,22 @@ function NourRoot() {
   });
   const [moreDrawerOpen, setMoreDrawerOpen] = useState(false);
   const [aiModalOpen, setAiModalOpen] = useState(false);
+  const [requestedProfileSubTab, setRequestedProfileSubTab] = useState<{
+    tab: 'overview' | 'settings' | 'offline' | 'support';
+    nonce: number;
+  } | null>(null);
   const [openReciterId, setOpenReciterId] = useState<number | null>(null);
   const [listenSubTab, setListenSubTab] = useState<'reciters' | 'radios' | null>(null);
   const [worshipSectionTab, setWorshipSectionTab] = useState<WorshipSectionTab | null>(null);
   const [worshipAdhkarTab, setWorshipAdhkarTab] = useState<'morning' | 'evening' | 'ruqyah' | null>(null);
   const [appearance, setAppearance] = useState<AppAppearance>(DEFAULT_APP_APPEARANCE);
   const [navIcons, setNavIcons] = useState<NavIconsConfig>(DEFAULT_NAV_ICONS);
+  const [customIcons, setCustomIcons] = useState<CustomIconRecord[]>([]);
+  const [portraitsVersion, setPortraitsVersion] = useState(0);
+  const [activeReciterMeta, setActiveReciterMeta] = useState<{ id: number; name: string }>({
+    id: 7,
+    name: lang === 'ar' ? 'مشاري راشد العفاسي' : 'Mishary Rashid Alafasy',
+  });
   const [appUpdateConfig, setAppUpdateConfig] = useState<AppUpdateConfig>(DEFAULT_APP_UPDATE_CONFIG);
   const [appDownloadConfig, setAppDownloadConfig] = useState<AppDownloadConfig>(DEFAULT_APP_DOWNLOAD_CONFIG);
   const [downloadingApp, setDownloadingApp] = useState(false);
@@ -446,26 +463,62 @@ function NourRoot() {
     }
   }, []);
 
-  // Subscribe to global appearance config, forced update config, custom reciter portraits & record anonymous visit
+  // Subscribe to global appearance config, icons, forced update config, custom reciter portraits & record anonymous visit
   useEffect(() => {
     const unsubAppearance = subscribeToAppAppearance(setAppearance);
     const unsubNavIcons = subscribeToNavIcons(setNavIcons);
+    const unsubCustomIcons = subscribeToCustomIcons(setCustomIcons);
     const unsubAppUpdate = subscribeToAppUpdate(setAppUpdateConfig);
     const unsubAppDownload = subscribeToAppDownload(setAppDownloadConfig);
     const unsubPortraits = subscribeToReciterPortraits((portraits) => {
       setCustomReciterPortraitsMap(portraits);
+      setPortraitsVersion((v) => v + 1);
     });
+    const onPortraitsUpdated = () => setPortraitsVersion((v) => v + 1);
+    window.addEventListener(RECITER_PORTRAITS_UPDATED_EVENT, onPortraitsUpdated);
     if (!isAdminRoutePath(window.location.pathname, window.location.hash)) {
       void recordSiteVisit(lang);
     }
     return () => {
       unsubAppearance();
       unsubNavIcons();
+      unsubCustomIcons();
       unsubAppUpdate();
       unsubAppDownload();
       unsubPortraits();
+      window.removeEventListener(RECITER_PORTRAITS_UPDATED_EVENT, onPortraitsUpdated);
     };
   }, []);
+
+  // Resolve active preferred reciter ID & display name for Mushaf/VerseSheet avatars
+  useEffect(() => {
+    let cancelled = false;
+    const defId = profile.defaultReciterId || 7;
+    fetchReciters(lang)
+      .then((list) => {
+        if (cancelled) return;
+        const found = list.find((r) => r.id === defId) || list[0];
+        if (found) {
+          setActiveReciterMeta({ id: found.id, name: found.name });
+        } else {
+          setActiveReciterMeta({
+            id: defId,
+            name: lang === 'ar' ? 'مشاري راشد العفاسي' : 'Mishary Rashid Alafasy',
+          });
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setActiveReciterMeta({
+            id: defId,
+            name: lang === 'ar' ? 'مشاري راشد العفاسي' : 'Mishary Rashid Alafasy',
+          });
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [profile.defaultReciterId, lang]);
 
   const handleDownloadAndroidApp = useCallback(async () => {
     if (downloadingApp) return;
@@ -492,8 +545,9 @@ function NourRoot() {
     fetchChapters(lang).then(setChapters).catch(() => {});
   }, [lang]);
 
-  // Complete any Google redirect sign-in on startup (mobile browsers / Android WebView)
+  // Complete any Google redirect sign-in on startup (mobile browsers only — native APK uses external browser handoff)
   useEffect(() => {
+    if (Capacitor.isNativePlatform()) return;
     consumeGoogleRedirectResult(lang).then((res) => {
       if (res.error) {
         setGoogleRedirectError(res.error);
@@ -865,8 +919,9 @@ function NourRoot() {
     };
   };
 
-  const resolveActiveAyahReciter = async (): Promise<{ qdcId: number; name: string }> => {
+  const resolveActiveAyahReciter = async (): Promise<{ mp3QuranId: number; qdcId: number; name: string }> => {
     const fallbackName = lang === 'ar' ? 'مشاري راشد العفاسي' : 'Mishary Alafasy';
+    const fallbackMp3Id = profile.defaultReciterId || 7;
     try {
       const [reciters, qdcList] = await Promise.all([
         fetchReciters(lang).catch(() => []),
@@ -876,26 +931,23 @@ function NourRoot() {
       if (selected) {
         const matchedQdc = matchReciterToQdcId(selected.name, qdcList);
         if (matchedQdc) {
-          const matchedEntry = qdcList.find((q) => q.id === matchedQdc);
           return {
+            mp3QuranId: selected.id,
             qdcId: matchedQdc,
-            name:
-              lang === 'ar'
-                ? matchedEntry?.translated_name?.name || selected.name
-                : matchedEntry?.reciter_name || selected.name,
+            name: selected.name,
           };
         }
       }
     } catch {
       // Fallback to default QDC reciter 7
     }
-    return { qdcId: 7, name: fallbackName };
+    return { mp3QuranId: fallbackMp3Id, qdcId: 7, name: fallbackName };
   };
 
   const playAdjacentAyah = async (
     verseKey: string,
     delta: 1 | -1,
-    overrideReciter?: { qdcId: number; name: string }
+    overrideReciter?: { mp3QuranId?: number; qdcId: number; name: string }
   ) => {
     const [sStr, aStr] = verseKey.split(':');
     let surahId = Number(sStr);
@@ -934,7 +986,8 @@ function NourRoot() {
         url,
         surahNumber: surahId,
         ayahNumber: ayahNum,
-        reciterId: recInfo.qdcId,
+        reciterId: recInfo.mp3QuranId ?? recInfo.qdcId,
+        qdcReciterId: recInfo.qdcId,
         reciterName: recInfo.name,
         verseKey: nextKey,
         verseText: verseObj?.text_uthmani,
@@ -1048,8 +1101,12 @@ function NourRoot() {
       }
       if (track.type === 'ayah' && track.verseKey) {
         const recOverride =
-          track.reciterId && track.reciterName
-            ? { qdcId: track.reciterId, name: track.reciterName }
+          (track.qdcReciterId || track.reciterId) && (track.reciterName || track.subtitle)
+            ? {
+                mp3QuranId: track.reciterId,
+                qdcId: track.qdcReciterId ?? track.reciterId ?? 7,
+                name: track.reciterName || track.subtitle,
+              }
             : undefined;
         void playAdjacentAyah(track.verseKey, 1, recOverride);
       } else if (track.type === 'surah') {
@@ -1140,9 +1197,13 @@ function NourRoot() {
       ms.playbackState = 'none';
       return;
     }
+    const radioHint = activeTrack.type === 'radio' ? extractRadioReciterHint(activeTrack.title) : null;
+    const resolvedAppLogo = resolveAppIconSlot(navIcons, customIcons, 'appLogo', SPLASH_EMBLEM).src || SPLASH_EMBLEM;
     const artworkSrc =
       activeTrack.type === 'radio'
-        ? SPLASH_EMBLEM
+        ? radioHint
+          ? getReciterPortraitUrl(radioHint)
+          : resolvedAppLogo
         : getReciterPortraitUrl(activeTrack.reciterName || activeTrack.subtitle, activeTrack.reciterId);
     try {
       ms.metadata = new MediaMetadata({
@@ -1183,7 +1244,15 @@ function NourRoot() {
         ? null
         : () => {
             if (activeTrack.type === 'ayah' && activeTrack.verseKey) {
-              void playAdjacentAyah(activeTrack.verseKey, -1);
+              const recOverride =
+                (activeTrack.qdcReciterId || activeTrack.reciterId) && (activeTrack.reciterName || activeTrack.subtitle)
+                  ? {
+                      mp3QuranId: activeTrack.reciterId,
+                      qdcId: activeTrack.qdcReciterId ?? activeTrack.reciterId ?? 7,
+                      name: activeTrack.reciterName || activeTrack.subtitle,
+                    }
+                  : undefined;
+              void playAdjacentAyah(activeTrack.verseKey, -1, recOverride);
             } else {
               const prev = getNextSurahTrack(activeTrack, -1);
               if (prev) void handlePlayTrack(prev);
@@ -1196,7 +1265,15 @@ function NourRoot() {
         ? null
         : () => {
             if (activeTrack.type === 'ayah' && activeTrack.verseKey) {
-              void playAdjacentAyah(activeTrack.verseKey, 1);
+              const recOverride =
+                (activeTrack.qdcReciterId || activeTrack.reciterId) && (activeTrack.reciterName || activeTrack.subtitle)
+                  ? {
+                      mp3QuranId: activeTrack.reciterId,
+                      qdcId: activeTrack.qdcReciterId ?? activeTrack.reciterId ?? 7,
+                      name: activeTrack.reciterName || activeTrack.subtitle,
+                    }
+                  : undefined;
+              void playAdjacentAyah(activeTrack.verseKey, 1, recOverride);
             } else {
               const next = getNextSurahTrack(activeTrack, 1);
               if (next) void handlePlayTrack(next);
@@ -1223,9 +1300,13 @@ function NourRoot() {
 
   // Sync Quran audio with Android MediaSession Reciter Card so recitation & artwork appear in notification shade
   useEffect(() => {
+    const radioHint = activeTrack?.type === 'radio' ? extractRadioReciterHint(activeTrack.title) : null;
+    const resolvedAppLogo = resolveAppIconSlot(navIcons, customIcons, 'appLogo', SPLASH_EMBLEM).src || SPLASH_EMBLEM;
     const artworkPath = activeTrack
       ? activeTrack.type === 'radio'
-        ? SPLASH_EMBLEM
+        ? radioHint
+          ? getReciterPortraitUrl(radioHint)
+          : resolvedAppLogo
         : getReciterPortraitUrl(activeTrack.reciterName || activeTrack.subtitle, activeTrack.reciterId)
       : '';
 
@@ -1250,7 +1331,7 @@ function NourRoot() {
       positionMs: Math.round((audioRef.current?.currentTime || 0) * 1000),
       durationMs: Math.round((duration || 0) * 1000),
     });
-  }, [activeTrack, isPlaying, duration, lang]);
+  }, [activeTrack, isPlaying, duration, lang, portraitsVersion, navIcons, customIcons]);
 
   const nativeMediaHandlerRef = useRef<
     (action: 'toggle' | 'prev' | 'next' | 'stop' | 'seek', seekMs?: number) => void
@@ -1269,7 +1350,15 @@ function NourRoot() {
       setActiveTrack(null);
     } else if (action === 'prev' && activeTrack) {
       if (activeTrack.type === 'ayah' && activeTrack.verseKey) {
-        void playAdjacentAyah(activeTrack.verseKey, -1);
+        const recOverride =
+          (activeTrack.qdcReciterId || activeTrack.reciterId) && (activeTrack.reciterName || activeTrack.subtitle)
+            ? {
+                mp3QuranId: activeTrack.reciterId,
+                qdcId: activeTrack.qdcReciterId ?? activeTrack.reciterId ?? 7,
+                name: activeTrack.reciterName || activeTrack.subtitle,
+              }
+            : undefined;
+        void playAdjacentAyah(activeTrack.verseKey, -1, recOverride);
       } else {
         const qIdx = audioQueue.findIndex((item) => item.url === activeTrack.url);
         if (qIdx > 0) {
@@ -1281,7 +1370,15 @@ function NourRoot() {
       }
     } else if (action === 'next' && activeTrack) {
       if (activeTrack.type === 'ayah' && activeTrack.verseKey) {
-        void playAdjacentAyah(activeTrack.verseKey, 1);
+        const recOverride =
+          (activeTrack.qdcReciterId || activeTrack.reciterId) && (activeTrack.reciterName || activeTrack.subtitle)
+            ? {
+                mp3QuranId: activeTrack.reciterId,
+                qdcId: activeTrack.qdcReciterId ?? activeTrack.reciterId ?? 7,
+                name: activeTrack.reciterName || activeTrack.subtitle,
+              }
+            : undefined;
+        void playAdjacentAyah(activeTrack.verseKey, 1, recOverride);
       } else {
         const qIdx = audioQueue.findIndex((item) => item.url === activeTrack.url);
         if (qIdx >= 0 && qIdx + 1 < audioQueue.length) {
@@ -1350,7 +1447,8 @@ function NourRoot() {
         url,
         surahNumber: surahId,
         ayahNumber: verse.verse_number,
-        reciterId: recInfo.qdcId,
+        reciterId: recInfo.mp3QuranId,
+        qdcReciterId: recInfo.qdcId,
         reciterName: recInfo.name,
         verseKey: verse.verse_key,
         verseText: verse.text_uthmani,
@@ -1878,6 +1976,13 @@ function NourRoot() {
     }
   };
 
+  const appLogoSlot = resolveAppIconSlot(navIcons, customIcons, 'appLogo', SPLASH_EMBLEM);
+  const tafsirSlot = resolveAppIconSlot(navIcons, customIcons, 'tafsir', '/assets/aistudio/quran_01fb2fd7.png');
+  const assistantSlot = resolveAppIconSlot(navIcons, customIcons, 'assistant', '');
+  const qiblaSlot = resolveAppIconSlot(navIcons, customIcons, 'qibla', '');
+  const adhkarSlot = resolveAppIconSlot(navIcons, customIcons, 'adhkar', '');
+  const appDownloadSlot = resolveAppIconSlot(navIcons, customIcons, 'appDownload', '');
+
   const requiresForceUpdate = !showLaunchSplash && doesAppRequireUpdate(appUpdateConfig);
   const forceUpdateOverlay = requiresForceUpdate ? (
     <div
@@ -1887,16 +1992,18 @@ function NourRoot() {
       className="fixed inset-0 z-[90] bg-[#0b1411]/88 backdrop-blur-md flex items-center justify-center p-4"
     >
       <div className="w-full max-w-md rounded-3xl mushaf-frame bg-[#fdfaf3] dark:bg-[#121f1a] border border-[#c9a44c]/60 p-6 sm:p-7 text-center space-y-5 shadow-2xl">
-        <div className="relative w-16 h-16 mx-auto rounded-full bg-[#fdfaf3] border-2 border-[#c9a44c]/65 p-2 flex items-center justify-center shadow-md">
-          <img
-            src={SPLASH_EMBLEM}
-            alt={lang === 'ar' ? 'شعار نور' : 'Nour emblem'}
-            className="w-full h-full object-contain"
-          />
-          <span className="absolute -bottom-1 -end-1 w-7 h-7 rounded-full bg-[#0f6b4f] text-[#c9a44c] border border-[#c9a44c]/70 flex items-center justify-center shadow-xs">
-            <Rocket className="w-3.5 h-3.5" />
-          </span>
-        </div>
+        {!appLogoSlot.hidden && (
+          <div className="relative w-16 h-16 mx-auto rounded-full bg-[#fdfaf3] border-2 border-[#c9a44c]/65 p-2 flex items-center justify-center shadow-md">
+            <img
+              src={appLogoSlot.src || SPLASH_EMBLEM}
+              alt={lang === 'ar' ? 'شعار نور' : 'Nour emblem'}
+              className="w-full h-full object-contain"
+            />
+            <span className="absolute -bottom-1 -end-1 w-7 h-7 rounded-full bg-[#0f6b4f] text-[#c9a44c] border border-[#c9a44c]/70 flex items-center justify-center shadow-xs">
+              <Rocket className="w-3.5 h-3.5" />
+            </span>
+          </div>
+        )}
 
         <div className="space-y-2">
           <h2
@@ -1982,7 +2089,12 @@ function NourRoot() {
   const launchSplashOverlay = (
     <AnimatePresence>
       {showLaunchSplash && (
-        <LaunchSplash lang={lang} onFinish={() => setShowLaunchSplash(false)} />
+        <LaunchSplash
+          lang={lang}
+          navIcons={navIcons}
+          customIcons={customIcons}
+          onFinish={() => setShowLaunchSplash(false)}
+        />
       )}
     </AnimatePresence>
   );
@@ -1998,6 +2110,8 @@ function NourRoot() {
             stage={stage}
             lang={lang}
             theme={theme}
+            navIcons={navIcons}
+            customIcons={customIcons}
             initialEmail={resetPrefillEmail}
             initialAuthMode={authInitialMode}
             initialAuthError={googleRedirectError}
@@ -2034,22 +2148,22 @@ function NourRoot() {
   }
 
   const copy = t(lang);
-  const desktopNavItems: { id: AppTab; label: string; iconSrc: string; href?: string }[] = [
-    { id: 'home', label: copy.navHome, iconSrc: navIcons.home || DEFAULT_NAV_ICONS.home!, href: '/' },
-    { id: 'quran', label: copy.navQuran, iconSrc: navIcons.quran || DEFAULT_NAV_ICONS.quran!, href: '/quran' },
-    { id: 'listen', label: copy.navListen, iconSrc: navIcons.listen || DEFAULT_NAV_ICONS.listen!, href: '/recitations' },
-    { id: 'library', label: copy.navLibrary, iconSrc: navIcons.library || DEFAULT_NAV_ICONS.library!, href: '/library' },
-    { id: 'worship', label: copy.navWorship, iconSrc: navIcons.worship || DEFAULT_NAV_ICONS.worship!, href: '/prayer-times' },
-    { id: 'profile', label: copy.navProfile, iconSrc: navIcons.profile || DEFAULT_NAV_ICONS.profile! },
+  const desktopNavItems: { id: AppTab; label: string; slot: { hidden: boolean; src: string }; href?: string }[] = [
+    { id: 'home', label: copy.navHome, slot: resolveAppIconSlot(navIcons, customIcons, 'home', DEFAULT_NAV_ICONS.home!), href: '/' },
+    { id: 'quran', label: copy.navQuran, slot: resolveAppIconSlot(navIcons, customIcons, 'quran', DEFAULT_NAV_ICONS.quran!), href: '/quran' },
+    { id: 'listen', label: copy.navListen, slot: resolveAppIconSlot(navIcons, customIcons, 'listen', DEFAULT_NAV_ICONS.listen!), href: '/recitations' },
+    { id: 'library', label: copy.navLibrary, slot: resolveAppIconSlot(navIcons, customIcons, 'library', DEFAULT_NAV_ICONS.library!), href: '/library' },
+    { id: 'worship', label: copy.navWorship, slot: resolveAppIconSlot(navIcons, customIcons, 'worship', DEFAULT_NAV_ICONS.worship!), href: '/prayer-times' },
+    { id: 'profile', label: copy.navProfile, slot: resolveAppIconSlot(navIcons, customIcons, 'profile', DEFAULT_NAV_ICONS.profile!) },
   ];
 
   // Clean 5-tab mobile bottom bar: الرئيسية | المصحف | استماع | المكتبة | عبادات
-  const mobileNavItems: { id: AppTab; label: string; iconSrc: string; href?: string }[] = [
-    { id: 'home', label: lang === 'ar' ? 'الرئيسية' : copy.navHome, iconSrc: navIcons.home || DEFAULT_NAV_ICONS.home!, href: '/' },
-    { id: 'quran', label: lang === 'ar' ? 'المصحف' : copy.navQuran, iconSrc: navIcons.quran || DEFAULT_NAV_ICONS.quran!, href: '/quran' },
-    { id: 'listen', label: lang === 'ar' ? 'استماع' : copy.navListen, iconSrc: navIcons.listen || DEFAULT_NAV_ICONS.listen!, href: '/recitations' },
-    { id: 'library', label: lang === 'ar' ? 'المكتبة' : copy.navLibrary, iconSrc: navIcons.library || DEFAULT_NAV_ICONS.library!, href: '/library' },
-    { id: 'worship', label: lang === 'ar' ? 'عبادات' : copy.navWorship, iconSrc: navIcons.worship || DEFAULT_NAV_ICONS.worship!, href: '/prayer-times' },
+  const mobileNavItems: { id: AppTab; label: string; slot: { hidden: boolean; src: string }; href?: string }[] = [
+    { id: 'home', label: lang === 'ar' ? 'الرئيسية' : copy.navHome, slot: desktopNavItems[0].slot, href: '/' },
+    { id: 'quran', label: lang === 'ar' ? 'المصحف' : copy.navQuran, slot: desktopNavItems[1].slot, href: '/quran' },
+    { id: 'listen', label: lang === 'ar' ? 'استماع' : copy.navListen, slot: desktopNavItems[2].slot, href: '/recitations' },
+    { id: 'library', label: lang === 'ar' ? 'المكتبة' : copy.navLibrary, slot: desktopNavItems[3].slot, href: '/library' },
+    { id: 'worship', label: lang === 'ar' ? 'عبادات' : copy.navWorship, slot: desktopNavItems[4].slot, href: '/prayer-times' },
   ];
 
   const handleLinkClick = (e: React.MouseEvent<HTMLAnchorElement>, tab: AppTab, href?: string) => {
@@ -2072,14 +2186,16 @@ function NourRoot() {
             onClick={(e) => handleLinkClick(e, 'home', '/')}
             className="flex items-center gap-3 px-2 rounded-2xl focus:outline-none"
           >
-            <div className="w-12 h-12 rounded-full overflow-hidden border border-[#c9a44c]/65 bg-[#fdfaf3] p-1 shadow-sm shrink-0 flex items-center justify-center">
-              <img
-                src={SPLASH_EMBLEM}
-                alt="شعار نور للقرآن الكريم"
-                referrerPolicy="no-referrer"
-                className="w-full h-full object-contain"
-              />
-            </div>
+            {!appLogoSlot.hidden && (
+              <div className="w-12 h-12 rounded-full overflow-hidden border border-[#c9a44c]/65 bg-[#fdfaf3] p-1 shadow-sm shrink-0 flex items-center justify-center">
+                <img
+                  src={appLogoSlot.src || SPLASH_EMBLEM}
+                  alt="شعار نور للقرآن الكريم"
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-contain"
+                />
+              </div>
+            )}
             <div>
               <span className="font-quran text-2xl font-bold text-[#0f6b4f] dark:text-[#c9a44c] block leading-none">
                 {copy.appName}
@@ -2100,15 +2216,17 @@ function NourRoot() {
               }`;
               const inner = (
                 <>
-                  <span
-                    className={`w-9 h-9 rounded-xl p-1.5 flex items-center justify-center shrink-0 transition-all ${
-                      active
-                        ? 'bg-[#fdfaf3] ring-1 ring-[#c9a44c]/70 shadow-xs'
-                        : 'bg-[#fdfaf3]/85 dark:bg-white/10 ring-1 ring-[#0f6b4f]/10 dark:ring-white/10 group-hover:scale-105'
-                    }`}
-                  >
-                    <img src={item.iconSrc} alt="" className="w-full h-full object-contain" />
-                  </span>
+                  {!item.slot.hidden && (
+                    <span
+                      className={`w-9 h-9 rounded-xl p-1.5 flex items-center justify-center shrink-0 transition-all ${
+                        active
+                          ? 'bg-[#fdfaf3] ring-1 ring-[#c9a44c]/70 shadow-xs'
+                          : 'bg-[#fdfaf3]/85 dark:bg-white/10 ring-1 ring-[#0f6b4f]/10 dark:ring-white/10 group-hover:scale-105'
+                      }`}
+                    >
+                      <img src={item.slot.src} alt="" referrerPolicy="no-referrer" className="w-full h-full object-contain" />
+                    </span>
+                  )}
                   <span className="truncate">{item.label}</span>
                 </>
               );
@@ -2148,15 +2266,22 @@ function NourRoot() {
                   : 'text-[#5c6862] dark:text-[#98a69f] hover:bg-[#0f6b4f]/10 hover:text-[#17211d] dark:hover:text-[#ede7da]'
               }`}
             >
-              <span
-                className={`w-9 h-9 rounded-xl p-1.5 flex items-center justify-center shrink-0 transition-all ${
-                  isTafsirRoute
-                    ? 'bg-[#fdfaf3] ring-1 ring-[#c9a44c]/70 shadow-xs'
-                    : 'bg-[#fdfaf3]/85 dark:bg-white/10 ring-1 ring-[#c9a44c]/25 group-hover:scale-105'
-                }`}
-              >
-                <img src="/assets/aistudio/quran_01fb2fd7.png" alt="" className="w-full h-full object-contain" />
-              </span>
+              {!tafsirSlot.hidden && (
+                <span
+                  className={`w-9 h-9 rounded-xl p-1.5 flex items-center justify-center shrink-0 transition-all ${
+                    isTafsirRoute
+                      ? 'bg-[#fdfaf3] ring-1 ring-[#c9a44c]/70 shadow-xs'
+                      : 'bg-[#fdfaf3]/85 dark:bg-white/10 ring-1 ring-[#c9a44c]/25 group-hover:scale-105'
+                  }`}
+                >
+                  <img
+                    src={tafsirSlot.src || '/assets/aistudio/quran_01fb2fd7.png'}
+                    alt=""
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-contain"
+                  />
+                </span>
+              )}
               <span className="truncate">{lang === 'ar' ? 'التفسير والتدبر' : 'Tafsir & Study'}</span>
             </a>
           </nav>
@@ -2172,9 +2297,13 @@ function NourRoot() {
             >
               {downloadingApp ? (
                 <Loader2 className="w-4 h-4 text-[#c9a44c] animate-spin" />
-              ) : (
-                <Download className="w-4 h-4 text-[#c9a44c]" />
-              )}
+              ) : !appDownloadSlot.hidden ? (
+                appDownloadSlot.src ? (
+                  <img src={appDownloadSlot.src} alt="" referrerPolicy="no-referrer" className="w-4 h-4 object-contain shrink-0" />
+                ) : (
+                  <Download className="w-4 h-4 text-[#c9a44c]" />
+                )
+              ) : null}
               <span>
                 {downloadingApp
                   ? lang === 'ar'
@@ -2191,7 +2320,12 @@ function NourRoot() {
             onClick={() => setAiModalOpen(true)}
             className="w-full min-h-[42px] px-3.5 rounded-full border border-[#c9a44c]/45 bg-[#c9a44c]/14 text-xs font-bold text-[#0f6b4f] dark:text-[#e6c773] flex items-center justify-center gap-2 hover:bg-[#c9a44c]/24 transition-colors"
           >
-            <Sparkles className="w-4 h-4 text-[#c9a44c]" />
+            {!assistantSlot.hidden &&
+              (assistantSlot.src ? (
+                <img src={assistantSlot.src} alt="" referrerPolicy="no-referrer" className="w-4 h-4 object-contain shrink-0" />
+              ) : (
+                <Sparkles className="w-4 h-4 text-[#c9a44c]" />
+              ))}
             <span>{lang === 'ar' ? 'المساعد الذكي العام' : 'Smart AI Assistant'}</span>
           </button>
           <button
@@ -2241,14 +2375,16 @@ function NourRoot() {
           onClick={(e) => handleLinkClick(e, 'home', '/')}
           className="flex items-center gap-2 min-w-0"
         >
-          <div className="w-9 h-9 rounded-full overflow-hidden border border-[#c9a44c]/60 bg-[#fdfaf3] p-0.5 shrink-0 flex items-center justify-center shadow-sm">
-            <img
-              src={SPLASH_EMBLEM}
-              alt="شعار نور للقرآن الكريم"
-              referrerPolicy="no-referrer"
-              className="w-full h-full object-contain"
-            />
-          </div>
+          {!appLogoSlot.hidden && (
+            <div className="w-9 h-9 rounded-full overflow-hidden border border-[#c9a44c]/60 bg-[#fdfaf3] p-0.5 shrink-0 flex items-center justify-center shadow-sm">
+              <img
+                src={appLogoSlot.src || SPLASH_EMBLEM}
+                alt="شعار نور للقرآن الكريم"
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-contain"
+              />
+            </div>
+          )}
           <span className="font-quran text-xl font-bold text-[#0f6b4f] dark:text-[#c9a44c] truncate">{copy.appName}</span>
         </a>
         <div className="flex items-center gap-1.5 shrink-0">
@@ -2311,14 +2447,16 @@ function NourRoot() {
             {/* Branded Nour Emblem Header */}
             <div className="rounded-2xl hero-emerald-surface text-[#f7f3ea] p-3.5 flex items-center justify-between gap-3">
               <div className="flex items-center gap-3 min-w-0">
-                <div className="w-11 h-11 rounded-2xl bg-[#fdfaf3] p-1 border border-[#c9a44c]/70 shrink-0 shadow-sm flex items-center justify-center">
-                  <img
-                    src={SPLASH_EMBLEM}
-                    alt={copy.appName}
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-contain rounded-xl"
-                  />
-                </div>
+                {!appLogoSlot.hidden && (
+                  <div className="w-11 h-11 rounded-2xl bg-[#fdfaf3] p-1 border border-[#c9a44c]/70 shrink-0 shadow-sm flex items-center justify-center">
+                    <img
+                      src={appLogoSlot.src || SPLASH_EMBLEM}
+                      alt={copy.appName}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-contain rounded-xl"
+                    />
+                  </div>
+                )}
                 <div className="min-w-0">
                   <h2 className="font-quran text-xl font-bold text-[#f7f3ea] leading-tight truncate">
                     {copy.appName}
@@ -2345,7 +2483,9 @@ function NourRoot() {
                 onClick={() => navigateToTab('profile')}
                 className="min-h-[56px] rounded-2xl border border-[#0f6b4f]/15 bg-[#f7f3ea]/85 dark:bg-[#0b1411]/85 px-3.5 py-2.5 flex items-center gap-2.5 text-xs font-bold hover:border-[#0f6b4f]/45 transition-colors text-start"
               >
-                <img src="/src/assets/images/icons/profile.png" alt="" className="w-6 h-6 object-contain shrink-0" />
+                {!desktopNavItems[5].slot.hidden && (
+                  <img src={desktopNavItems[5].slot.src} alt="" referrerPolicy="no-referrer" className="w-6 h-6 object-contain shrink-0" />
+                )}
                 <span className="truncate">{copy.navProfile}</span>
               </button>
               <a
@@ -2353,7 +2493,9 @@ function NourRoot() {
                 onClick={(e) => handleLinkClick(e, 'library', '/library')}
                 className="min-h-[56px] rounded-2xl border border-[#0f6b4f]/15 bg-[#f7f3ea]/85 dark:bg-[#0b1411]/85 px-3.5 py-2.5 flex items-center gap-2.5 text-xs font-bold hover:border-[#0f6b4f]/45 transition-colors"
               >
-                <img src="/src/assets/images/icons/library.png" alt="" className="w-6 h-6 object-contain shrink-0" />
+                {!desktopNavItems[3].slot.hidden && (
+                  <img src={desktopNavItems[3].slot.src} alt="" referrerPolicy="no-referrer" className="w-6 h-6 object-contain shrink-0" />
+                )}
                 <span className="truncate">{copy.navLibrary}</span>
               </a>
               <a
@@ -2361,7 +2503,9 @@ function NourRoot() {
                 onClick={(e) => handleLinkClick(e, 'quran', '/tafsir')}
                 className="min-h-[56px] rounded-2xl border border-[#0f6b4f]/15 bg-[#f7f3ea]/85 dark:bg-[#0b1411]/85 px-3.5 py-2.5 flex items-center gap-2.5 text-xs font-bold hover:border-[#0f6b4f]/45 transition-colors"
               >
-                <img src="/assets/aistudio/quran_01fb2fd7.png" alt="" className="w-6 h-6 object-contain shrink-0" />
+                {!tafsirSlot.hidden && (
+                  <img src={tafsirSlot.src || '/assets/aistudio/quran_01fb2fd7.png'} alt="" referrerPolicy="no-referrer" className="w-6 h-6 object-contain shrink-0" />
+                )}
                 <span className="truncate">{lang === 'ar' ? 'التفسير' : 'Tafsir'}</span>
               </a>
               <button
@@ -2372,7 +2516,12 @@ function NourRoot() {
                 }}
                 className="min-h-[56px] rounded-2xl border border-[#0f6b4f]/15 bg-[#f7f3ea]/85 dark:bg-[#0b1411]/85 px-3.5 py-2.5 flex items-center gap-2.5 text-xs font-bold hover:border-[#0f6b4f]/45 transition-colors text-start"
               >
-                <Compass className="w-5 h-5 text-[#0f6b4f] dark:text-[#c9a44c] shrink-0" />
+                {!qiblaSlot.hidden &&
+                  (qiblaSlot.src ? (
+                    <img src={qiblaSlot.src} alt="" referrerPolicy="no-referrer" className="w-5 h-5 object-contain shrink-0" />
+                  ) : (
+                    <Compass className="w-5 h-5 text-[#0f6b4f] dark:text-[#c9a44c] shrink-0" />
+                  ))}
                 <span className="truncate">{lang === 'ar' ? 'اتجاه القبلة' : 'Qibla Compass'}</span>
               </button>
               <button
@@ -2384,7 +2533,12 @@ function NourRoot() {
                 }}
                 className="col-span-2 min-h-[52px] rounded-2xl border border-[#0f6b4f]/15 bg-[#f7f3ea]/85 dark:bg-[#0b1411]/85 px-3.5 py-2.5 flex items-center gap-2.5 text-xs font-bold hover:border-[#0f6b4f]/45 transition-colors text-start"
               >
-                <HeartHandshake className="w-5 h-5 text-[#0f6b4f] dark:text-[#c9a44c] shrink-0" />
+                {!adhkarSlot.hidden &&
+                  (adhkarSlot.src ? (
+                    <img src={adhkarSlot.src} alt="" referrerPolicy="no-referrer" className="w-5 h-5 object-contain shrink-0" />
+                  ) : (
+                    <HeartHandshake className="w-5 h-5 text-[#0f6b4f] dark:text-[#c9a44c] shrink-0" />
+                  ))}
                 <span className="truncate">{lang === 'ar' ? 'الأذكار والرقية' : 'Adhkar & Ruqyah'}</span>
               </button>
               {!Capacitor.isNativePlatform() && isAppDownloadAvailable(appDownloadConfig) && (
@@ -2399,9 +2553,13 @@ function NourRoot() {
                   <span className="flex items-center gap-2.5 truncate">
                     {downloadingApp ? (
                       <Loader2 className="w-5 h-5 text-[#c9a44c] animate-spin shrink-0" />
-                    ) : (
-                      <Download className="w-5 h-5 text-[#c9a44c] shrink-0" />
-                    )}
+                    ) : !appDownloadSlot.hidden ? (
+                      appDownloadSlot.src ? (
+                        <img src={appDownloadSlot.src} alt="" referrerPolicy="no-referrer" className="w-5 h-5 object-contain shrink-0" />
+                      ) : (
+                        <Download className="w-5 h-5 text-[#c9a44c] shrink-0" />
+                      )
+                    ) : null}
                     <span className="truncate">
                       {downloadingApp
                         ? lang === 'ar'
@@ -2426,7 +2584,12 @@ function NourRoot() {
                 className="col-span-2 min-h-[52px] rounded-2xl border border-[#c9a44c]/45 bg-[#c9a44c]/12 px-3.5 py-2.5 flex items-center justify-between gap-2.5 text-xs font-bold text-[#0f6b4f] dark:text-[#e6c773] hover:bg-[#c9a44c]/22 transition-colors text-start"
               >
                 <span className="flex items-center gap-2.5 truncate">
-                  <Sparkles className="w-5 h-5 text-[#c9a44c] shrink-0" />
+                  {!assistantSlot.hidden &&
+                    (assistantSlot.src ? (
+                      <img src={assistantSlot.src} alt="" referrerPolicy="no-referrer" className="w-5 h-5 object-contain shrink-0" />
+                    ) : (
+                      <Sparkles className="w-5 h-5 text-[#c9a44c] shrink-0" />
+                    ))}
                   <span className="truncate">{lang === 'ar' ? 'المساعد الذكي (عام · أحلام · ديني)' : 'Smart AI Assistant'}</span>
                 </span>
                 <span className="text-[10px] font-semibold opacity-80 shrink-0">
@@ -2673,13 +2836,15 @@ function NourRoot() {
             />
           ) : isNotFoundRoute ? (
             <section className="crystal-card rounded-3xl border border-[#0f6b4f]/15 dark:border-[#c9a44c]/25 p-8 sm:p-12 text-center space-y-5 max-w-2xl mx-auto my-8">
-              <div className="w-20 h-20 mx-auto rounded-full bg-[#fdfaf3] border border-[#c9a44c]/60 p-3 flex items-center justify-center shadow-sm">
-                <img
-                  src={SPLASH_EMBLEM}
-                  alt="شعار نور للقرآن الكريم"
-                  className="w-full h-full object-contain"
-                />
-              </div>
+              {!appLogoSlot.hidden && (
+                <div className="w-20 h-20 mx-auto rounded-full bg-[#fdfaf3] border border-[#c9a44c]/60 p-3 flex items-center justify-center shadow-sm">
+                  <img
+                    src={appLogoSlot.src || SPLASH_EMBLEM}
+                    alt="شعار نور للقرآن الكريم"
+                    className="w-full h-full object-contain"
+                  />
+                </div>
+              )}
               <p className="text-4xl font-extrabold text-[#c9a44c]">404</p>
               <h1 className="text-2xl font-bold text-[#0f6b4f] dark:text-[#c9a44c]">
                 {lang === 'ar' ? 'الصفحة غير موجودة' : 'Page Not Found'}
@@ -2761,6 +2926,8 @@ function NourRoot() {
                     downloadAppProgress={downloadAppProgress}
                     downloadAppError={downloadAppError}
                     onDownloadApp={handleDownloadAndroidApp}
+                    navIcons={navIcons}
+                    customIcons={customIcons}
                   />
                 )}
 
@@ -2773,6 +2940,10 @@ function NourRoot() {
                     bookmarks={bookmarks}
                     activePlayingVerseKey={activeTrack?.verseKey}
                     initialTafsirMode={isTafsirRoute}
+                    activeReciterId={activeReciterMeta.id}
+                    activeReciterName={activeReciterMeta.name}
+                    navIcons={navIcons}
+                    customIcons={customIcons}
                     onToggleTheme={toggleTheme}
                     onChangePage={handleChangePage}
                     onTrackReadingAyah={handleTrackReadingAyah}
@@ -2824,6 +2995,8 @@ function NourRoot() {
                     memorizationItems={memorization}
                     favoriteRadios={favoriteRadios}
                     favoriteReciterIds={favoriteReciterIds}
+                    navIcons={navIcons}
+                    customIcons={customIcons}
                     onPlayTrack={handlePlayTrack}
                     onTogglePlayPause={handleTogglePlayPause}
                     onOpenMushafPage={(page) => {
@@ -2853,6 +3026,8 @@ function NourRoot() {
                     onClearInitialSection={() => setWorshipSectionTab(null)}
                     initialAdhkarTab={worshipAdhkarTab}
                     onClearInitialAdhkarTab={() => setWorshipAdhkarTab(null)}
+                    navIcons={navIcons}
+                    customIcons={customIcons}
                   />
                 )}
 
@@ -2864,6 +3039,9 @@ function NourRoot() {
                     chapters={chapters}
                     bookmarks={bookmarks}
                     flipToSilenceOn={flipToSilenceOn}
+                    navIcons={navIcons}
+                    customIcons={customIcons}
+                    requestedSubTab={requestedProfileSubTab}
                     onToggleLang={toggleLanguage}
                     onToggleTheme={toggleTheme}
                     onToggleFlipToSilence={handleToggleFlipToSilence}
@@ -2908,11 +3086,17 @@ function NourRoot() {
 
           {/* Semantic Desktop Navigation Footer (hidden on mobile to keep views uncluttered) */}
           <footer className="hidden lg:flex crystal-card rounded-2xl border border-[#0f6b4f]/12 dark:border-[#c9a44c]/20 px-5 py-4 mt-6 flex-wrap items-center justify-between gap-3 text-xs text-[#5c6862] dark:text-[#98a69f]">
-            <p className="font-semibold text-[#0f6b4f] dark:text-[#c9a44c]">
-              {lang === 'ar'
-                ? 'نور — رفيق القرآن الكريم ومصحف المدينة والتفسير والتلاوات والأذكار ومواقيت الصلاة'
-                : 'Nour — Quran Companion, Madina Mushaf, Tafsir, Recitations, Adhkar & Prayer Times'}
-            </p>
+            <div className="space-y-0.5">
+              <p className="font-semibold text-[#0f6b4f] dark:text-[#c9a44c]">
+                {lang === 'ar'
+                  ? 'نور — رفيق القرآن الكريم ومصحف المدينة والتفسير والتلاوات والأذكار ومواقيت الصلاة'
+                  : 'Nour — Quran Companion, Madina Mushaf, Tafsir, Recitations, Adhkar & Prayer Times'}
+              </p>
+              <p className="text-[11px] opacity-85" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
+                {lang === 'ar' ? 'المطور الرسمي: ' : 'Developer: '}
+                <bdi dir="ltr">yuseef.tel · com.nourquran.app · ywsfkrt300@gmail.com</bdi>
+              </p>
+            </div>
             <nav aria-label={lang === 'ar' ? 'روابط سريعة' : 'Quick Links'} className="flex flex-wrap items-center gap-3">
               <a href="/" onClick={(e) => handleLinkClick(e, 'home', '/')} className="hover:text-[#0f6b4f] dark:hover:text-[#c9a44c]">
                 {lang === 'ar' ? 'الرئيسية' : 'Home'}
@@ -2989,7 +3173,15 @@ function NourRoot() {
             onSeek={handleSeekAudio}
             onSkipPrev={() => {
               if (activeTrack.type === 'ayah' && activeTrack.verseKey) {
-                void playAdjacentAyah(activeTrack.verseKey, -1);
+                const recOverride =
+                  (activeTrack.qdcReciterId || activeTrack.reciterId) && (activeTrack.reciterName || activeTrack.subtitle)
+                    ? {
+                        mp3QuranId: activeTrack.reciterId,
+                        qdcId: activeTrack.qdcReciterId ?? activeTrack.reciterId ?? 7,
+                        name: activeTrack.reciterName || activeTrack.subtitle,
+                      }
+                    : undefined;
+                void playAdjacentAyah(activeTrack.verseKey, -1, recOverride);
               } else {
                 const qIdx = audioQueue.findIndex((item) => item.url === activeTrack.url);
                 if (qIdx > 0) {
@@ -3002,7 +3194,15 @@ function NourRoot() {
             }}
             onSkipNext={() => {
               if (activeTrack.type === 'ayah' && activeTrack.verseKey) {
-                void playAdjacentAyah(activeTrack.verseKey, 1);
+                const recOverride =
+                  (activeTrack.qdcReciterId || activeTrack.reciterId) && (activeTrack.reciterName || activeTrack.subtitle)
+                    ? {
+                        mp3QuranId: activeTrack.reciterId,
+                        qdcId: activeTrack.qdcReciterId ?? activeTrack.reciterId ?? 7,
+                        name: activeTrack.reciterName || activeTrack.subtitle,
+                      }
+                    : undefined;
+                void playAdjacentAyah(activeTrack.verseKey, 1, recOverride);
               } else {
                 const qIdx = audioQueue.findIndex((item) => item.url === activeTrack.url);
                 if (qIdx >= 0 && qIdx + 1 < audioQueue.length) {
@@ -3055,15 +3255,17 @@ function NourRoot() {
           }`;
           const inner = (
             <>
-              <span
-                className={`w-10 h-7 rounded-xl p-1 flex items-center justify-center transition-all duration-150 ${
-                  active
-                    ? 'bg-[#0f6b4f]/14 dark:bg-[#c9a44c]/22 ring-1 ring-[#0f6b4f]/30 dark:ring-[#c9a44c]/55 scale-105 shadow-xs'
-                    : 'bg-transparent opacity-80'
-                }`}
-              >
-                <img src={item.iconSrc} alt="" className="w-5 h-5 object-contain" />
-              </span>
+              {!item.slot.hidden && (
+                <span
+                  className={`w-10 h-7 rounded-xl p-1 flex items-center justify-center transition-all duration-150 ${
+                    active
+                      ? 'bg-[#0f6b4f]/14 dark:bg-[#c9a44c]/22 ring-1 ring-[#0f6b4f]/30 dark:ring-[#c9a44c]/55 scale-105 shadow-xs'
+                      : 'bg-transparent opacity-80'
+                  }`}
+                >
+                  <img src={item.slot.src} alt="" referrerPolicy="no-referrer" className="w-5 h-5 object-contain" />
+                </span>
+              )}
               <span className="truncate max-w-full leading-tight">{item.label}</span>
             </>
           );
@@ -3096,16 +3298,85 @@ function NourRoot() {
         })}
       </nav>
 
+      {/* Global Smart AI Assistant Floating Button */}
+      {!isAdminRoute && !isPrivacyPolicyRoute && !isNotFoundRoute && !aiModalOpen && !moreDrawerOpen && (
+        <button
+          type="button"
+          onClick={() => setAiModalOpen(true)}
+          aria-label={lang === 'ar' ? 'فتح المساعد الذكي' : 'Open Smart Assistant'}
+          title={lang === 'ar' ? 'المساعد الذكي' : 'Smart Assistant'}
+          className={`fixed end-3.5 sm:end-6 z-30 ${
+            activeTrack ? 'bottom-[154px] lg:bottom-28' : 'bottom-[80px] lg:bottom-6'
+          } min-h-[46px] px-3.5 rounded-full hero-emerald-surface text-[#f7f3ea] border border-[#c9a44c]/80 shadow-xl flex items-center gap-2 hover:brightness-110 active:scale-95 transition-all`}
+        >
+          {!assistantSlot.hidden && (
+            <span className="w-7 h-7 rounded-full bg-white/14 flex items-center justify-center shrink-0 overflow-hidden p-1">
+              {assistantSlot.src ? (
+                <img src={assistantSlot.src} alt="" referrerPolicy="no-referrer" className="w-full h-full object-contain" />
+              ) : (
+                <Sparkles className="w-4 h-4 text-[#c9a44c]" />
+              )}
+            </span>
+          )}
+          <span className="text-xs font-bold tracking-wide">
+            {lang === 'ar' ? 'المساعد' : 'AI'}
+          </span>
+        </button>
+      )}
+
       <OfflineIndicator lang={lang} hasAudioBar={!!activeTrack} />
       <NourAiAssistantModal
         open={aiModalOpen}
         lang={lang}
         isGuest={Boolean(profile.isGuest) || profile.uid === 'guest'}
+        userName={profile.displayName}
         onClose={() => setAiModalOpen(false)}
         onOpenAuth={(mode) => {
           setAiModalOpen(false);
           setAuthInitialMode(mode);
           setStage('auth');
+        }}
+        onNavigateRoute={(rawPath) => {
+          const norm = normalizePathname(rawPath);
+          if (norm === '/privacy-policy') {
+            if (typeof window !== 'undefined') {
+              window.history.pushState(null, '', '/privacy-policy');
+            }
+            setIsPrivacyPolicyRoute(true);
+            setIsAdminRoute(false);
+            setIsNotFoundRoute(false);
+            applyRouteDocumentMeta('/privacy-policy', false, false);
+            return;
+          }
+          if (norm === '/profile') {
+            navigateToTab('profile');
+            return;
+          }
+          if (norm === '/quran' || norm === '/tafsir') {
+            navigateToTab('quran', norm);
+            return;
+          }
+          if (norm === '/recitations') {
+            navigateToTab('listen', '/recitations');
+            return;
+          }
+          if (norm === '/library') {
+            navigateToTab('library', '/library');
+            return;
+          }
+          if (norm === '/adhkar') {
+            navigateToTab('worship', '/adhkar');
+            return;
+          }
+          if (norm === '/prayer-times') {
+            navigateToTab('worship', '/prayer-times');
+            return;
+          }
+          navigateToTab('home', '/');
+        }}
+        onOpenSupportTab={() => {
+          setRequestedProfileSubTab({ tab: 'support', nonce: Date.now() });
+          navigateToTab('profile');
         }}
       />
       <AuthActionModal

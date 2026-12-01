@@ -15,14 +15,21 @@ import android.media.MediaMetadata;
 import android.media.session.MediaSession;
 import android.media.session.PlaybackState;
 import android.os.Build;
+import android.os.Handler;
 import android.os.IBinder;
+import android.os.Looper;
 import android.os.PowerManager;
 import android.os.SystemClock;
+import android.util.Base64;
 
 import androidx.annotation.Nullable;
 import androidx.core.app.ServiceCompat;
 
 import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 public class NourMediaService extends Service {
     public static final String CHANNEL_ID = "nour_media_playback";
@@ -56,6 +63,9 @@ public class NourMediaService extends Service {
 
     private String cachedArtworkKey = null;
     private Bitmap cachedArtworkBitmap = null;
+    private volatile String pendingRemoteArtworkKey = null;
+    private final ExecutorService artworkExecutor = Executors.newSingleThreadExecutor();
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
     @Override
     public void onCreate() {
@@ -164,6 +174,67 @@ public class NourMediaService extends Service {
         return START_NOT_STICKY;
     }
 
+    private Bitmap scaleArtworkBitmap(Bitmap raw) {
+        if (raw == null) return null;
+        if (raw.getWidth() > 512 || raw.getHeight() > 512) {
+            float scale = Math.min(512f / raw.getWidth(), 512f / raw.getHeight());
+            int w = Math.max(1, Math.round(raw.getWidth() * scale));
+            int h = Math.max(1, Math.round(raw.getHeight() * scale));
+            Bitmap scaled = Bitmap.createScaledBitmap(raw, w, h, true);
+            if (scaled != raw) {
+                raw.recycle();
+            }
+            return scaled;
+        }
+        return raw;
+    }
+
+    private void fetchRemoteArtworkAsync(final String urlKey) {
+        if (urlKey == null || urlKey.isEmpty() || urlKey.equals(pendingRemoteArtworkKey)) {
+            return;
+        }
+        pendingRemoteArtworkKey = urlKey;
+        artworkExecutor.execute(() -> {
+            HttpURLConnection conn = null;
+            Bitmap downloaded = null;
+            try {
+                URL url = new URL(urlKey);
+                conn = (HttpURLConnection) url.openConnection();
+                conn.setConnectTimeout(5000);
+                conn.setReadTimeout(6000);
+                conn.setInstanceFollowRedirects(true);
+                conn.setRequestProperty("User-Agent", "NourQuranApp/1.0");
+                int status = conn.getResponseCode();
+                if (status >= 200 && status < 400) {
+                    try (InputStream is = conn.getInputStream()) {
+                        BitmapFactory.Options opts = new BitmapFactory.Options();
+                        opts.inPreferredConfig = Bitmap.Config.ARGB_8888;
+                        Bitmap raw = BitmapFactory.decodeStream(is, null, opts);
+                        downloaded = scaleArtworkBitmap(raw);
+                    }
+                }
+            } catch (Exception ignored) {
+                downloaded = null;
+            } finally {
+                if (conn != null) {
+                    conn.disconnect();
+                }
+            }
+
+            final Bitmap finalBitmap = downloaded;
+            mainHandler.post(() -> {
+                if (urlKey.equals(pendingRemoteArtworkKey)) {
+                    pendingRemoteArtworkKey = null;
+                }
+                if (finalBitmap != null && urlKey.equals(currentArtworkPath)) {
+                    cachedArtworkKey = urlKey;
+                    cachedArtworkBitmap = finalBitmap;
+                    startOrUpdateForeground();
+                }
+            });
+        });
+    }
+
     private Bitmap resolveArtworkBitmap() {
         String key = currentArtworkPath != null ? currentArtworkPath : "";
         if (cachedArtworkBitmap != null && key.equals(cachedArtworkKey) && !cachedArtworkBitmap.isRecycled()) {
@@ -172,27 +243,39 @@ public class NourMediaService extends Service {
 
         Bitmap decoded = null;
         if (!key.isEmpty()) {
-            String normalized = key.startsWith("/") ? key.substring(1) : key;
-            String assetPath = normalized.startsWith("public/") ? normalized : ("public/" + normalized);
-            try (InputStream is = getAssets().open(assetPath)) {
-                BitmapFactory.Options opts = new BitmapFactory.Options();
-                opts.inPreferredConfig = Bitmap.Config.ARGB_8888;
-                Bitmap raw = BitmapFactory.decodeStream(is, null, opts);
-                if (raw != null) {
-                    if (raw.getWidth() > 512 || raw.getHeight() > 512) {
-                        float scale = Math.min(512f / raw.getWidth(), 512f / raw.getHeight());
-                        int w = Math.max(1, Math.round(raw.getWidth() * scale));
-                        int h = Math.max(1, Math.round(raw.getHeight() * scale));
-                        decoded = Bitmap.createScaledBitmap(raw, w, h, true);
-                        if (decoded != raw) {
-                            raw.recycle();
-                        }
-                    } else {
-                        decoded = raw;
-                    }
+            if (key.startsWith("data:image/") && key.contains("base64,")) {
+                try {
+                    int idx = key.indexOf("base64,");
+                    String base64Part = key.substring(idx + 7);
+                    byte[] bytes = Base64.decode(base64Part, Base64.DEFAULT);
+                    BitmapFactory.Options opts = new BitmapFactory.Options();
+                    opts.inPreferredConfig = Bitmap.Config.ARGB_8888;
+                    Bitmap raw = BitmapFactory.decodeByteArray(bytes, 0, bytes.length, opts);
+                    decoded = scaleArtworkBitmap(raw);
+                } catch (Exception ignored) {
+                    decoded = null;
                 }
-            } catch (Exception ignored) {
-                decoded = null;
+            } else if (key.startsWith("https://") || key.startsWith("http://")) {
+                fetchRemoteArtworkAsync(key);
+                if (cachedArtworkBitmap != null && !cachedArtworkBitmap.isRecycled()) {
+                    return cachedArtworkBitmap;
+                }
+                try {
+                    return BitmapFactory.decodeResource(getResources(), R.mipmap.ic_launcher);
+                } catch (Exception ignored) {
+                    return null;
+                }
+            } else {
+                String normalized = key.startsWith("/") ? key.substring(1) : key;
+                String assetPath = normalized.startsWith("public/") ? normalized : ("public/" + normalized);
+                try (InputStream is = getAssets().open(assetPath)) {
+                    BitmapFactory.Options opts = new BitmapFactory.Options();
+                    opts.inPreferredConfig = Bitmap.Config.ARGB_8888;
+                    Bitmap raw = BitmapFactory.decodeStream(is, null, opts);
+                    decoded = scaleArtworkBitmap(raw);
+                } catch (Exception ignored) {
+                    decoded = null;
+                }
             }
         }
 
@@ -437,6 +520,7 @@ public class NourMediaService extends Service {
 
     @Override
     public void onDestroy() {
+        artworkExecutor.shutdownNow();
         updateWakeLock(false);
         if (mediaSession != null) {
             try {

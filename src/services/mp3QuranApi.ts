@@ -1,4 +1,5 @@
 import { Language, Moshaf, RadioStation, Reciter, SurahAudioMeta } from '../types/nour';
+import { registerRecitersDirectory } from './reciterPortraits';
 
 const MP3QURAN_BASE = 'https://www.mp3quran.net/api/v3';
 const CACHE_NAME = 'nour-offline-audio-v1';
@@ -29,7 +30,10 @@ export async function fetchReciters(lang: Language): Promise<Reciter[]> {
   const apiLang = lang === 'ar' ? 'ar' : 'eng';
   const cacheKey = `nour_reciters_${apiLang}`;
   const fresh = readTimedCache<Reciter[]>(cacheKey, 86400000);
-  if (fresh && fresh.length > 0) return fresh;
+  if (fresh && fresh.length > 0) {
+    registerRecitersDirectory(fresh);
+    return fresh;
+  }
 
   try {
     const res = await fetch(`${MP3QURAN_BASE}/reciters?language=${apiLang}`);
@@ -37,10 +41,14 @@ export async function fetchReciters(lang: Language): Promise<Reciter[]> {
     const json = await res.json();
     const reciters = (json.reciters || []) as Reciter[];
     writeTimedCache(cacheKey, reciters);
+    registerRecitersDirectory(reciters);
     return reciters;
   } catch (err) {
     const stale = readTimedCache<Reciter[]>(cacheKey, 86400000, true);
-    if (stale && stale.length > 0) return stale;
+    if (stale && stale.length > 0) {
+      registerRecitersDirectory(stale);
+      return stale;
+    }
     throw err;
   }
 }

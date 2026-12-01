@@ -1,16 +1,20 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { motion } from 'motion/react';
-import { Language } from '../types/nour';
+import { CustomIconRecord, Language, NavIconsConfig } from '../types/nour';
+import { resolveAppIconSlot } from '../services/firebase';
 
 const SPLASH_EMBLEM = '/src/assets/images/nour_logo.png';
 const SPLASH_DURATION_MS = 2100;
 
 interface LaunchSplashProps {
   lang: Language;
+  navIcons?: NavIconsConfig;
+  customIcons?: CustomIconRecord[];
   onFinish: () => void;
 }
 
-export const LaunchSplash: React.FC<LaunchSplashProps> = ({ lang, onFinish }) => {
+export const LaunchSplash: React.FC<LaunchSplashProps> = ({ lang, navIcons, customIcons, onFinish }) => {
+  const logoSlot = resolveAppIconSlot(navIcons, customIcons, 'appLogo', SPLASH_EMBLEM);
   const isAr = lang === 'ar';
   const [logoFailed, setLogoFailed] = useState(false);
   const dismissedRef = useRef(false);
@@ -76,31 +80,33 @@ export const LaunchSplash: React.FC<LaunchSplashProps> = ({ lang, onFinish }) =>
 
       {/* Center Emblem, Title & Ayah */}
       <div className="relative z-10 flex flex-col items-center text-center max-w-md mx-auto">
-        <motion.div
-          initial={{ opacity: 0, scale: 0.9 }}
-          animate={{ opacity: 1, scale: 1 }}
-          transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
-          className="relative mb-6 flex items-center justify-center"
-        >
-          {/* Outer delicate gold ring */}
-          <div
-            aria-hidden="true"
-            className="absolute -inset-3 rounded-full border border-[#c9a44c]/40"
-          />
-          <div className="w-32 h-32 sm:w-36 sm:h-36 rounded-full overflow-hidden border-2 border-[#c9a44c]/85 bg-[#fdfaf3] p-2.5 shadow-[0_24px_60px_-14px_rgba(0,0,0,0.55)] flex items-center justify-center">
-            {!logoFailed ? (
-              <img
-                src={SPLASH_EMBLEM}
-                alt={isAr ? 'شعار نور للقرآن الكريم' : 'Nour Quran Companion Logo'}
-                referrerPolicy="no-referrer"
-                onError={() => setLogoFailed(true)}
-                className="w-full h-full object-contain"
-              />
-            ) : (
-              <span className="font-quran text-4xl font-bold text-[#0f6b4f]">نور</span>
-            )}
-          </div>
-        </motion.div>
+        {!logoSlot.hidden && (
+          <motion.div
+            initial={{ opacity: 0, scale: 0.9 }}
+            animate={{ opacity: 1, scale: 1 }}
+            transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
+            className="relative mb-6 flex items-center justify-center"
+          >
+            {/* Outer delicate gold ring */}
+            <div
+              aria-hidden="true"
+              className="absolute -inset-3 rounded-full border border-[#c9a44c]/40"
+            />
+            <div className="w-32 h-32 sm:w-36 sm:h-36 rounded-full overflow-hidden border-2 border-[#c9a44c]/85 bg-[#fdfaf3] p-2.5 shadow-[0_24px_60px_-14px_rgba(0,0,0,0.55)] flex items-center justify-center">
+              {!logoFailed && logoSlot.src ? (
+                <img
+                  src={logoSlot.src}
+                  alt={isAr ? 'شعار نور للقرآن الكريم' : 'Nour Quran Companion Logo'}
+                  referrerPolicy="no-referrer"
+                  onError={() => setLogoFailed(true)}
+                  className="w-full h-full object-contain"
+                />
+              ) : (
+                <span className="font-quran text-4xl font-bold text-[#0f6b4f]">نور</span>
+              )}
+            </div>
+          </motion.div>
+        )}
 
         <motion.div
           initial={{ opacity: 0, y: 12 }}

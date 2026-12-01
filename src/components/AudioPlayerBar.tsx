@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ChevronDown,
   ChevronUp,
@@ -17,6 +17,8 @@ import {
 } from 'lucide-react';
 import { AudioTrack, Language } from '../types/nour';
 import { t } from '../i18n/translations';
+import { extractRadioReciterHint } from '../services/mp3QuranApi';
+import { getReciterPortraitUrl, RECITER_PORTRAITS_UPDATED_EVENT } from '../services/reciterPortraits';
 import { ReciterAvatar } from './ReciterAvatar';
 
 interface AudioPlayerBarProps {
@@ -98,8 +100,19 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
   const [mobileExpanded, setMobileExpanded] = useState(false);
   const [mobileMinimized, setMobileMinimized] = useState(false);
   const [queueOpen, setQueueOpen] = useState(false);
+  const [, setPortraitTick] = useState(0);
+
+  useEffect(() => {
+    const onPortraitsUpdated = () => setPortraitTick((n) => n + 1);
+    window.addEventListener(RECITER_PORTRAITS_UPDATED_EVENT, onPortraitsUpdated);
+    return () => window.removeEventListener(RECITER_PORTRAITS_UPDATED_EVENT, onPortraitsUpdated);
+  }, []);
 
   const isRadio = track.type === 'radio';
+  const radioHint = isRadio ? extractRadioReciterHint(track.title) : null;
+  const avatarName = radioHint || track.reciterName || track.subtitle;
+  const showPortrait = !isRadio || Boolean(radioHint);
+  const expandedPortraitUrl = showPortrait ? getReciterPortraitUrl(avatarName, track.reciterId) : '';
   const progressPct = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0;
   const effectiveVolume = isMuted ? 0 : volume;
   const showEq = isPlaying && !isBuffering && !audioError;
@@ -146,13 +159,22 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
           </div>
 
           <div className="flex flex-col items-center text-center gap-4 my-auto py-4">
-            <div className="relative">
+            <div className="relative flex items-center justify-center">
+              {showPortrait && expandedPortraitUrl && (
+                <img
+                  src={expandedPortraitUrl}
+                  alt=""
+                  aria-hidden="true"
+                  referrerPolicy="no-referrer"
+                  className="absolute -inset-6 w-[calc(100%+3rem)] h-[calc(100%+3rem)] rounded-full object-cover blur-2xl opacity-35 pointer-events-none"
+                />
+              )}
               <ReciterAvatar
-                name={track.reciterName || track.subtitle}
+                name={avatarName}
                 reciterId={track.reciterId}
                 size="xl"
                 active={isPlaying}
-                className="w-32 h-32 ring-4 ring-[#c9a44c]/60 shadow-2xl"
+                className="relative z-10 w-32 h-32 ring-4 ring-[#c9a44c]/60 shadow-2xl"
               />
             </div>
             <div className="space-y-1.5 max-w-sm px-2">
@@ -313,17 +335,27 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
                 </p>
                 {queue.map((qItem) => {
                   const isCurrent = qItem.url === track.url;
+                  const qHint = qItem.type === 'radio' ? extractRadioReciterHint(qItem.title) : null;
+                  const qAvatarName = qHint || qItem.reciterName || qItem.subtitle;
                   return (
                     <button
                       key={qItem.id}
                       type="button"
                       onClick={() => onSelectQueueTrack?.(qItem)}
-                      className={`w-full min-h-[38px] px-3 py-1.5 rounded-xl text-start text-xs flex items-center justify-between gap-2 ${
+                      className={`w-full min-h-[42px] px-2.5 py-1.5 rounded-xl text-start text-xs flex items-center justify-between gap-2 ${
                         isCurrent ? 'bg-[#c9a44c] text-[#17211d] font-bold' : 'hover:bg-white/10'
                       }`}
                     >
-                      <span className="truncate">{qItem.title}</span>
-                      <span className="text-[11px] opacity-80 shrink-0 truncate max-w-[110px]">
+                      <span className="flex items-center gap-2 min-w-0">
+                        <ReciterAvatar
+                          name={qAvatarName}
+                          reciterId={qItem.reciterId}
+                          size="xs"
+                          active={isCurrent}
+                        />
+                        <span className="truncate">{qItem.title}</span>
+                      </span>
+                      <span className="text-[11px] opacity-80 shrink-0 truncate max-w-[100px]">
                         {qItem.reciterName || qItem.subtitle}
                       </span>
                     </button>
@@ -356,10 +388,18 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
             <button
               type="button"
               onClick={() => setMobileMinimized(false)}
-              className="min-w-0 px-1.5 py-0.5 text-start flex items-center gap-1.5"
+              className="min-w-0 px-1 py-0.5 text-start flex items-center gap-1.5"
               aria-label={lang === 'ar' ? 'إظهار شريط المشغل' : 'Show player bar'}
             >
-              <span className="text-[11px] font-bold truncate max-w-[140px]">{track.title}</span>
+              {showPortrait && (
+                <ReciterAvatar
+                  name={avatarName}
+                  reciterId={track.reciterId}
+                  size="xs"
+                  active={isPlaying}
+                />
+              )}
+              <span className="text-[11px] font-bold truncate max-w-[130px]">{track.title}</span>
               <ChevronUp className="w-3.5 h-3.5 text-[#c9a44c] shrink-0" />
             </button>
             <button
@@ -395,6 +435,8 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
             </div>
             {queue.map((qItem) => {
               const isCurrent = qItem.url === track.url;
+              const qHint = qItem.type === 'radio' ? extractRadioReciterHint(qItem.title) : null;
+              const qAvatarName = qHint || qItem.reciterName || qItem.subtitle;
               return (
                 <button
                   key={qItem.id}
@@ -403,12 +445,22 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
                     onSelectQueueTrack?.(qItem);
                     setQueueOpen(false);
                   }}
-                  className={`w-full min-h-[36px] px-2.5 py-1.5 rounded-xl text-start text-xs flex items-center justify-between gap-2 ${
+                  className={`w-full min-h-[40px] px-2.5 py-1.5 rounded-xl text-start text-xs flex items-center justify-between gap-2 ${
                     isCurrent ? 'bg-[#c9a44c] text-[#17211d] font-bold' : 'hover:bg-white/10'
                   }`}
                 >
-                  <span className="truncate">{qItem.title}</span>
-                  <span className="text-[10px] opacity-75 shrink-0">{qItem.subtitle}</span>
+                  <span className="flex items-center gap-2 min-w-0">
+                    <ReciterAvatar
+                      name={qAvatarName}
+                      reciterId={qItem.reciterId}
+                      size="xs"
+                      active={isCurrent}
+                    />
+                    <span className="truncate">{qItem.title}</span>
+                  </span>
+                  <span className="text-[10px] opacity-75 shrink-0 truncate max-w-[95px]">
+                    {qItem.reciterName || qItem.subtitle}
+                  </span>
                 </button>
               );
             })}
@@ -462,9 +514,9 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
               className="min-w-0 ms-1 flex items-center gap-2.5 flex-1 text-start lg:cursor-default"
               aria-label={lang === 'ar' ? 'توسيع مشغل التلاوة' : 'Expand player'}
             >
-              {!isRadio && (
+              {showPortrait && (
                 <ReciterAvatar
-                  name={track.reciterName || track.subtitle}
+                  name={avatarName}
                   reciterId={track.reciterId}
                   size="sm"
                   active={isPlaying}

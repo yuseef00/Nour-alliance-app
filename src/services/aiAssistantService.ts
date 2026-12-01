@@ -18,7 +18,7 @@ export interface AskAiResponse {
 export function normalizeQuotaStatus(raw?: Partial<AiQuotaStatus> | null): AiQuotaStatus {
   const dailyLimit =
     typeof raw?.dailyLimit === 'number' && Number.isFinite(raw.dailyLimit) && raw.dailyLimit > 0
-      ? raw.dailyLimit
+      ? Math.min(10, raw.dailyLimit)
       : 10;
   const costPerRequest =
     typeof raw?.costPerRequest === 'number' &&
@@ -26,6 +26,10 @@ export function normalizeQuotaStatus(raw?: Partial<AiQuotaStatus> | null): AiQuo
     raw.costPerRequest > 0
       ? raw.costPerRequest
       : 2;
+  const cooldownHours =
+    typeof raw?.cooldownHours === 'number' && Number.isFinite(raw.cooldownHours) && raw.cooldownHours > 0
+      ? raw.cooldownHours
+      : 17;
   const pointsUsed =
     typeof raw?.pointsUsed === 'number' && Number.isFinite(raw.pointsUsed)
       ? Math.max(0, Math.min(dailyLimit, raw.pointsUsed))
@@ -37,13 +41,11 @@ export function normalizeQuotaStatus(raw?: Partial<AiQuotaStatus> | null): AiQuo
   return {
     dailyLimit,
     costPerRequest,
+    cooldownHours,
     pointsUsed,
     pointsRemaining,
-    dateKey: typeof raw?.dateKey === 'string' && raw.dateKey ? raw.dateKey : new Date().toISOString().slice(0, 10),
-    resetAtIso:
-      typeof raw?.resetAtIso === 'string' && raw.resetAtIso
-        ? raw.resetAtIso
-        : new Date(Date.now() + 86400000).toISOString(),
+    dateKey: typeof raw?.dateKey === 'string' && raw.dateKey ? raw.dateKey : 'current',
+    resetAtIso: typeof raw?.resetAtIso === 'string' ? raw.resetAtIso : '',
   };
 }
 
@@ -94,24 +96,38 @@ async function parseJsonSafe<T>(res: Response): Promise<{ data: T | null; isJson
   }
 }
 
-async function buildRequestHeaders(): Promise<Record<string, string>> {
+async function buildRequestHeaders(forceRefresh = false): Promise<Record<string, string>> {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     'X-Nour-Client-Id': getOrCreateClientId(),
   };
-  const token = await getCurrentFirebaseIdToken();
+  const token = await getCurrentFirebaseIdToken(forceRefresh);
   if (token) {
     headers.Authorization = `Bearer ${token}`;
   }
   return headers;
 }
 
+async function fetchWithTokenRetry(
+  url: string,
+  init: Omit<RequestInit, 'headers'>
+): Promise<Response> {
+  const headers = await buildRequestHeaders(false);
+  let res = await fetch(url, { ...init, headers });
+  if (res.status === 401 && headers.Authorization) {
+    const refreshedHeaders = await buildRequestHeaders(true);
+    if (refreshedHeaders.Authorization && refreshedHeaders.Authorization !== headers.Authorization) {
+      res = await fetch(url, { ...init, headers: refreshedHeaders });
+    }
+  }
+  return res;
+}
+
 export async function fetchAiQuota(lang: Language = 'ar'): Promise<AiQuotaStatus> {
-  const headers = await buildRequestHeaders();
-  const res = await fetch(`${getApiBaseUrl()}/api/ai/quota?lang=${encodeURIComponent(lang)}`, {
-    method: 'GET',
-    headers,
-  });
+  const res = await fetchWithTokenRetry(
+    `${getApiBaseUrl()}/api/ai/quota?lang=${encodeURIComponent(lang)}`,
+    { method: 'GET' }
+  );
   const { data: payload, isJson } = await parseJsonSafe<
     Partial<AiQuotaStatus> & {
       error?: string;
@@ -151,10 +167,8 @@ export async function askNourAssistant(input: {
   lang: Language;
   history?: AiChatTurn[];
 }): Promise<AskAiResponse> {
-  const headers = await buildRequestHeaders();
-  const res = await fetch(`${getApiBaseUrl()}/api/ai/ask`, {
+  const res = await fetchWithTokenRetry(`${getApiBaseUrl()}/api/ai/ask`, {
     method: 'POST',
-    headers,
     body: JSON.stringify({
       question: input.question,
       mode: input.mode,

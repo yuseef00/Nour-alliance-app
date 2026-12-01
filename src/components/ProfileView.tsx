@@ -62,6 +62,9 @@ import {
 } from '../services/mp3QuranApi';
 import { readUserScoped, writeUserScoped } from '../utils/userStorage';
 import { shareNourApp } from '../utils/shareApp';
+import { CustomIconRecord, NavIconsConfig } from '../types/nour';
+import { resolveAppIconSlot } from '../services/firebase';
+import { ReciterAvatar } from './ReciterAvatar';
 import { SupportTicketsPanel } from './SupportTicketsPanel';
 import { GoogleBrandIcon } from './GoogleBrandIcon';
 
@@ -125,6 +128,9 @@ interface ProfileViewProps {
   downloadAppProgress?: number;
   downloadAppError?: string | null;
   onDownloadApp?: () => void;
+  navIcons?: NavIconsConfig;
+  customIcons?: CustomIconRecord[];
+  requestedSubTab?: { tab: 'overview' | 'settings' | 'offline' | 'support'; nonce: number } | null;
 }
 
 export const ProfileView: React.FC<ProfileViewProps> = ({
@@ -154,6 +160,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   downloadAppProgress = 0,
   downloadAppError = null,
   onDownloadApp,
+  navIcons,
+  customIcons,
+  requestedSubTab,
 }) => {
   const copy = t(lang);
   const [profileTab, setProfileTab] = useState<'overview' | 'settings' | 'offline' | 'support'>('overview');
@@ -203,6 +212,12 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     setVerifyCooldown(0);
     setResetCooldown(0);
   }, [profile.uid, profile.displayName]);
+
+  useEffect(() => {
+    if (requestedSubTab?.tab) {
+      setProfileTab(requestedSubTab.tab);
+    }
+  }, [requestedSubTab]);
 
   useEffect(() => {
     if (profileTab !== 'settings' || recitersCatalog.length > 0) return;
@@ -1535,16 +1550,21 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               <span>{lang === 'ar' ? 'التلاوة والصوت والتنبيهات' : 'Recitation, Audio & Alerts'}</span>
             </h3>
 
-            {onSelectDefaultReciter && (
+            {onSelectDefaultReciter && (() => {
+              const selectedDefReciterId = profile.defaultReciterId || 7;
+              const selectedDefReciter = recitersCatalog.find((r) => r.id === selectedDefReciterId);
+              return (
               <div className="w-full min-h-[56px] px-4 py-2.5 rounded-2xl bg-[#f7f3ea]/75 dark:bg-[#0b1411]/75 flex flex-wrap items-center justify-between gap-3 text-xs font-semibold">
                 <span className="flex items-center gap-3">
-                  <span className="w-8 h-8 rounded-full bg-[#0f6b4f]/12 flex items-center justify-center shrink-0">
-                    <BookOpen className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c]" />
-                  </span>
+                  <ReciterAvatar
+                    name={selectedDefReciter?.name || ''}
+                    reciterId={selectedDefReciterId}
+                    size="sm"
+                  />
                   <span>{lang === 'ar' ? 'القارئ الافتراضي للتشغيل' : 'Default Preferred Reciter'}</span>
                 </span>
                 <select
-                  value={profile.defaultReciterId || 7}
+                  value={selectedDefReciterId}
                   onChange={(e) => onSelectDefaultReciter(Number(e.target.value))}
                   aria-label={lang === 'ar' ? 'اختيار القارئ الافتراضي' : 'Select default reciter'}
                   className="min-h-[38px] max-w-[210px] px-3 rounded-xl bg-white dark:bg-[#13201b] border border-[#0f6b4f]/20 text-xs font-bold"
@@ -1556,13 +1576,14 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                       </option>
                     ))
                   ) : (
-                    <option value={profile.defaultReciterId || 7}>
-                      {lang === 'ar' ? `قارئ رقم ${formatNumber(profile.defaultReciterId || 7, lang)}` : `Reciter #${profile.defaultReciterId || 7}`}
+                    <option value={selectedDefReciterId}>
+                      {lang === 'ar' ? `قارئ رقم ${formatNumber(selectedDefReciterId, lang)}` : `Reciter #${selectedDefReciterId}`}
                     </option>
                   )}
                 </select>
               </div>
-            )}
+              );
+            })()}
 
             <button
               type="button"
@@ -1636,13 +1657,21 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     className="w-full min-h-[54px] px-4 rounded-2xl bg-[#0f6b4f] text-white flex items-center justify-between text-xs font-bold hover:bg-[#0a4e39] transition-colors disabled:opacity-70"
                   >
                     <span className="flex items-center gap-3">
-                      <span className="w-8 h-8 rounded-full bg-white/15 flex items-center justify-center">
-                        {downloadingApp ? (
-                          <Loader2 className="w-4 h-4 text-[#c9a44c] animate-spin" />
-                        ) : (
-                          <Smartphone className="w-4 h-4 text-[#c9a44c]" />
-                        )}
-                      </span>
+                      {(() => {
+                        const dlIcon = resolveAppIconSlot(navIcons, customIcons, 'appDownload', '');
+                        if (dlIcon.hidden) return null;
+                        return (
+                          <span className="w-8 h-8 rounded-full bg-white/15 flex items-center justify-center overflow-hidden p-1">
+                            {downloadingApp ? (
+                              <Loader2 className="w-4 h-4 text-[#c9a44c] animate-spin" />
+                            ) : dlIcon.src ? (
+                              <img src={dlIcon.src} alt="" referrerPolicy="no-referrer" className="w-full h-full object-contain" />
+                            ) : (
+                              <Smartphone className="w-4 h-4 text-[#c9a44c]" />
+                            )}
+                          </span>
+                        );
+                      })()}
                       <span>
                         {downloadingApp
                           ? lang === 'ar'
@@ -1682,14 +1711,19 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               </span>
             </button>
 
-            <div className="w-full min-h-[52px] px-4 rounded-2xl bg-[#f7f3ea]/75 dark:bg-[#0b1411]/75 flex items-center justify-between text-xs font-semibold">
+            <div className="w-full min-h-[56px] px-4 py-2.5 rounded-2xl bg-[#f7f3ea]/75 dark:bg-[#0b1411]/75 flex items-center justify-between gap-3 text-xs font-semibold">
               <span className="flex items-center gap-3">
-                <span className="w-8 h-8 rounded-full bg-[#c9a44c]/18 flex items-center justify-center">
+                <span className="w-8 h-8 rounded-full bg-[#c9a44c]/18 flex items-center justify-center shrink-0">
                   <Info className="w-4 h-4 text-[#c9a44c]" />
                 </span>
-                <span>{lang === 'ar' ? 'عن تطبيق نور' : 'About Nour'}</span>
+                <span className="flex flex-col text-start">
+                  <span>{lang === 'ar' ? 'عن تطبيق نور' : 'About Nour'}</span>
+                  <span className="text-[10px] font-normal text-[#5c6862] dark:text-[#98a69f]" dir="ltr">
+                    yuseef.tel · com.nourquran.app
+                  </span>
+                </span>
               </span>
-              <span className="text-[#5c6862] dark:text-[#98a69f]">
+              <span className="text-[#5c6862] dark:text-[#98a69f] shrink-0">
                 {lang === 'ar' ? 'الإصدار ١.١ · عالمي' : 'v1.1 · Global'}
               </span>
             </div>

@@ -220,7 +220,7 @@
     },
     "NavIconsConfig": {
       "title": "NavIconsConfig",
-      "description": "Custom icons for navigation bars managed by Admin.",
+      "description": "Custom icons for navigation bars and built-in app elements managed by Admin (supports URLs, base64 data images, or 'none' to hide).",
       "type": "object",
       "properties": {
         "home": { "type": "string", "maxLength": 400000 },
@@ -229,10 +229,63 @@
         "library": { "type": "string", "maxLength": 400000 },
         "worship": { "type": "string", "maxLength": 400000 },
         "profile": { "type": "string", "maxLength": 400000 },
+        "appLogo": { "type": "string", "maxLength": 400000 },
+        "tafsir": { "type": "string", "maxLength": 400000 },
+        "assistant": { "type": "string", "maxLength": 400000 },
+        "qibla": { "type": "string", "maxLength": 400000 },
+        "adhkar": { "type": "string", "maxLength": 400000 },
+        "radios": { "type": "string", "maxLength": 400000 },
+        "prayerTimes": { "type": "string", "maxLength": 400000 },
+        "downloads": { "type": "string", "maxLength": 400000 },
+        "appDownload": { "type": "string", "maxLength": 400000 },
         "updatedBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["updatedBy", "updatedAt"]
+    },
+    "CustomIconRecord": {
+      "title": "CustomIconRecord",
+      "description": "Admin-defined custom icon or hide-icon override attached to any target element key in the app.",
+      "type": "object",
+      "properties": {
+        "iconId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "targetKey": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_.:-]+$"
+        },
+        "labelAr": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "labelEn": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "iconUrl": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 400000
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["iconId", "targetKey", "labelAr", "labelEn", "iconUrl", "updatedBy", "updatedAt"]
     },
     "VisitRecord": {
       "title": "VisitRecord",
@@ -507,7 +560,7 @@
     },
     "AiQuota": {
       "title": "AiQuota",
-      "description": "Daily AI assistant usage points ledger per user (10 points/day, 2 points/request).",
+      "description": "Rolling 17-hour AI assistant usage points ledger per user (max 10 points, 2 points/request, resets 17 hours after consumption).",
       "type": "object",
       "properties": {
         "uid": {
@@ -518,7 +571,7 @@
         "dateKey": {
           "type": "string",
           "maxLength": 16,
-          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+          "pattern": "^([0-9]{4}-[0-9]{2}-[0-9]{2}|current)$"
         },
         "pointsUsed": {
           "type": "number"
@@ -532,7 +585,7 @@
     },
     "SupportTicket": {
       "title": "SupportTicket",
-      "description": "Direct two-way user support ticket with mandatory category, title, and >= 50-word description.",
+      "description": "Direct two-way user support ticket with mandatory category, title, and >= 50-character description.",
       "type": "object",
       "properties": {
         "id": {
@@ -565,7 +618,7 @@
         },
         "description": {
           "type": "string",
-          "minLength": 120,
+          "minLength": 50,
           "maxLength": 5000
         },
         "wordCount": {
@@ -695,6 +748,10 @@
     "/reciterPortraits/{reciterId}": {
       "schema": { "$ref": "#/entities/ReciterPortrait" },
       "description": "Publicly readable custom portraits for Quran reciters, managed exclusively by verified Admin."
+    },
+    "/customIcons/{iconId}": {
+      "schema": { "$ref": "#/entities/CustomIconRecord" },
+      "description": "Publicly readable custom icon entries for any element key in the app, managed exclusively by verified Admin."
     },
     "/visits/{visitId}": {
       "schema": { "$ref": "#/entities/VisitRecord" },

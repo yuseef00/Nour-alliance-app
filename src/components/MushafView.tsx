@@ -25,9 +25,11 @@ import {
 } from 'lucide-react';
 import {
   Chapter,
+  CustomIconRecord,
   HighlightColor,
   Language,
   MushafViewMode,
+  NavIconsConfig,
   TafsirSlug,
   ThemeMode,
   Verse,
@@ -35,6 +37,8 @@ import {
 } from '../types/nour';
 import { formatNumber, t } from '../i18n/translations';
 import { fetchTafsirByAyah, fetchVersesByPage, parseTajweedSegments } from '../services/quranApi';
+import { resolveAppIconSlot } from '../services/firebase';
+import { ReciterAvatar } from './ReciterAvatar';
 import { VerseSheet } from './VerseSheet';
 
 interface MushafViewProps {
@@ -45,6 +49,10 @@ interface MushafViewProps {
   bookmarks: VerseBookmark[];
   activePlayingVerseKey?: string | null;
   initialTafsirMode?: boolean;
+  activeReciterId?: number;
+  activeReciterName?: string;
+  navIcons?: NavIconsConfig;
+  customIcons?: CustomIconRecord[];
   onToggleTheme?: () => void;
   onChangePage: (page: number, firstSurah?: number, firstAyah?: number) => void;
   onTrackReadingAyah?: (page: number, surahNumber: number, ayahNumber: number) => void;
@@ -111,6 +119,10 @@ export const MushafView: React.FC<MushafViewProps> = ({
   bookmarks,
   activePlayingVerseKey,
   initialTafsirMode = false,
+  activeReciterId,
+  activeReciterName,
+  navIcons,
+  customIcons,
   onToggleTheme,
   onChangePage,
   onTrackReadingAyah,
@@ -118,6 +130,7 @@ export const MushafView: React.FC<MushafViewProps> = ({
   onPlayFromVerse,
   onPlaySurahFromMushaf,
 }) => {
+  const tafsirIconSlot = resolveAppIconSlot(navIcons, customIcons, 'tafsir', '/assets/aistudio/quran_01fb2fd7.png');
   const copy = t(lang);
   const [verses, setVerses] = useState<Verse[]>([]);
   const [loading, setLoading] = useState(true);
@@ -820,9 +833,19 @@ export const MushafView: React.FC<MushafViewProps> = ({
                                 type="button"
                                 onClick={() => onPlaySurahFromMushaf(surahId)}
                                 aria-label={lang === 'ar' ? 'استماع للسورة كاملة' : 'Listen full Surah'}
-                                className="w-9 h-9 rounded-full bg-[#0f6b4f] text-white flex items-center justify-center hover:bg-[#0a4e39] transition-colors"
+                                title={activeReciterName || (lang === 'ar' ? 'استماع للسورة كاملة' : 'Listen full Surah')}
+                                className="w-9 h-9 rounded-full bg-[#0f6b4f] text-white flex items-center justify-center hover:bg-[#0a4e39] transition-colors overflow-hidden p-0.5"
                               >
-                                <Headphones className="w-4 h-4" />
+                                {activeReciterId || activeReciterName ? (
+                                  <ReciterAvatar
+                                    name={activeReciterName || ''}
+                                    reciterId={activeReciterId}
+                                    size="xs"
+                                    className="w-8 h-8 border-white/65"
+                                  />
+                                ) : (
+                                  <Headphones className="w-4 h-4" />
+                                )}
                               </button>
                             </div>
                           </div>
@@ -1051,9 +1074,19 @@ export const MushafView: React.FC<MushafViewProps> = ({
         <button
           type="button"
           onClick={() => onPlaySurahFromMushaf(primarySurahId)}
+          title={activeReciterName || undefined}
           className="min-h-[42px] px-2 rounded-xl border border-[#c9a44c]/55 bg-[#c9a44c]/12 text-[#17211d] dark:text-[#ede7da] text-xs font-semibold flex items-center justify-center gap-1.5 hover:bg-[#c9a44c]/25 truncate"
         >
-          <Headphones className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c] shrink-0" />
+          {activeReciterId || activeReciterName ? (
+            <ReciterAvatar
+              name={activeReciterName || ''}
+              reciterId={activeReciterId}
+              size="xs"
+              className="w-6 h-6 shrink-0"
+            />
+          ) : (
+            <Headphones className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c] shrink-0" />
+          )}
           <span className="truncate">{lang === 'ar' ? 'استماع' : 'Listen'}</span>
         </button>
 
@@ -1081,9 +1114,15 @@ export const MushafView: React.FC<MushafViewProps> = ({
         >
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">
-              <span className="w-10 h-10 rounded-full bg-[#fdfaf3] border border-[#c9a44c]/50 p-1.5 flex items-center justify-center shrink-0 shadow-xs">
-                <img src="/assets/aistudio/quran_01fb2fd7.png" alt="" className="w-full h-full object-contain" />
-              </span>
+              {!tafsirIconSlot.hidden && (
+                <span className="w-10 h-10 rounded-full bg-[#fdfaf3] border border-[#c9a44c]/50 p-1.5 flex items-center justify-center shrink-0 shadow-xs">
+                  {tafsirIconSlot.src ? (
+                    <img src={tafsirIconSlot.src} alt="" referrerPolicy="no-referrer" className="w-full h-full object-contain" />
+                  ) : (
+                    <BookOpen className="w-5 h-5 text-[#0f6b4f] dark:text-[#c9a44c]" />
+                  )}
+                </span>
+              )}
               <div>
                 <h2 className="text-base font-bold text-[#0f6b4f] dark:text-[#c9a44c]">
                   {tafsirSlug === 'saadi' ? copy.tafsirSaadi : copy.tafsirMuyassar}
@@ -1596,6 +1635,10 @@ export const MushafView: React.FC<MushafViewProps> = ({
         }
         lang={lang}
         existingBookmark={selectedVerse ? bookmarkMap.get(selectedVerse.verse_key) : undefined}
+        activeReciterId={activeReciterId}
+        activeReciterName={activeReciterName}
+        navIcons={navIcons}
+        customIcons={customIcons}
         canStepPrev={selectedVerseIndex > 0}
         canStepNext={selectedVerseIndex >= 0 && selectedVerseIndex < verses.length - 1}
         onStepVerse={(delta) => {

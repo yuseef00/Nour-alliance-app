@@ -12,8 +12,11 @@ interface FirebaseCfg {
   firestoreDatabaseId: string;
 }
 
-const DAILY_POINT_LIMIT = 10;
+const MAX_POINTS = 10;
 const COST_PER_REQUEST = 2;
+const COOLDOWN_HOURS = 17;
+const COOLDOWN_MS = COOLDOWN_HOURS * 60 * 60 * 1000;
+const QUOTA_DOC_ID = 'current';
 
 function isAllowedOrigin(origin: string | undefined, host: string | undefined): boolean {
   if (!origin) return true;
@@ -81,6 +84,48 @@ function resolveLang(req: ReqLike): 'ar' | 'en' {
     }
   }
   return 'ar';
+}
+
+interface FirestoreQuotaDoc {
+  fields?: {
+    pointsUsed?: { integerValue?: string; doubleValue?: number };
+    updatedAt?: { timestampValue?: string };
+  };
+  updateTime?: string;
+}
+
+async function fetchQuotaSnapshot(
+  firebaseCfg: FirebaseCfg,
+  uid: string,
+  idToken: string,
+  docId: string
+): Promise<{ pointsUsed: number; updatedAtMs: number } | null> {
+  const docUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+    firebaseCfg.projectId
+  )}/databases/${encodeURIComponent(
+    firebaseCfg.firestoreDatabaseId
+  )}/documents/users/${encodeURIComponent(uid)}/aiQuota/${encodeURIComponent(docId)}`;
+
+  try {
+    const fsRes = await fetch(docUrl, {
+      headers: { Authorization: `Bearer ${idToken}` },
+    });
+    if (!fsRes.ok) return null;
+    const fsJson = (await fsRes.json()) as FirestoreQuotaDoc;
+    const rawPts = fsJson.fields?.pointsUsed?.integerValue ?? fsJson.fields?.pointsUsed?.doubleValue;
+    const numPts = Number(rawPts);
+    const pointsUsed = Number.isFinite(numPts)
+      ? Math.max(0, Math.min(MAX_POINTS, Math.round(numPts)))
+      : 0;
+    const tsRaw = fsJson.fields?.updatedAt?.timestampValue || fsJson.updateTime || '';
+    const updatedAtMs = tsRaw ? Date.parse(tsRaw) : 0;
+    return {
+      pointsUsed,
+      updatedAtMs: Number.isFinite(updatedAtMs) ? updatedAtMs : 0,
+    };
+  } catch {
+    return null;
+  }
 }
 
 export default async function handler(req: ReqLike, res: ServerResponse): Promise<void> {
@@ -161,45 +206,35 @@ export default async function handler(req: ReqLike, res: ServerResponse): Promis
       return;
     }
 
-    const dateKey = new Date().toISOString().slice(0, 10);
-    let pointsUsed = 0;
+    const todayDateKey = new Date().toISOString().slice(0, 10);
+    let effectivePointsUsed = 0;
+    let resetAtIso = '';
+    const nowMs = Date.now();
 
     if (u.emailVerified) {
-      try {
-        const docUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
-          firebaseCfg.projectId
-        )}/databases/${encodeURIComponent(
-          firebaseCfg.firestoreDatabaseId
-        )}/documents/users/${encodeURIComponent(u.localId)}/aiQuota/${encodeURIComponent(dateKey)}`;
-        const fsRes = await fetch(docUrl, {
-          headers: { Authorization: `Bearer ${idToken}` },
-        });
-        if (fsRes.ok) {
-          const fsJson = (await fsRes.json()) as {
-            fields?: { pointsUsed?: { integerValue?: string; doubleValue?: number } };
-          };
-          const raw = fsJson.fields?.pointsUsed?.integerValue ?? fsJson.fields?.pointsUsed?.doubleValue;
-          const num = Number(raw);
-          if (Number.isFinite(num)) {
-            pointsUsed = Math.max(0, Math.min(DAILY_POINT_LIMIT, Math.round(num)));
-          }
+      const currentSnap = await fetchQuotaSnapshot(firebaseCfg, u.localId, idToken, QUOTA_DOC_ID);
+      const snap = currentSnap ?? (await fetchQuotaSnapshot(firebaseCfg, u.localId, idToken, todayDateKey));
+
+      if (snap && snap.pointsUsed > 0 && snap.updatedAtMs > 0) {
+        const elapsedMs = nowMs - snap.updatedAtMs;
+        if (elapsedMs < COOLDOWN_MS) {
+          effectivePointsUsed = Math.max(0, Math.min(MAX_POINTS, snap.pointsUsed));
+          resetAtIso = new Date(snap.updatedAtMs + COOLDOWN_MS).toISOString();
+        } else {
+          // Cooldown elapsed (>= 17h): returns strictly to 10 points max (never adds extra)
+          effectivePointsUsed = 0;
+          resetAtIso = '';
         }
-      } catch {
-        // default to 0 if quota doc doesn't exist yet
       }
     }
 
-    const now = new Date();
-    const resetAtIso = new Date(
-      Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1, 0, 0, 0, 0)
-    ).toISOString();
-
     sendJson(res, 200, {
-      dailyLimit: DAILY_POINT_LIMIT,
+      dailyLimit: MAX_POINTS,
       costPerRequest: COST_PER_REQUEST,
-      pointsUsed,
-      pointsRemaining: Math.max(0, DAILY_POINT_LIMIT - pointsUsed),
-      dateKey,
+      cooldownHours: COOLDOWN_HOURS,
+      pointsUsed: effectivePointsUsed,
+      pointsRemaining: Math.max(0, MAX_POINTS - effectivePointsUsed),
+      dateKey: QUOTA_DOC_ID,
       resetAtIso,
     });
   } catch {

@@ -51,6 +51,8 @@ import {
   AppAppearance,
   AppDownloadConfig,
   AppDownloadSourceType,
+  BuiltinAppIconKey,
+  CustomIconRecord,
   NavIconsConfig,
   AppUpdateConfig,
   FavoriteRadio,
@@ -520,16 +522,27 @@ export async function signInGoogle(lang: Language = 'ar') {
   const isInIframe = typeof window !== 'undefined' && window.self !== window.top;
   const isNative = Capacitor.isNativePlatform();
 
-  // In Capacitor Android APK, open Chrome on our authorized domain and return via nourapp://auth deep link
-  // so Google OAuth works cleanly without requiring localhost in Firebase Authorized domains.
+  // In Capacitor Android APK, open Chrome on our authorized domain and return via nourapp://auth deep link.
+  // Never call signInWithRedirect inside https://localhost native WebView because Chrome redirects back to localhost (ERR_CONNECTION_REFUSED).
   if (isNative && !isInIframe) {
     const bridgeUrl = `${NATIVE_MOBILE_AUTH_BRIDGE_URL}&lang=${lang === 'en' ? 'en' : 'ar'}`;
     const opened = await openExternalBrowserUrl(bridgeUrl);
     if (opened) {
       return null;
     }
-    await signInWithRedirect(auth, googleProvider);
-    return null;
+    try {
+      const openedTab = window.open(bridgeUrl, '_blank', 'noopener');
+      if (openedTab) {
+        return null;
+      }
+    } catch {
+      // Ignore popup error and surface clear guidance below
+    }
+    throw new Error(
+      lang === 'ar'
+        ? 'تعذر فتح متصفح النظام لإكمال تسجيل الدخول بحساب Google. يرجى التأكد من تثبيت أحدث نسخة من التطبيق أو استخدام البريد الإلكتروني وكلمة المرور.'
+        : 'Unable to open the external browser for Google Sign-In. Please install the latest APK or sign in with Email & Password.'
+    );
   }
 
   try {
@@ -1209,6 +1222,26 @@ export async function updateAppAppearance(appearance: AppAppearance): Promise<vo
   }
 }
 
+export const ICON_HIDDEN_VALUE = 'none';
+
+export const BUILTIN_APP_ICON_KEYS: readonly BuiltinAppIconKey[] = [
+  'home',
+  'quran',
+  'listen',
+  'library',
+  'worship',
+  'profile',
+  'appLogo',
+  'tafsir',
+  'assistant',
+  'qibla',
+  'adhkar',
+  'radios',
+  'prayerTimes',
+  'downloads',
+  'appDownload',
+] as const;
+
 export const DEFAULT_NAV_ICONS: NavIconsConfig = {
   home: '/src/assets/images/icons/home.png',
   quran: '/src/assets/images/icons/book.png',
@@ -1216,11 +1249,23 @@ export const DEFAULT_NAV_ICONS: NavIconsConfig = {
   library: '/src/assets/images/icons/library.png',
   worship: '/src/assets/images/icons/man.png',
   profile: '/src/assets/images/icons/profile.png',
+  appLogo: '/src/assets/images/nour_logo.png',
+  tafsir: '/assets/aistudio/quran_01fb2fd7.png',
+  assistant: '',
+  qibla: '',
+  adhkar: '',
+  radios: '',
+  prayerTimes: '',
+  downloads: '/src/assets/images/icons/library.png',
+  appDownload: '',
 };
 
 export function sanitizeIconUrl(rawUrl: string): string {
   const trimmed = rawUrl.trim();
   if (!trimmed) return '';
+  if (trimmed.toLowerCase() === ICON_HIDDEN_VALUE) {
+    return ICON_HIDDEN_VALUE;
+  }
   if (trimmed.startsWith('/') && !trimmed.startsWith('//')) {
     return trimmed.slice(0, 2048);
   }
@@ -1231,6 +1276,57 @@ export function sanitizeIconUrl(rawUrl: string): string {
     return trimmed.slice(0, 400000);
   }
   return '';
+}
+
+export function resolveAppIconSlot(
+  navIcons: NavIconsConfig | undefined,
+  customIcons: CustomIconRecord[] | undefined,
+  targetKey: string,
+  defaultUrl?: string
+): { hidden: boolean; src: string } {
+  const customMatch = customIcons?.find((c) => c.targetKey === targetKey);
+  if (customMatch) {
+    const clean = sanitizeIconUrl(customMatch.iconUrl || '');
+    if (clean === ICON_HIDDEN_VALUE) {
+      return { hidden: true, src: '' };
+    }
+    if (clean) {
+      return { hidden: false, src: clean };
+    }
+  }
+
+  if (navIcons && BUILTIN_APP_ICON_KEYS.includes(targetKey as BuiltinAppIconKey)) {
+    const raw = navIcons[targetKey as BuiltinAppIconKey];
+    if (typeof raw === 'string') {
+      const clean = sanitizeIconUrl(raw);
+      if (clean === ICON_HIDDEN_VALUE) {
+        return { hidden: true, src: '' };
+      }
+      if (clean) {
+        return { hidden: false, src: clean };
+      }
+    }
+  }
+
+  const fallback =
+    defaultUrl !== undefined
+      ? defaultUrl
+      : (DEFAULT_NAV_ICONS[targetKey as BuiltinAppIconKey] ?? '');
+  return { hidden: false, src: fallback };
+}
+
+function buildNavIconsFromFields(rawFields: Record<string, string | undefined>): NavIconsConfig {
+  const result: NavIconsConfig = {};
+  for (const key of BUILTIN_APP_ICON_KEYS) {
+    const rawVal = rawFields[key];
+    if (typeof rawVal === 'string') {
+      const sanitized = sanitizeIconUrl(rawVal);
+      result[key] = sanitized || (DEFAULT_NAV_ICONS[key] ?? '');
+    } else {
+      result[key] = DEFAULT_NAV_ICONS[key] ?? '';
+    }
+  }
+  return result;
 }
 
 async function fetchFirestoreRestNavIcons(): Promise<NavIconsConfig | null> {
@@ -1244,26 +1340,16 @@ async function fetchFirestoreRestNavIcons(): Promise<NavIconsConfig | null> {
     const res = await fetch(endpoint);
     if (!res.ok) return null;
     const json = (await res.json()) as {
-      fields?: {
-        home?: { stringValue?: string };
-        quran?: { stringValue?: string };
-        listen?: { stringValue?: string };
-        library?: { stringValue?: string };
-        worship?: { stringValue?: string };
-        profile?: { stringValue?: string };
-        updatedBy?: { stringValue?: string };
-        updatedAt?: { timestampValue?: string };
-      };
+      fields?: Record<string, { stringValue?: string; timestampValue?: string } | undefined>;
     };
     const f = json?.fields;
     if (!f) return null;
+    const rawMap: Record<string, string | undefined> = {};
+    for (const key of BUILTIN_APP_ICON_KEYS) {
+      rawMap[key] = f[key]?.stringValue;
+    }
     return {
-      home: f.home?.stringValue ? sanitizeIconUrl(f.home.stringValue) : DEFAULT_NAV_ICONS.home,
-      quran: f.quran?.stringValue ? sanitizeIconUrl(f.quran.stringValue) : DEFAULT_NAV_ICONS.quran,
-      listen: f.listen?.stringValue ? sanitizeIconUrl(f.listen.stringValue) : DEFAULT_NAV_ICONS.listen,
-      library: f.library?.stringValue ? sanitizeIconUrl(f.library.stringValue) : DEFAULT_NAV_ICONS.library,
-      worship: f.worship?.stringValue ? sanitizeIconUrl(f.worship.stringValue) : DEFAULT_NAV_ICONS.worship,
-      profile: f.profile?.stringValue ? sanitizeIconUrl(f.profile.stringValue) : DEFAULT_NAV_ICONS.profile,
+      ...buildNavIconsFromFields(rawMap),
       updatedBy: f.updatedBy?.stringValue,
       updatedAt: f.updatedAt?.timestampValue,
     };
@@ -1293,14 +1379,13 @@ export function subscribeToNavIcons(cb: (icons: NavIconsConfig) => void): () => 
           cb(DEFAULT_NAV_ICONS);
           return;
         }
-        const d = snap.data();
+        const d = snap.data() as Record<string, unknown>;
+        const rawMap: Record<string, string | undefined> = {};
+        for (const key of BUILTIN_APP_ICON_KEYS) {
+          rawMap[key] = typeof d[key] === 'string' ? d[key] : undefined;
+        }
         cb({
-          home: d.home ? sanitizeIconUrl(String(d.home)) : DEFAULT_NAV_ICONS.home,
-          quran: d.quran ? sanitizeIconUrl(String(d.quran)) : DEFAULT_NAV_ICONS.quran,
-          listen: d.listen ? sanitizeIconUrl(String(d.listen)) : DEFAULT_NAV_ICONS.listen,
-          library: d.library ? sanitizeIconUrl(String(d.library)) : DEFAULT_NAV_ICONS.library,
-          worship: d.worship ? sanitizeIconUrl(String(d.worship)) : DEFAULT_NAV_ICONS.worship,
-          profile: d.profile ? sanitizeIconUrl(String(d.profile)) : DEFAULT_NAV_ICONS.profile,
+          ...buildNavIconsFromFields(rawMap),
           updatedBy: d.updatedBy ? String(d.updatedBy) : undefined,
           updatedAt: d.updatedAt instanceof Timestamp ? d.updatedAt.toDate().toISOString() : undefined,
         });
@@ -1322,20 +1407,186 @@ export async function updateNavIcons(icons: NavIconsConfig): Promise<void> {
     throw new Error('Verified admin authentication required');
   }
   const path = 'appConfig/navIcons';
-  const payload = {
-    home: sanitizeIconUrl(icons.home || DEFAULT_NAV_ICONS.home || ''),
-    quran: sanitizeIconUrl(icons.quran || DEFAULT_NAV_ICONS.quran || ''),
-    listen: sanitizeIconUrl(icons.listen || DEFAULT_NAV_ICONS.listen || ''),
-    library: sanitizeIconUrl(icons.library || DEFAULT_NAV_ICONS.library || ''),
-    worship: sanitizeIconUrl(icons.worship || DEFAULT_NAV_ICONS.worship || ''),
-    profile: sanitizeIconUrl(icons.profile || DEFAULT_NAV_ICONS.profile || ''),
+  const payload: Record<string, unknown> = {
     updatedBy: auth.currentUser.uid,
     updatedAt: serverTimestamp(),
   };
+  for (const key of BUILTIN_APP_ICON_KEYS) {
+    const raw = typeof icons[key] === 'string' ? icons[key]! : (DEFAULT_NAV_ICONS[key] ?? '');
+    payload[key] = sanitizeIconUrl(raw);
+  }
   try {
     await setDoc(doc(db, 'appConfig', 'navIcons'), payload);
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+async function fetchFirestoreRestCustomIcons(): Promise<CustomIconRecord[] | null> {
+  if (typeof fetch !== 'function') return null;
+  const endpoint = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+    firebaseConfig.projectId
+  )}/databases/${encodeURIComponent(
+    firebaseConfig.firestoreDatabaseId
+  )}/documents/customIcons?pageSize=200&key=${encodeURIComponent(firebaseConfig.apiKey)}`;
+  try {
+    const res = await fetch(endpoint);
+    if (!res.ok) return null;
+    const json = (await res.json()) as {
+      documents?: Array<{
+        name?: string;
+        fields?: Record<string, { stringValue?: string; timestampValue?: string } | undefined>;
+      }>;
+    };
+    const docs = json?.documents || [];
+    return docs
+      .map((item): CustomIconRecord | null => {
+        const f = item.fields || {};
+        const fallbackId = item.name ? item.name.split('/').pop() || '' : '';
+        const iconId = String(f.iconId?.stringValue || fallbackId).trim();
+        const targetKey = String(f.targetKey?.stringValue || '').trim();
+        const labelAr = String(f.labelAr?.stringValue || targetKey).trim();
+        const labelEn = String(f.labelEn?.stringValue || targetKey).trim();
+        const iconUrl = sanitizeIconUrl(String(f.iconUrl?.stringValue || ''));
+        if (!iconId || !targetKey || !iconUrl) return null;
+        return {
+          iconId,
+          targetKey,
+          labelAr,
+          labelEn,
+          iconUrl,
+          ...(f.updatedBy?.stringValue ? { updatedBy: f.updatedBy.stringValue } : {}),
+          ...(f.updatedAt?.timestampValue ? { updatedAt: f.updatedAt.timestampValue } : {}),
+        };
+      })
+      .filter((x): x is CustomIconRecord => Boolean(x));
+  } catch {
+    return null;
+  }
+}
+
+export function subscribeToCustomIcons(cb: (icons: CustomIconRecord[]) => void): () => void {
+  let cancelled = false;
+  let unsub: (() => void) | null = null;
+
+  void fetchFirestoreRestCustomIcons().then((restList) => {
+    if (!cancelled && restList) {
+      cb(restList);
+    }
+  });
+
+  void connectionReadyPromise.then((sdkReachable) => {
+    if (cancelled || !sdkReachable) return;
+    const q = query(collection(db, 'customIcons'), where('iconId', '>=', ''));
+    unsub = onSnapshot(
+      q,
+      (snap) => {
+        if (cancelled) return;
+        const list: CustomIconRecord[] = [];
+        snap.docs.forEach((d) => {
+          const data = d.data();
+          const iconId = String(data.iconId || d.id).trim();
+          const targetKey = String(data.targetKey || '').trim();
+          const iconUrl = sanitizeIconUrl(String(data.iconUrl || ''));
+          if (!iconId || !targetKey || !iconUrl) return;
+          list.push({
+            iconId,
+            targetKey,
+            labelAr: String(data.labelAr || targetKey).trim().slice(0, 80),
+            labelEn: String(data.labelEn || targetKey).trim().slice(0, 80),
+            iconUrl,
+            updatedBy: data.updatedBy ? String(data.updatedBy) : undefined,
+            updatedAt: data.updatedAt instanceof Timestamp ? data.updatedAt.toDate().toISOString() : undefined,
+          });
+        });
+        cb(list);
+      },
+      (error) => {
+        console.warn('Custom icons subscription warning:', error);
+      }
+    );
+  });
+
+  return () => {
+    cancelled = true;
+    unsub?.();
+  };
+}
+
+export async function upsertCustomIcon(input: {
+  iconId?: string;
+  targetKey: string;
+  labelAr: string;
+  labelEn: string;
+  iconUrl: string;
+}): Promise<CustomIconRecord> {
+  if (!auth.currentUser || !auth.currentUser.emailVerified) {
+    throw new Error('Verified admin authentication required');
+  }
+  const cleanTarget = input.targetKey.trim().replace(/[^a-zA-Z0-9_.:-]/g, '').slice(0, 80);
+  if (!cleanTarget) {
+    throw new Error('Invalid target key (use letters, numbers, -, _, :, .)');
+  }
+  const cleanAr = (input.labelAr || cleanTarget).trim().slice(0, 80);
+  const cleanEn = (input.labelEn || cleanTarget).trim().slice(0, 80);
+  const safeIconUrl = sanitizeIconUrl(input.iconUrl);
+  if (!safeIconUrl) {
+    throw new Error('Invalid icon URL, base64 image, or "none" value');
+  }
+  const rawId =
+    input.iconId?.trim().replace(/[^a-zA-Z0-9_-]/g, '') ||
+    cleanTarget.replace(/[^a-zA-Z0-9_-]/g, '_');
+  const iconId = (rawId || `icon_${Date.now().toString(36)}`).slice(0, 128);
+  assertValidId(iconId);
+  const path = `customIcons/${iconId}`;
+  const ref = doc(db, 'customIcons', iconId);
+
+  try {
+    const snap = await getDoc(ref);
+    if (snap.exists()) {
+      await updateDoc(ref, {
+        targetKey: cleanTarget,
+        labelAr: cleanAr,
+        labelEn: cleanEn,
+        iconUrl: safeIconUrl,
+        updatedBy: auth.currentUser.uid,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(ref, {
+        iconId,
+        targetKey: cleanTarget,
+        labelAr: cleanAr,
+        labelEn: cleanEn,
+        iconUrl: safeIconUrl,
+        updatedBy: auth.currentUser.uid,
+        updatedAt: serverTimestamp(),
+      });
+    }
+    return {
+      iconId,
+      targetKey: cleanTarget,
+      labelAr: cleanAr,
+      labelEn: cleanEn,
+      iconUrl: safeIconUrl,
+      updatedBy: auth.currentUser.uid,
+      updatedAt: new Date().toISOString(),
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function deleteCustomIcon(iconId: string): Promise<void> {
+  if (!auth.currentUser || !auth.currentUser.emailVerified) {
+    throw new Error('Verified admin authentication required');
+  }
+  assertValidId(iconId);
+  const path = `customIcons/${iconId}`;
+  try {
+    await deleteDoc(doc(db, 'customIcons', iconId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
 
@@ -2244,11 +2495,11 @@ export function countWords(text: string): number {
   return cleaned.split(/\s+/).filter(Boolean).length;
 }
 
-export async function getCurrentFirebaseIdToken(): Promise<string | null> {
+export async function getCurrentFirebaseIdToken(forceRefresh = false): Promise<string | null> {
   const user = auth.currentUser;
   if (!user) return null;
   try {
-    return await user.getIdToken();
+    return await user.getIdToken(forceRefresh);
   } catch {
     return null;
   }
@@ -2290,13 +2541,13 @@ export async function createSupportTicket(input: {
   assertValidId(user.uid);
   const cleanTitle = input.title.trim().slice(0, 160);
   const cleanDesc = input.description.trim().slice(0, 5000);
-  const words = countWords(cleanDesc);
+  const words = Math.max(1, countWords(cleanDesc));
 
   if (cleanTitle.length < 3) {
     throw new Error('Ticket title must be at least 3 characters.');
   }
-  if (words < 50 || cleanDesc.length < 120) {
-    throw new Error('Support ticket description must be at least 50 words.');
+  if (cleanDesc.length < 50) {
+    throw new Error('Support ticket description must be at least 50 characters.');
   }
 
   const ticketId = `tkt_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;

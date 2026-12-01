@@ -26,10 +26,12 @@ import {
   AppTab,
   AudioTrack,
   Chapter,
+  CustomIconRecord,
   FavoriteRadio,
   Language,
   LastListenedInfo,
   MemorizationItem,
+  NavIconsConfig,
   RadioStation,
   Reciter,
   VerseBookmark,
@@ -52,6 +54,7 @@ import {
   OfflineTrackMeta,
   removeOfflineAudio,
 } from '../services/mp3QuranApi';
+import { resolveAppIconSlot } from '../services/firebase';
 import { ReciterAvatar } from './ReciterAvatar';
 import type { WorshipSectionTab } from './WorshipView';
 
@@ -67,6 +70,8 @@ interface LibraryViewProps {
   memorizationItems?: MemorizationItem[];
   favoriteRadios?: FavoriteRadio[];
   favoriteReciterIds?: number[];
+  navIcons?: NavIconsConfig;
+  customIcons?: CustomIconRecord[];
   onPlayTrack: (track: AudioTrack) => void;
   onTogglePlayPause: () => void;
   onOpenMushafPage: (page: number) => void;
@@ -96,6 +101,8 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   memorizationItems = [],
   favoriteRadios = [],
   favoriteReciterIds = [],
+  navIcons,
+  customIcons,
   onPlayTrack,
   onTogglePlayPause,
   onOpenMushafPage,
@@ -107,6 +114,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   onOpenReciter,
 }) => {
   const copy = t(lang);
+  const libraryHeaderIcon = resolveAppIconSlot(navIcons, customIcons, 'library', '/src/assets/images/icons/library.png');
   const [subTab, setSubTab] = useState<LibrarySubTab>('overview');
 
   // Offline Mushaf & Audio state
@@ -262,9 +270,15 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
       <div className="flex flex-col gap-3 px-1">
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
-            <span className="w-12 h-12 rounded-2xl bg-[#fdfaf3] border border-[#c9a44c]/60 p-1 flex items-center justify-center shrink-0 shadow-xs">
-              <img src="/src/assets/images/icons/library.png" alt="" className="w-full h-full object-contain" />
-            </span>
+            {!libraryHeaderIcon.hidden && (
+              <span className="w-12 h-12 rounded-2xl bg-[#fdfaf3] border border-[#c9a44c]/60 p-1 flex items-center justify-center shrink-0 shadow-xs overflow-hidden">
+                {libraryHeaderIcon.src ? (
+                  <img src={libraryHeaderIcon.src} alt="" referrerPolicy="no-referrer" className="w-full h-full object-contain" />
+                ) : (
+                  <BookOpen className="w-5 h-5 text-[#0f6b4f] dark:text-[#c9a44c]" />
+                )}
+              </span>
+            )}
             <div className="min-w-0">
               <h1 className="text-xl sm:text-2xl font-bold text-[#0f6b4f] dark:text-[#c9a44c] truncate">
                 {lang === 'ar' ? 'المكتبة والتنزيلات' : 'Library & Offline Vault'}
@@ -382,6 +396,18 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
               },
             ].map((row) => {
               const RowIcon = row.Icon;
+              const rowSlotKey: Record<string, string> = {
+                reciters: 'listen',
+                bookmarks: 'library',
+                downloads: 'downloads',
+                mushaf_offline: 'quran',
+                adhkar: 'adhkar',
+                prayer: 'prayerTimes',
+                qibla: 'qibla',
+              };
+              const defaultRowImg =
+                row.id === 'downloads' ? '/src/assets/images/icons/library.png' : '';
+              const slot = resolveAppIconSlot(navIcons, customIcons, rowSlotKey[row.id] || row.id, defaultRowImg);
               return (
                 <button
                   key={row.id}
@@ -390,13 +416,15 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                   className="w-full min-h-[56px] px-4 sm:px-5 py-3 flex items-center justify-between gap-3 text-start hover:bg-[#0f6b4f]/6 dark:hover:bg-[#c9a44c]/6 transition-colors"
                 >
                   <span className="flex items-center gap-3 min-w-0">
-                    <span className="w-9 h-9 rounded-full bg-[#0f6b4f]/10 dark:bg-[#c9a44c]/14 text-[#0f6b4f] dark:text-[#c9a44c] flex items-center justify-center shrink-0 overflow-hidden">
-                      {row.id === 'downloads' ? (
-                        <img src="/src/assets/images/icons/library.png" alt="" className="w-6 h-6 object-contain" />
-                      ) : (
-                        <RowIcon className="w-4 h-4" />
-                      )}
-                    </span>
+                    {!slot.hidden && (
+                      <span className="w-9 h-9 rounded-full bg-[#0f6b4f]/10 dark:bg-[#c9a44c]/14 text-[#0f6b4f] dark:text-[#c9a44c] flex items-center justify-center shrink-0 overflow-hidden p-1.5">
+                        {slot.src ? (
+                          <img src={slot.src} alt="" referrerPolicy="no-referrer" className="w-full h-full object-contain" />
+                        ) : (
+                          <RowIcon className="w-4 h-4" />
+                        )}
+                      </span>
+                    )}
                     <span className="text-sm font-bold truncate">{row.label}</span>
                   </span>
                   <span className="flex items-center gap-2 shrink-0 text-xs text-[#5c6862] dark:text-[#98a69f]">

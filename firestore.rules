@@ -118,13 +118,45 @@ service cloud.firestore {
 
     function isValidNavIcons(data) {
       return data.keys().hasAll(['updatedBy', 'updatedAt'])
-        && data.keys().hasOnly(['home', 'quran', 'listen', 'library', 'worship', 'profile', 'updatedBy', 'updatedAt'])
+        && data.keys().hasOnly([
+          'home', 'quran', 'listen', 'library', 'worship', 'profile',
+          'appLogo', 'tafsir', 'assistant', 'qibla', 'adhkar', 'radios',
+          'prayerTimes', 'downloads', 'appDownload',
+          'updatedBy', 'updatedAt'
+        ])
         && (!data.keys().hasAny(['home']) || (data.home is string && data.home.size() <= 400000))
         && (!data.keys().hasAny(['quran']) || (data.quran is string && data.quran.size() <= 400000))
         && (!data.keys().hasAny(['listen']) || (data.listen is string && data.listen.size() <= 400000))
         && (!data.keys().hasAny(['library']) || (data.library is string && data.library.size() <= 400000))
         && (!data.keys().hasAny(['worship']) || (data.worship is string && data.worship.size() <= 400000))
         && (!data.keys().hasAny(['profile']) || (data.profile is string && data.profile.size() <= 400000))
+        && (!data.keys().hasAny(['appLogo']) || (data.appLogo is string && data.appLogo.size() <= 400000))
+        && (!data.keys().hasAny(['tafsir']) || (data.tafsir is string && data.tafsir.size() <= 400000))
+        && (!data.keys().hasAny(['assistant']) || (data.assistant is string && data.assistant.size() <= 400000))
+        && (!data.keys().hasAny(['qibla']) || (data.qibla is string && data.qibla.size() <= 400000))
+        && (!data.keys().hasAny(['adhkar']) || (data.adhkar is string && data.adhkar.size() <= 400000))
+        && (!data.keys().hasAny(['radios']) || (data.radios is string && data.radios.size() <= 400000))
+        && (!data.keys().hasAny(['prayerTimes']) || (data.prayerTimes is string && data.prayerTimes.size() <= 400000))
+        && (!data.keys().hasAny(['downloads']) || (data.downloads is string && data.downloads.size() <= 400000))
+        && (!data.keys().hasAny(['appDownload']) || (data.appDownload is string && data.appDownload.size() <= 400000))
+        && data.updatedBy is string && data.updatedBy == request.auth.uid && isValidId(data.updatedBy)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCustomIcon(data, iconId) {
+      return data.keys().hasAll(['iconId', 'targetKey', 'labelAr', 'labelEn', 'iconUrl', 'updatedBy', 'updatedAt'])
+        && data.keys().hasOnly(['iconId', 'targetKey', 'labelAr', 'labelEn', 'iconUrl', 'updatedBy', 'updatedAt'])
+        && data.iconId is string && data.iconId == iconId && isValidId(data.iconId)
+        && data.targetKey is string && data.targetKey.size() >= 1 && data.targetKey.size() <= 80 && data.targetKey.matches('^[a-zA-Z0-9_.:-]+$')
+        && data.labelAr is string && data.labelAr.size() >= 1 && data.labelAr.size() <= 80
+        && data.labelEn is string && data.labelEn.size() >= 1 && data.labelEn.size() <= 80
+        && data.iconUrl is string && data.iconUrl.size() >= 1 && data.iconUrl.size() <= 400000
+        && (
+          data.iconUrl == 'none'
+          || data.iconUrl.matches('^/.*')
+          || data.iconUrl.matches('^https://.*')
+          || data.iconUrl.matches('^data:image/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$')
+        )
         && data.updatedBy is string && data.updatedBy == request.auth.uid && isValidId(data.updatedBy)
         && data.updatedAt is timestamp;
     }
@@ -250,7 +282,7 @@ service cloud.firestore {
       return data.keys().hasAll(['uid', 'dateKey', 'pointsUsed', 'updatedAt'])
         && data.keys().hasOnly(['uid', 'dateKey', 'pointsUsed', 'updatedAt'])
         && data.uid is string && data.uid == uid && isValidId(data.uid)
-        && data.dateKey is string && data.dateKey == dateKey && dateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.dateKey is string && data.dateKey == dateKey && dateKey.matches('^([0-9]{4}-[0-9]{2}-[0-9]{2}|current)$')
         && data.pointsUsed is int && data.pointsUsed >= 0 && data.pointsUsed <= 10
         && data.updatedAt is timestamp;
     }
@@ -272,8 +304,8 @@ service cloud.firestore {
         && data.userEmail is string && data.userEmail.size() <= 160
         && data.category in ['technical', 'quran_audio', 'prayer_notifications', 'account_sync', 'suggestion']
         && data.title is string && data.title.size() >= 3 && data.title.size() <= 160
-        && data.description is string && data.description.size() >= 120 && data.description.size() <= 5000
-        && data.wordCount is int && data.wordCount >= 50 && data.wordCount <= 2000
+        && data.description is string && data.description.size() >= 50 && data.description.size() <= 5000
+        && data.wordCount is int && data.wordCount >= 1 && data.wordCount <= 2000
         && data.status in ['open', 'answered', 'closed']
         && data.lastMessagePreview is string && data.lastMessagePreview.size() <= 240
         && data.lastSenderRole in ['user', 'admin']
@@ -393,7 +425,10 @@ service cloud.firestore {
           && isValidAiQuota(incoming(), uid, dateKey)
           && incoming().uid == existing().uid
           && incoming().dateKey == existing().dateKey
-          && incoming().pointsUsed >= existing().pointsUsed
+          && (
+            incoming().pointsUsed >= existing().pointsUsed
+            || request.time >= existing().updatedAt + duration.value(17, 'h')
+          )
           && incoming().updatedAt == request.time
           && incoming().diff(existing()).affectedKeys().hasOnly(['pointsUsed', 'updatedAt']);
         allow delete: if false;
@@ -454,6 +489,22 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly(['photoUrl', 'updatedBy', 'updatedAt']);
       allow delete: if isValidId(reciterId) && isAdmin();
+    }
+
+    match /customIcons/{iconId} {
+      allow get: if isValidId(iconId);
+      allow list: if resource.data.iconId is string;
+      allow create: if isValidId(iconId)
+        && isAdmin()
+        && isValidCustomIcon(incoming(), iconId)
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(iconId)
+        && isAdmin()
+        && isValidCustomIcon(incoming(), iconId)
+        && incoming().iconId == existing().iconId
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['targetKey', 'labelAr', 'labelEn', 'iconUrl', 'updatedBy', 'updatedAt']);
+      allow delete: if isValidId(iconId) && isAdmin();
     }
 
     match /visits/{visitId} {
