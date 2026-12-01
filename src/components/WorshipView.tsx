@@ -21,18 +21,24 @@ import {
   clearPrayerBoardNotification,
   enableOsPrayerBoard,
   formatFullCountdown,
+  getCurrentPrePrayerReadiness,
   getPrayerBackgroundSupportInfo,
   getPrayerLabel,
   isBackgroundKeepAliveEnabled,
   isOsPrayerBoardEnabled,
   isPrayerAudioPlaying,
+  isPrePrayerReminderEnabled,
   PRAYER_AUDIO_EVENT,
   PRAYER_BG_STATUS_EVENT,
+  PRAYER_PREP_SETTING_CHANGED_EVENT,
+  PrePrayerReminderDetail,
   setBackgroundKeepAliveEnabled,
   setOsPrayerBoardEnabled,
+  setPrePrayerReminderEnabled,
   stopPrayerAlertSound,
   syncPrayerNotificationsSchedule,
   testPrayerNotificationSound,
+  testPrePrayerReminder,
 } from '../services/prayerNotificationService';
 import { AthanSoundManager } from './AthanSoundManager';
 import {
@@ -119,6 +125,8 @@ export const WorshipView: React.FC<WorshipViewProps> = ({
   const [beadPulse, setBeadPulse] = useState(false);
 
   const [osNotifEnabled, setOsNotifEnabled] = useState(() => isOsPrayerBoardEnabled());
+  const [prepReminderOn, setPrepReminderOn] = useState(() => isPrePrayerReminderEnabled());
+  const [prepPreview, setPrepPreview] = useState<PrePrayerReminderDetail | null>(null);
   const [notifFeedback, setNotifFeedback] = useState<string | null>(null);
   const [audioPlaying, setAudioPlaying] = useState(() => isPrayerAudioPlaying());
   const [keepAliveOn, setKeepAliveOn] = useState(() => isBackgroundKeepAliveEnabled());
@@ -198,11 +206,16 @@ export const WorshipView: React.FC<WorshipViewProps> = ({
       setKeepAliveOn(isBackgroundKeepAliveEnabled());
       setBgInfo(getPrayerBackgroundSupportInfo());
     };
+    const onPrepSettingChanged = () => {
+      setPrepReminderOn(isPrePrayerReminderEnabled());
+    };
     window.addEventListener(PRAYER_AUDIO_EVENT, onAudioState);
     window.addEventListener(PRAYER_BG_STATUS_EVENT, onBgStatus);
+    window.addEventListener(PRAYER_PREP_SETTING_CHANGED_EVENT, onPrepSettingChanged);
     return () => {
       window.removeEventListener(PRAYER_AUDIO_EVENT, onAudioState);
       window.removeEventListener(PRAYER_BG_STATUS_EVENT, onBgStatus);
+      window.removeEventListener(PRAYER_PREP_SETTING_CHANGED_EVENT, onPrepSettingChanged);
     };
   }, []);
 
@@ -222,6 +235,12 @@ export const WorshipView: React.FC<WorshipViewProps> = ({
   const schedule = useMemo(() => {
     return calculatePrayerSchedule(location.lat, location.lng, location.method, new Date(nowMs));
   }, [location, Math.floor(nowMs / 1000)]);
+
+  const livePrepReminder = useMemo(() => {
+    return getCurrentPrePrayerReadiness(lang, nowMs);
+  }, [lang, Math.floor(nowMs / 15000), prepReminderOn, location]);
+
+  const activePrepPreview = prepPreview || livePrepReminder;
 
   const requestLocation = async () => {
     setLocating(true);
@@ -634,8 +653,93 @@ export const WorshipView: React.FC<WorshipViewProps> = ({
               </div>
             )}
 
-            {/* Prayer Notification Sound Library, Custom Upload & Flip-to-Silence */}
-            <div className="rounded-2xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/15 px-3.5 py-3 space-y-3">
+            {/* Organized Prayer Readiness & Sound Controls */}
+            <div className="rounded-2xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/15 px-3.5 py-3.5 space-y-3.5">
+              {/* Pre-Prayer Readiness Reminders (30m & 19m before Prayer) */}
+              <div className="space-y-2.5 pb-3 border-b border-[#0f6b4f]/10">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="space-y-0.5">
+                    <p className="text-xs font-bold text-[#0f6b4f] dark:text-[#c9a44c]">
+                      {lang === 'ar'
+                        ? 'تذكير الاستعداد للصلاة (قبل ٣٠ و١٩ دقيقة)'
+                        : 'Pre-Prayer Readiness Alerts (30 & 19 min before)'}
+                    </p>
+                    <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f]">
+                      {lang === 'ar'
+                        ? 'ينبّهك بعبارة «اقتربت الصلاة» مع اسم الصلاة والدعاء المأثور للاستعداد والوضوء.'
+                        : 'Notifies you with the prayer name and authentic dua before prayer time.'}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = !prepReminderOn;
+                      setPrePrayerReminderEnabled(next);
+                      setPrepReminderOn(next);
+                      void syncPrayerNotificationsSchedule(lang);
+                    }}
+                    className={`min-h-[34px] px-3.5 rounded-full text-xs font-bold border transition-colors whitespace-nowrap ${
+                      prepReminderOn
+                        ? 'bg-[#0f6b4f] border-[#0f6b4f] text-white'
+                        : 'bg-white/90 dark:bg-[#13201b] border-[#0f6b4f]/25 text-[#5c6862] dark:text-[#98a69f]'
+                    }`}
+                  >
+                    {prepReminderOn
+                      ? lang === 'ar'
+                        ? 'مفعّل'
+                        : 'Enabled'
+                      : lang === 'ar'
+                      ? 'متوقف'
+                      : 'Paused'}
+                  </button>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const detail = await testPrePrayerReminder(lang, 30);
+                      setPrepPreview(detail);
+                    }}
+                    className="min-h-[32px] px-3 rounded-full border border-[#0f6b4f]/25 bg-white/90 dark:bg-[#13201b] text-[11px] font-bold text-[#0f6b4f] dark:text-[#c9a44c] hover:border-[#0f6b4f] transition-colors"
+                  >
+                    {lang === 'ar' ? 'تجربة تنبيه ٣٠ دقيقة' : 'Preview 30m Alert'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const detail = await testPrePrayerReminder(lang, 19);
+                      setPrepPreview(detail);
+                    }}
+                    className="min-h-[32px] px-3 rounded-full border border-[#c9a44c]/45 bg-[#c9a44c]/12 text-[11px] font-bold text-[#0f6b4f] dark:text-[#e6c773] hover:bg-[#c9a44c]/22 transition-colors"
+                  >
+                    {lang === 'ar' ? 'تجربة تنبيه ١٩ دقيقة' : 'Preview 19m Alert'}
+                  </button>
+                </div>
+
+                {activePrepPreview && (
+                  <div className="rounded-xl border border-[#c9a44c]/45 bg-white/90 dark:bg-[#13201b] px-3.5 py-2.5 space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-xs font-bold text-[#0f6b4f] dark:text-[#c9a44c]">
+                        {activePrepPreview.headline}
+                      </p>
+                      {prepPreview && (
+                        <button
+                          type="button"
+                          onClick={() => setPrepPreview(null)}
+                          className="text-[10px] font-semibold text-[#5c6862] hover:text-[#0f6b4f]"
+                        >
+                          {lang === 'ar' ? 'إخفاء' : 'Hide'}
+                        </button>
+                      )}
+                    </div>
+                    <p className="text-xs font-semibold text-[#17211d] dark:text-[#ede7da] leading-relaxed">
+                      {lang === 'ar' ? `الدعاء: «${activePrepPreview.dua}»` : `Dua: "${activePrepPreview.dua}"`}
+                    </p>
+                  </div>
+                )}
+              </div>
+
               <AthanSoundManager lang={lang} />
 
               <div className="pt-2 border-t border-[#0f6b4f]/10 flex flex-wrap items-center justify-between gap-2">
@@ -682,8 +786,8 @@ export const WorshipView: React.FC<WorshipViewProps> = ({
                   {bgInfo.isNative ? (
                     <span className="font-semibold text-[#0f6b4f] dark:text-[#34d399]">
                       {lang === 'ar'
-                        ? `منبّه أندرويد التلقائي نشط: تم جدولة ${formatNumber(bgInfo.scheduledCount, lang)} أذاناً للعمل حتى عند إغلاق التطبيق`
-                        : `Native Android Alarms Active: ${bgInfo.scheduledCount} prayers scheduled offline`}
+                        ? `منبّه أندرويد التلقائي نشط: تم جدولة ${formatNumber(bgInfo.scheduledCount, lang)} تنبيه وأذان للعمل حتى عند إغلاق التطبيق`
+                        : `Native Android Alarms Active: ${bgInfo.scheduledCount} prayers & reminders scheduled offline`}
                     </span>
                   ) : (
                     <span>

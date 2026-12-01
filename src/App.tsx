@@ -79,7 +79,9 @@ import { buildSurahAudioUrl, extractRadioReciterHint, fetchReciters, resolveAudi
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { AuthFlow } from './components/AuthFlow';
 import { LaunchSplash } from './components/LaunchSplash';
-import { AuthActionModal, PendingAuthAction } from './components/AuthActionModal';
+import { AuthActionPage, AuthActionPageState } from './components/AuthActionPage';
+import { AppDownloadPage } from './components/AppDownloadPage';
+import { AppBackdrop } from './components/AppBackdrop';
 import { HomeView } from './components/HomeView';
 import { MushafView } from './components/MushafView';
 import { ListenView } from './components/ListenView';
@@ -93,9 +95,10 @@ import { PrayerNotificationBoard } from './components/PrayerNotificationBoard';
 import { PrivacyPolicyView } from './components/PrivacyPolicyView';
 import { NourAiAssistantModal } from './components/NourAiAssistantModal';
 import { MobileGoogleAuthBridge } from './components/MobileGoogleAuthBridge';
-import { shareNourApp } from './utils/shareApp';
+import { NOUR_SHARE_FEEDBACK_EVENT, shareNourApp } from './utils/shareApp';
 import {
   checkAndNotifyExactPrayerTime,
+  getCurrentPrePrayerReadiness,
   getNotificationPermissionState,
   initPrayerNotificationListeners,
   isBackgroundKeepAliveEnabled,
@@ -107,7 +110,10 @@ import {
   PRAYER_AUDIO_EVENT,
   PRAYER_FLIP_SETTING_CHANGED_EVENT,
   PRAYER_FLIP_STOPPED_EVENT,
+  PRAYER_PREP_SETTING_CHANGED_EVENT,
+  PRAYER_PREP_TRIGGERED_EVENT,
   PRAYER_SOUND_CHANGED_EVENT,
+  PrePrayerReminderDetail,
   pushPrayerBoardNotification,
   setBackgroundKeepAliveEnabled,
   setFlipToSilenceEnabled,
@@ -130,8 +136,10 @@ import {
 import { LOCATION_UPDATED_EVENT } from './services/worshipService';
 import {
   applyRouteDocumentMeta,
+  getAuthRouteActionKind,
   getTabDefaultPath,
   isAdminRoutePath,
+  isDownloadRoutePath,
   matchPublicRoute,
   normalizePathname,
 } from './utils/seoRoutes';
@@ -155,32 +163,6 @@ interface AccountDataBundle {
   bookmarks: VerseBookmark[];
   memorization: MemorizationItem[];
   favoriteRadios: FavoriteRadio[];
-}
-
-function AppBackdrop({ appearance }: { appearance: AppAppearance }) {
-  if (appearance.backgroundType === 'none' || !appearance.backgroundUrl) return null;
-  const isDefaultMosque = appearance.backgroundType === 'default_mosque';
-  const safeOpacity = Math.min(0.14, Math.max(0.04, appearance.backgroundOpacity ?? 0.12));
-  const safeBlur = Math.max(2, appearance.backgroundBlur ?? 2);
-  return (
-    <div className="fixed inset-0 z-0 pointer-events-none select-none overflow-hidden" aria-hidden="true">
-      <img
-        src={appearance.backgroundUrl}
-        alt=""
-        referrerPolicy="no-referrer"
-        style={{
-          opacity: safeOpacity,
-          filter: `blur(${safeBlur}px)`,
-        }}
-        className={`w-full h-full ${
-          isDefaultMosque
-            ? 'object-contain object-bottom mx-auto mix-blend-multiply dark:mix-blend-screen'
-            : 'object-cover object-center'
-        }`}
-      />
-      <div className="absolute inset-0 bg-[#f7f3ea]/35 dark:bg-[#0b1411]/45" />
-    </div>
-  );
 }
 
 function createDefaultProfile(lang: Language, theme: ThemeMode, uid = 'guest', isGuest = true): UserProfile {
@@ -260,7 +242,10 @@ function NourRoot() {
   const [showLaunchSplash, setShowLaunchSplash] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
     if (isAdminRoutePath(window.location.pathname, window.location.hash)) return false;
+    if (isDownloadRoutePath(window.location.pathname)) return false;
+    if (getAuthRouteActionKind(window.location.pathname)) return false;
     const params = new URLSearchParams(window.location.search);
+    if (params.get('download') === 'apk') return false;
     const mode = params.get('mode');
     if ((mode === 'verifyEmail' || mode === 'resetPassword') && params.get('oobCode')) return false;
     return true;
@@ -275,10 +260,19 @@ function NourRoot() {
     if (typeof window === 'undefined') return false;
     return normalizePathname(window.location.pathname) === '/privacy-policy';
   });
+  const [isDownloadRoute, setIsDownloadRoute] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return (
+      isDownloadRoutePath(window.location.pathname) ||
+      new URLSearchParams(window.location.search).get('download') === 'apk'
+    );
+  });
   const [isNotFoundRoute, setIsNotFoundRoute] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
     if (isAdminRoutePath(window.location.pathname, window.location.hash)) return false;
     if (normalizePathname(window.location.pathname) === '/privacy-policy') return false;
+    if (isDownloadRoutePath(window.location.pathname)) return false;
+    if (getAuthRouteActionKind(window.location.pathname)) return false;
     return !matchPublicRoute(window.location.pathname);
   });
   const [activeTab, setActiveTab] = useState<AppTab>(() => {
@@ -317,9 +311,14 @@ function NourRoot() {
   const [showPrayerBoard, setShowPrayerBoard] = useState<boolean>(() => isInAppPrayerBoardVisible());
   const [athanPlaying, setAthanPlaying] = useState<boolean>(() => isPrayerAudioPlaying());
   const [athanAlertLabel, setAthanAlertLabel] = useState<string | null>(null);
+  const [prePrayerReminder, setPrePrayerReminder] = useState<PrePrayerReminderDetail | null>(() =>
+    getCurrentPrePrayerReadiness(lang)
+  );
+  const [dismissedPrepKey, setDismissedPrepKey] = useState<string | null>(null);
+  const [shareToastUrl, setShareToastUrl] = useState<string | null>(null);
   const [flipToSilenceOn, setFlipToSilenceOn] = useState<boolean>(() => isFlipToSilenceEnabled());
   const [flipStoppedNotice, setFlipStoppedNotice] = useState(false);
-  const [pendingAuthAction, setPendingAuthAction] = useState<PendingAuthAction>(null);
+  const [pendingAuthAction, setPendingAuthAction] = useState<AuthActionPageState>(null);
   const [authInitialMode, setAuthInitialMode] = useState<'login' | 'signup'>('login');
   const [googleRedirectError, setGoogleRedirectError] = useState<string | null>(null);
   const [resetPrefillEmail, setResetPrefillEmail] = useState<string>('');
@@ -401,20 +400,37 @@ function NourRoot() {
     writeUserScoped(accountBundle.profile.uid, 'state_v2', accountBundle);
   }, [accountBundle]);
 
-  // Sync route state & SEO meta tags on URL navigation (public routes, /admin, privacy policy, and 404)
+  // Sync route state & SEO meta tags on URL navigation (public routes, /admin, /download, /reset-password, /verify-email, privacy policy, and 404)
   useEffect(() => {
     const syncRoute = () => {
       const path = window.location.pathname;
       const hash = window.location.hash;
+      const params = new URLSearchParams(window.location.search);
       const normPath = normalizePathname(path);
       const isPrivacy = normPath === '/privacy-policy';
+      const dlRoute = isDownloadRoutePath(path) || params.get('download') === 'apk';
+      const authKind = getAuthRouteActionKind(path);
       const admin = isAdminRoutePath(path, hash);
-      const matched = admin || isPrivacy ? null : matchPublicRoute(path);
-      const notFound = !admin && !isPrivacy && !matched;
+      const matched = admin || isPrivacy || dlRoute || authKind ? null : matchPublicRoute(path);
+      const notFound = !admin && !isPrivacy && !dlRoute && !authKind && !matched;
       setIsAdminRoute(admin);
       setIsPrivacyPolicyRoute(isPrivacy);
+      setIsDownloadRoute(dlRoute);
       setIsNotFoundRoute(notFound);
       setIsTafsirRoute(normPath === '/tafsir');
+
+      const queryMode = params.get('mode');
+      const oobCode = params.get('oobCode') || undefined;
+      if (queryMode === 'verifyEmail' || queryMode === 'resetPassword') {
+        setPendingAuthAction({
+          kind: queryMode,
+          oobCode,
+          email: params.get('email') || undefined,
+        });
+      } else if (authKind === 'verifyEmail' || authKind === 'resetPassword') {
+        setPendingAuthAction({ kind: authKind });
+      }
+
       if (matched) {
         setActiveTab(matched.tab);
         if (matched.path === '/adhkar') {
@@ -436,12 +452,13 @@ function NourRoot() {
 
   useEffect(() => {
     applyRouteDocumentMeta(window.location.pathname, isAdminRoute, isNotFoundRoute);
-  }, [activeTab, isAdminRoute, isNotFoundRoute]);
+  }, [activeTab, isAdminRoute, isNotFoundRoute, isDownloadRoute, pendingAuthAction]);
 
   const navigateToTab = useCallback((tab: AppTab, targetPath?: string) => {
     const nextPath = targetPath || getTabDefaultPath(tab);
     setIsAdminRoute(false);
     setIsPrivacyPolicyRoute(false);
+    setIsDownloadRoute(false);
     setIsNotFoundRoute(false);
     setMoreDrawerOpen(false);
     setIsTafsirRoute(nextPath === '/tafsir');
@@ -716,6 +733,22 @@ function NourRoot() {
     return () => window.clearTimeout(tmr);
   }, [verifyCooldown]);
 
+  // Share link clipboard feedback toast
+  useEffect(() => {
+    let timer: number | null = null;
+    const onShareFeedback = (e: Event) => {
+      const url = (e as CustomEvent<{ url?: string }>).detail?.url || 'https://nouralqran.vercel.app/download';
+      setShareToastUrl(url);
+      if (timer !== null) window.clearTimeout(timer);
+      timer = window.setTimeout(() => setShareToastUrl(null), 3500);
+    };
+    window.addEventListener(NOUR_SHARE_FEEDBACK_EVENT, onShareFeedback);
+    return () => {
+      window.removeEventListener(NOUR_SHARE_FEEDBACK_EVENT, onShareFeedback);
+      if (timer !== null) window.clearTimeout(timer);
+    };
+  }, []);
+
   // Parse Firebase Action Links (?mode=verifyEmail|resetPassword&oobCode=... or ?nourAuth=1)
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -754,7 +787,7 @@ function NourRoot() {
     }
   }, [lang]);
 
-  // Unlock Web Audio cleanly on first user interaction + run background prayer scheduling & OS notifications
+  // Unlock Web Audio cleanly on first user interaction + run background prayer scheduling, readiness alerts & OS notifications
   useEffect(() => {
     if (stage !== 'app') return;
 
@@ -763,8 +796,13 @@ function NourRoot() {
     const handleUnlock = () => unlockPrayerAudio();
     window.addEventListener('pointerdown', handleUnlock, { once: true, passive: true });
 
+    const refreshPrePrayerReadiness = () => {
+      setPrePrayerReminder(getCurrentPrePrayerReadiness(lang));
+    };
+
     const syncExactPrayer = () => {
       void checkAndNotifyExactPrayerTime(lang);
+      refreshPrePrayerReadiness();
     };
     const syncOsPrayerBoard = () => {
       if (
@@ -777,6 +815,7 @@ function NourRoot() {
     const resyncSchedule = () => {
       void syncPrayerNotificationsSchedule(lang);
       syncOsPrayerBoard();
+      refreshPrePrayerReadiness();
     };
 
     const onAudioState = (e: Event) => {
@@ -790,6 +829,16 @@ function NourRoot() {
     const onAthanTriggered = (e: Event) => {
       const label = (e as CustomEvent<{ label?: string }>).detail?.label;
       if (label) setAthanAlertLabel(label);
+    };
+    const onPrepTriggered = (e: Event) => {
+      const detail = (e as CustomEvent<PrePrayerReminderDetail>).detail;
+      if (detail) {
+        setDismissedPrepKey(null);
+        setPrePrayerReminder(detail);
+      }
+    };
+    const onPrepSettingChanged = () => {
+      refreshPrePrayerReadiness();
     };
     let flipNoticeTimer: number | null = null;
     const onFlipStopped = () => {
@@ -813,6 +862,8 @@ function NourRoot() {
 
     window.addEventListener(PRAYER_AUDIO_EVENT, onAudioState);
     window.addEventListener(PRAYER_ATHAN_TRIGGERED_EVENT, onAthanTriggered);
+    window.addEventListener(PRAYER_PREP_TRIGGERED_EVENT, onPrepTriggered);
+    window.addEventListener(PRAYER_PREP_SETTING_CHANGED_EVENT, onPrepSettingChanged);
     window.addEventListener(PRAYER_FLIP_STOPPED_EVENT, onFlipStopped);
     window.addEventListener(PRAYER_FLIP_SETTING_CHANGED_EVENT, onFlipSettingChanged);
     window.addEventListener(LOCATION_UPDATED_EVENT, resyncSchedule);
@@ -832,6 +883,8 @@ function NourRoot() {
       window.removeEventListener('pointerdown', handleUnlock);
       window.removeEventListener(PRAYER_AUDIO_EVENT, onAudioState);
       window.removeEventListener(PRAYER_ATHAN_TRIGGERED_EVENT, onAthanTriggered);
+      window.removeEventListener(PRAYER_PREP_TRIGGERED_EVENT, onPrepTriggered);
+      window.removeEventListener(PRAYER_PREP_SETTING_CHANGED_EVENT, onPrepSettingChanged);
       window.removeEventListener(PRAYER_FLIP_STOPPED_EVENT, onFlipStopped);
       window.removeEventListener(PRAYER_FLIP_SETTING_CHANGED_EVENT, onFlipSettingChanged);
       window.removeEventListener(LOCATION_UPDATED_EVENT, resyncSchedule);
@@ -1954,6 +2007,49 @@ function NourRoot() {
     );
   }
 
+  if (pendingAuthAction) {
+    return (
+      <AuthActionPage
+        action={pendingAuthAction}
+        lang={lang}
+        theme={theme}
+        navIcons={navIcons}
+        customIcons={customIcons}
+        onToggleLang={toggleLanguage}
+        onToggleTheme={toggleTheme}
+        onClose={() => {
+          setPendingAuthAction(null);
+          if (typeof window !== 'undefined' && getAuthRouteActionKind(window.location.pathname)) {
+            window.history.replaceState(null, '', '/');
+            applyRouteDocumentMeta('/', false, false);
+          }
+        }}
+        onVerified={async () => {
+          await handleRefreshVerification(true);
+        }}
+        onResetSuccess={(email) => {
+          setResetPrefillEmail(email);
+        }}
+      />
+    );
+  }
+
+  if (isDownloadRoute) {
+    return (
+      <AppDownloadPage
+        lang={lang}
+        appDownloadConfig={appDownloadConfig}
+        downloadingApp={downloadingApp}
+        downloadAppProgress={downloadAppProgress}
+        downloadAppError={downloadAppError}
+        navIcons={navIcons}
+        customIcons={customIcons}
+        onDownloadApp={() => void handleDownloadAndroidApp()}
+        onEnterWebApp={() => navigateToTab('home', '/')}
+      />
+    );
+  }
+
   const handleApplyAppUpdateNow = async () => {
     setUpdatingAppNow(true);
     try {
@@ -2119,6 +2215,9 @@ function NourRoot() {
             onToggleTheme={toggleTheme}
             onChangeStage={setStage}
             onGuestContinue={handleGuestContinue}
+            onOpenPasswordResetPage={(prefillEmail) => {
+              setPendingAuthAction({ kind: 'resetPassword', email: prefillEmail });
+            }}
             onOpenPrivacyPolicy={() => {
               if (typeof window !== 'undefined') {
                 window.history.pushState(null, '', '/privacy-policy');
@@ -2131,18 +2230,6 @@ function NourRoot() {
             }}
           />
         </div>
-        <AuthActionModal
-          action={pendingAuthAction}
-          lang={lang}
-          onClose={() => setPendingAuthAction(null)}
-          onVerified={async () => {
-            await handleRefreshVerification(true);
-          }}
-          onResetSuccess={(email) => {
-            setResetPrefillEmail(email);
-            setStage('auth');
-          }}
-        />
       </div>
     );
   }
@@ -2330,7 +2417,7 @@ function NourRoot() {
           </button>
           <button
             type="button"
-            onClick={() => void shareNourApp(lang)}
+            onClick={() => void shareNourApp(lang, appDownloadConfig)}
             className="w-full min-h-[42px] px-3.5 rounded-full border border-[#0f6b4f]/20 bg-[#f7f3ea]/70 dark:bg-[#0b1411]/70 text-xs font-semibold text-[#0f6b4f] dark:text-[#c9a44c] flex items-center justify-center gap-2 hover:bg-[#0f6b4f]/10 transition-colors"
           >
             <Share2 className="w-4 h-4" />
@@ -2593,7 +2680,7 @@ function NourRoot() {
                   <span className="truncate">{lang === 'ar' ? 'المساعد الذكي (عام · أحلام · ديني)' : 'Smart AI Assistant'}</span>
                 </span>
                 <span className="text-[10px] font-semibold opacity-80 shrink-0">
-                  {lang === 'ar' ? '٥ نقاط/يوم' : '5 pts/day'}
+                  {lang === 'ar' ? '١٠ نقاط · ١٧ ساعة' : '10 pts · 17h'}
                 </span>
               </button>
               <a
@@ -2658,7 +2745,7 @@ function NourRoot() {
             <div className="flex items-center gap-2 pt-2 border-t border-[#0f6b4f]/12">
               <button
                 type="button"
-                onClick={() => void shareNourApp(lang)}
+                onClick={() => void shareNourApp(lang, appDownloadConfig)}
                 className="flex-1 min-h-[44px] px-4 rounded-full bg-[#0f6b4f] text-white text-xs font-bold flex items-center justify-center gap-2 hover:bg-[#0a4e39] transition-colors"
               >
                 <Share2 className="w-4 h-4 shrink-0" />
@@ -2715,6 +2802,54 @@ function NourRoot() {
               </button>
             </div>
           )}
+
+          {(() => {
+            if (!prePrayerReminder || athanPlaying) return null;
+            const prepKey = `${prePrayerReminder.prayerKey}_${prePrayerReminder.minutesLeft}`;
+            if (dismissedPrepKey === prepKey) return null;
+            return (
+              <div
+                role="status"
+                className="rounded-2xl border border-[#c9a44c]/60 bg-gradient-to-r from-[#0f6b4f]/12 via-[#c9a44c]/14 to-[#0f6b4f]/10 px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-sm"
+              >
+                <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                  <span className="w-8 h-8 rounded-full bg-[#0f6b4f] text-[#c9a44c] flex items-center justify-center shrink-0 mt-0.5">
+                    <Bell className="w-4 h-4" />
+                  </span>
+                  <div className="space-y-0.5 min-w-0">
+                    <p className="text-xs sm:text-sm font-bold text-[#0f6b4f] dark:text-[#c9a44c]">
+                      {prePrayerReminder.headline}
+                    </p>
+                    <p className="text-xs font-semibold text-[#17211d] dark:text-[#ede7da] leading-relaxed">
+                      {lang === 'ar'
+                        ? `الدعاء: «${prePrayerReminder.dua}»`
+                        : `Dua: "${prePrayerReminder.dua}"`}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setWorshipSectionTab('prayer');
+                      navigateToTab('worship', '/prayer-times');
+                    }}
+                    className="min-h-[34px] px-3.5 rounded-full bg-[#0f6b4f] text-white text-[11px] font-bold hover:bg-[#0a4e39] transition-colors"
+                  >
+                    {lang === 'ar' ? 'مواقيت الصلاة' : 'Prayer Times'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDismissedPrepKey(prepKey)}
+                    aria-label={lang === 'ar' ? 'إغلاق التنبيه' : 'Dismiss reminder'}
+                    className="w-8 h-8 rounded-full flex items-center justify-center text-[#5c6862] hover:bg-[#0f6b4f]/10"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            );
+          })()}
 
           {(athanPlaying || athanAlertLabel) && (
             <div
@@ -2804,9 +2939,17 @@ function NourRoot() {
               <div className="flex flex-wrap items-center gap-2 shrink-0">
                 <button
                   type="button"
+                  onClick={() => setPendingAuthAction({ kind: 'verifyEmail', email: profile.email })}
+                  className="min-h-[38px] px-3.5 py-1.5 rounded-full bg-[#0f6b4f] text-white font-semibold flex items-center gap-1.5 hover:bg-[#0a4e39]"
+                >
+                  <MailCheck className="w-3.5 h-3.5" />
+                  <span>{lang === 'ar' ? 'صفحة تأكيد البريد' : 'Verification Page'}</span>
+                </button>
+                <button
+                  type="button"
                   disabled={checkingVerify}
                   onClick={() => void handleRefreshVerification(false)}
-                  className="min-h-[38px] px-3.5 py-1.5 rounded-full bg-[#0f6b4f] text-white font-semibold flex items-center gap-1.5 hover:bg-[#0a4e39] disabled:opacity-60"
+                  className="min-h-[38px] px-3.5 py-1.5 rounded-full border border-[#0f6b4f]/30 bg-white/80 dark:bg-[#0b1411]/80 font-semibold flex items-center gap-1.5 hover:bg-[#0f6b4f]/10 disabled:opacity-60"
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${checkingVerify ? 'animate-spin' : ''}`} />
                   <span>{lang === 'ar' ? 'تحديث التفعيل' : 'Check Verified'}</span>
@@ -3062,6 +3205,7 @@ function NourRoot() {
                     downloadAppProgress={downloadAppProgress}
                     downloadAppError={downloadAppError}
                     onDownloadApp={handleDownloadAndroidApp}
+                    onOpenAuthActionPage={(action) => setPendingAuthAction(action)}
                     onOpenAdmin={
                       isAdminUser
                         ? () => {
@@ -3348,6 +3492,22 @@ function NourRoot() {
             applyRouteDocumentMeta('/privacy-policy', false, false);
             return;
           }
+          if (norm === '/download') {
+            setIsDownloadRoute(true);
+            setIsPrivacyPolicyRoute(false);
+            setIsAdminRoute(false);
+            setIsNotFoundRoute(false);
+            applyRouteDocumentMeta('/download', false, false);
+            return;
+          }
+          if (norm === '/reset-password') {
+            setPendingAuthAction({ kind: 'resetPassword', email: profile.email });
+            return;
+          }
+          if (norm === '/verify-email') {
+            setPendingAuthAction({ kind: 'verifyEmail', email: profile.email });
+            return;
+          }
           if (norm === '/profile') {
             navigateToTab('profile');
             return;
@@ -3379,17 +3539,20 @@ function NourRoot() {
           navigateToTab('profile');
         }}
       />
-      <AuthActionModal
-        action={pendingAuthAction}
-        lang={lang}
-        onClose={() => setPendingAuthAction(null)}
-        onVerified={async () => {
-          await handleRefreshVerification(true);
-        }}
-        onResetSuccess={(email) => {
-          setResetPrefillEmail(email);
-        }}
-      />
+
+      {shareToastUrl && (
+        <div
+          role="status"
+          className="fixed bottom-20 lg:bottom-6 start-1/2 -translate-x-1/2 z-[70] px-4 py-2.5 rounded-full bg-[#0f6b4f] text-white border border-[#c9a44c]/60 shadow-xl text-xs font-bold flex items-center gap-2 whitespace-nowrap"
+        >
+          <CheckCircle2 className="w-4 h-4 text-[#c9a44c] shrink-0" />
+          <span>
+            {lang === 'ar'
+              ? 'تم نسخ رابط تحميل التطبيق للمشاركة'
+              : 'App download link copied to share'}
+          </span>
+        </div>
+      )}
     </div>
     </>
   );

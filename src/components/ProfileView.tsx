@@ -131,6 +131,7 @@ interface ProfileViewProps {
   navIcons?: NavIconsConfig;
   customIcons?: CustomIconRecord[];
   requestedSubTab?: { tab: 'overview' | 'settings' | 'offline' | 'support'; nonce: number } | null;
+  onOpenAuthActionPage?: (action: { kind: 'verifyEmail' | 'resetPassword'; email?: string }) => void;
 }
 
 export const ProfileView: React.FC<ProfileViewProps> = ({
@@ -163,6 +164,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   navIcons,
   customIcons,
   requestedSubTab,
+  onOpenAuthActionPage,
 }) => {
   const copy = t(lang);
   const [profileTab, setProfileTab] = useState<'overview' | 'settings' | 'offline' | 'support'>('overview');
@@ -587,21 +589,6 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     const next = !notificationsOn;
     setNotificationsOn(next);
     writeUserScoped(profile.uid, 'notif_enabled', next);
-  };
-
-  const handleExportBackup = () => {
-    const payload = {
-      exportedAt: new Date().toISOString(),
-      profile,
-      bookmarks,
-    };
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `nour-backup-${new Date().toISOString().slice(0, 10)}.json`;
-    link.click();
-    URL.revokeObjectURL(url);
   };
 
   return (
@@ -1195,8 +1182,12 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    setAuthMode('forgot');
-                    setAuthNotice(null);
+                    if (onOpenAuthActionPage) {
+                      onOpenAuthActionPage({ kind: 'resetPassword', email: email.trim() });
+                    } else {
+                      setAuthMode('forgot');
+                      setAuthNotice(null);
+                    }
                   }}
                   className="text-xs font-semibold text-[#0f6b4f] dark:text-[#c9a44c] hover:underline"
                 >
@@ -1298,11 +1289,21 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {onOpenAuthActionPage && (
+              <button
+                type="button"
+                onClick={() => onOpenAuthActionPage({ kind: 'verifyEmail', email: profile.email })}
+                className="min-h-[40px] px-4 py-2 rounded-full bg-[#0f6b4f] text-white font-semibold flex items-center gap-1.5 hover:bg-[#0a4e39]"
+              >
+                <MailCheck className="w-3.5 h-3.5" />
+                <span>{lang === 'ar' ? 'صفحة تأكيد البريد' : 'Verification Page'}</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={handleRefreshVerify}
               disabled={checkingVerify}
-              className="min-h-[40px] px-4 py-2 rounded-full bg-[#0f6b4f] text-white font-semibold flex items-center gap-1.5 hover:bg-[#0a4e39] disabled:opacity-60"
+              className="min-h-[40px] px-4 py-2 rounded-full border border-[#0f6b4f]/35 bg-white/80 dark:bg-[#0b1411]/80 font-semibold flex items-center gap-1.5 hover:bg-[#0f6b4f]/10 disabled:opacity-60"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${checkingVerify ? 'animate-spin' : ''}`} />
               <span>{lang === 'ar' ? 'لقد أكدت بريدي' : "I've Verified"}</span>
@@ -1485,23 +1486,6 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       {/* Categorized Settings Tab */}
       {profileTab === 'settings' && (
         <div className="space-y-4">
-          {onOpenAdmin && (
-            <button
-              type="button"
-              onClick={onOpenAdmin}
-              className="w-full min-h-[56px] px-5 rounded-3xl bg-[#c9a44c]/18 border border-[#c9a44c]/45 flex items-center justify-between text-xs font-bold hover:bg-[#c9a44c]/28 transition-colors"
-            >
-              <span className="flex items-center gap-3">
-                <span className="w-9 h-9 rounded-full bg-[#c9a44c]/25 flex items-center justify-center">
-                  <ShieldCheck className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c]" />
-                </span>
-                <span>{lang === 'ar' ? 'لوحة تحكم المشرف · إدارة صور القراء' : 'Admin Dashboard · Manage Reciter Portraits'}</span>
-              </span>
-              <span className="text-[#0f6b4f] dark:text-[#c9a44c]">
-                {lang === 'ar' ? 'فتح' : 'Open'}
-              </span>
-            </button>
-          )}
 
           {/* Group 1: Appearance & Language */}
           <div className="crystal-card rounded-3xl border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-5 sm:p-6 space-y-3">
@@ -1624,26 +1608,12 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             )}
           </div>
 
-          {/* Group 3: Data, Security & Account */}
+          {/* Group 3: App Share, Security & Account */}
           <div className="crystal-card rounded-3xl border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-5 sm:p-6 space-y-3">
             <h3 className="text-sm font-bold text-[#0f6b4f] dark:text-[#c9a44c] flex items-center gap-2">
               <KeyRound className="w-4 h-4" />
-              <span>{lang === 'ar' ? 'البيانات والأمان والحساب' : 'Data, Security & Account'}</span>
+              <span>{lang === 'ar' ? 'مشاركة التطبيق والأمان والحساب' : 'Share App, Security & Account'}</span>
             </h3>
-
-            <button
-              type="button"
-              onClick={handleExportBackup}
-              className="w-full min-h-[52px] px-4 rounded-2xl bg-[#f7f3ea]/75 dark:bg-[#0b1411]/75 flex items-center justify-between text-xs font-semibold hover:bg-[#0f6b4f]/8 transition-colors"
-            >
-              <span className="flex items-center gap-3">
-                <span className="w-8 h-8 rounded-full bg-[#0f6b4f]/12 flex items-center justify-center">
-                  <Download className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c]" />
-                </span>
-                <span>{copy.backupExport}</span>
-              </span>
-              <span>JSON</span>
-            </button>
 
             {!Capacitor.isNativePlatform() &&
               appDownloadConfig &&
@@ -1697,14 +1667,14 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
             <button
               type="button"
-              onClick={() => void shareNourApp(lang)}
+              onClick={() => void shareNourApp(lang, appDownloadConfig)}
               className="w-full min-h-[52px] px-4 rounded-2xl bg-[#f7f3ea]/75 dark:bg-[#0b1411]/75 flex items-center justify-between text-xs font-semibold hover:bg-[#0f6b4f]/8 transition-colors"
             >
               <span className="flex items-center gap-3">
                 <span className="w-8 h-8 rounded-full bg-[#0f6b4f]/12 flex items-center justify-center">
                   <Share2 className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c]" />
                 </span>
-                <span>{lang === 'ar' ? 'مشاركة تطبيق نور' : 'Share Nour App'}</span>
+                <span>{lang === 'ar' ? 'مشاركة تطبيق نور (ملف الموقع)' : 'Share Nour App (Website File)'}</span>
               </span>
               <span className="text-[#0f6b4f] dark:text-[#c9a44c]">
                 {lang === 'ar' ? 'مشاركة' : 'Share'}
@@ -1731,8 +1701,14 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             {!profile.isGuest && profile.email && (
               <button
                 type="button"
-                disabled={sendingReset || resetCooldown > 0}
-                onClick={() => void handleSendProfilePasswordReset()}
+                disabled={!onOpenAuthActionPage && (sendingReset || resetCooldown > 0)}
+                onClick={() => {
+                  if (onOpenAuthActionPage) {
+                    onOpenAuthActionPage({ kind: 'resetPassword', email: profile.email });
+                  } else {
+                    void handleSendProfilePasswordReset();
+                  }
+                }}
                 className="w-full min-h-[52px] px-4 rounded-2xl bg-[#f7f3ea]/75 dark:bg-[#0b1411]/75 flex items-center justify-between text-xs font-semibold hover:bg-[#0f6b4f]/8 disabled:opacity-60 transition-colors"
               >
                 <span className="flex items-center gap-3">
@@ -1748,7 +1724,11 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   </span>
                 </span>
                 <span className="text-[#0f6b4f] dark:text-[#c9a44c]">
-                  {resetCooldown > 0
+                  {onOpenAuthActionPage
+                    ? lang === 'ar'
+                      ? 'فتح الصفحة'
+                      : 'Open Page'
+                    : resetCooldown > 0
                     ? lang === 'ar'
                       ? `أُرسل (${resetCooldown}ث)`
                       : `Sent (${resetCooldown}s)`

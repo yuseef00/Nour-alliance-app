@@ -127,6 +127,29 @@ async function scheduleTimestampTriggers(payload) {
       // Trigger scheduling may not be permitted in current browser profile
     }
   }
+
+  if (Array.isArray(payload.prepItems)) {
+    for (const prep of payload.prepItems) {
+      if (prep.timestamp <= now + 5000 || prep.timestamp > maxHorizon) continue;
+      try {
+        await self.registration.showNotification(prep.title, {
+          body: prep.body,
+          icon: '/pwa-192x192.png',
+          badge: '/pwa-192x192.png',
+          tag: `nour-prayer-trigger-${prep.stamp}`,
+          showTrigger: new self.TimestampTrigger(prep.timestamp),
+          silent: !payload.soundEnabled,
+          renotify: true,
+          vibrate: [180, 90, 180],
+          dir: isAr ? 'rtl' : 'ltr',
+          lang: isAr ? 'ar' : 'en',
+          data: { url: '/prayer-times' },
+        });
+      } catch {
+        // Ignore trigger permission warnings
+      }
+    }
+  }
 }
 
 async function checkBackgroundPrayersNow() {
@@ -137,6 +160,28 @@ async function checkBackgroundPrayersNow() {
   const isAr = payload.lang === 'ar';
   const notified = (await readSwState(NOTIFIED_STAMPS_KEY)) || {};
   let changed = false;
+
+  if (Array.isArray(payload.prepItems)) {
+    for (const prep of payload.prepItems) {
+      const prepDiff = now - prep.timestamp;
+      if (prepDiff >= 0 && prepDiff < 120000 && !notified[prep.stamp]) {
+        notified[prep.stamp] = now;
+        changed = true;
+        await self.registration.showNotification(prep.title, {
+          body: prep.body,
+          icon: '/pwa-192x192.png',
+          badge: '/pwa-192x192.png',
+          tag: `nour-prayer-prep-${prep.stamp}`,
+          silent: !payload.soundEnabled,
+          renotify: true,
+          vibrate: [180, 90, 180],
+          dir: isAr ? 'rtl' : 'ltr',
+          lang: isAr ? 'ar' : 'en',
+          data: { url: '/prayer-times' },
+        });
+      }
+    }
+  }
 
   for (const item of payload.items) {
     const diffMs = now - item.timestamp;
@@ -168,10 +213,10 @@ async function checkBackgroundPrayersNow() {
   }
 
   if (changed) {
-    // Keep only recent 30 stamps
+    // Keep only recent 40 stamps
     const entries = Object.entries(notified)
       .sort((a, b) => Number(b[1]) - Number(a[1]))
-      .slice(0, 30);
+      .slice(0, 40);
     await writeSwState(NOTIFIED_STAMPS_KEY, Object.fromEntries(entries));
   }
 

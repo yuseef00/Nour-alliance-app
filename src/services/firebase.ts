@@ -118,7 +118,11 @@ export async function waitForPendingSignUp(): Promise<void> {
   }
 }
 
-function buildActionCodeSettings(lang: Language, originOverride?: string): ActionCodeSettings {
+function buildActionCodeSettings(
+  lang: Language,
+  originOverride?: string,
+  handleCodeInApp = true
+): ActionCodeSettings {
   const isLocalOrNative =
     Capacitor.isNativePlatform() ||
     (typeof window !== 'undefined' &&
@@ -129,8 +133,8 @@ function buildActionCodeSettings(lang: Language, originOverride?: string): Actio
       ? window.location.origin
       : PRODUCTION_SITE_ORIGIN);
   return {
-    url: `${origin}/?nourAuth=1&lang=${lang}`,
-    handleCodeInApp: false,
+    url: `${origin}/auth/action?lang=${lang}`,
+    handleCodeInApp,
   };
 }
 
@@ -139,33 +143,39 @@ async function runEmailActionWithBranding(
   sender: (settings?: ActionCodeSettings) => Promise<void>
 ): Promise<void> {
   auth.languageCode = lang === 'en' ? 'en' : 'ar';
-  try {
-    await sender(buildActionCodeSettings(lang));
-  } catch (err) {
+  const isUriRejection = (err: unknown) => {
     const code = (err as { code?: string })?.code || '';
     const msg = err instanceof Error ? err.message : String(err);
-    if (
+    return (
       code === 'auth/unauthorized-continue-uri' ||
       code === 'auth/invalid-continue-uri' ||
+      code === 'auth/missing-continue-uri' ||
       msg.includes('unauthorized-continue-uri') ||
       msg.includes('invalid-continue-uri')
-    ) {
+    );
+  };
+
+  try {
+    await sender(buildActionCodeSettings(lang, undefined, true));
+  } catch (err) {
+    if (isUriRejection(err)) {
       try {
-        await sender(buildActionCodeSettings(lang, PRODUCTION_SITE_ORIGIN));
+        await sender(buildActionCodeSettings(lang, PRODUCTION_SITE_ORIGIN, true));
         return;
-      } catch (fallbackErr) {
-        const fallbackCode = (fallbackErr as { code?: string })?.code || '';
-        const fallbackMsg = fallbackErr instanceof Error ? fallbackErr.message : String(fallbackErr);
-        if (
-          fallbackCode === 'auth/unauthorized-continue-uri' ||
-          fallbackCode === 'auth/invalid-continue-uri' ||
-          fallbackMsg.includes('unauthorized-continue-uri') ||
-          fallbackMsg.includes('invalid-continue-uri')
-        ) {
-          await sender(undefined);
-          return;
+      } catch (prodInAppErr) {
+        if (isUriRejection(prodInAppErr)) {
+          try {
+            await sender(buildActionCodeSettings(lang, PRODUCTION_SITE_ORIGIN, false));
+            return;
+          } catch (prodFallbackErr) {
+            if (isUriRejection(prodFallbackErr)) {
+              await sender(undefined);
+              return;
+            }
+            throw prodFallbackErr;
+          }
         }
-        throw fallbackErr;
+        throw prodInAppErr;
       }
     }
     throw err;
@@ -1723,6 +1733,9 @@ export function sanitizeAppDownloadUrl(rawUrl: string): string {
   const trimmed = rawUrl.trim();
   if (!trimmed) return '';
   if (/^https:\/\/[^\s]+$/i.test(trimmed)) {
+    return trimmed.slice(0, 1000);
+  }
+  if (/^\/(?!\/)[^\s]+$/.test(trimmed)) {
     return trimmed.slice(0, 1000);
   }
   return '';

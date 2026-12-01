@@ -34,6 +34,7 @@ interface AuthFlowProps {
   onChangeStage: (stage: AuthStage) => void;
   onGuestContinue: () => void;
   onOpenPrivacyPolicy?: () => void;
+  onOpenPasswordResetPage?: (prefillEmail: string) => void;
   navIcons?: NavIconsConfig;
   customIcons?: CustomIconRecord[];
 }
@@ -50,6 +51,7 @@ export const AuthFlow: React.FC<AuthFlowProps> = ({
   onChangeStage,
   onGuestContinue,
   onOpenPrivacyPolicy,
+  onOpenPasswordResetPage,
   navIcons,
   customIcons,
 }) => {
@@ -568,9 +570,13 @@ export const AuthFlow: React.FC<AuthFlowProps> = ({
                     <button
                       type="button"
                       onClick={() => {
-                        setMode('forgot');
-                        setFeedback(null);
-                        setResetSentTo(null);
+                        if (onOpenPasswordResetPage) {
+                          onOpenPasswordResetPage(email.trim());
+                        } else {
+                          setMode('forgot');
+                          setFeedback(null);
+                          setResetSentTo(null);
+                        }
                       }}
                       className="text-xs font-semibold text-[#0f6b4f] dark:text-[#c9a44c] hover:underline"
                     >

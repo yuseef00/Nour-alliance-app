@@ -19,6 +19,7 @@ import {
   RefreshCw,
   Repeat,
   Search,
+  Share2,
   Smartphone,
   Sparkles,
   X,
@@ -57,6 +58,7 @@ import {
 import { formatFullCountdown } from '../services/prayerNotificationService';
 import { formatApkSizeMb, isAppDownloadAvailable, resolveAppIconSlot } from '../services/firebase';
 import { readUserScoped, writeUserScoped } from '../utils/userStorage';
+import { shareNourApp } from '../utils/shareApp';
 import { ReciterAvatar } from './ReciterAvatar';
 
 interface HomeViewProps {
@@ -687,27 +689,37 @@ export const HomeView: React.FC<HomeViewProps> = ({
               </div>
             </div>
 
-            <button
-              type="button"
-              disabled={downloadingApp}
-              onClick={onDownloadApp}
-              className="min-h-[44px] px-5 rounded-full bg-[#c9a44c] text-[#17211d] text-xs font-bold flex items-center justify-center gap-2 hover:brightness-105 transition-all shrink-0 disabled:opacity-70 shadow-sm"
-            >
-              {downloadingApp ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                <Download className="w-4 h-4" />
-              )}
-              <span>
-                {downloadingApp
-                  ? lang === 'ar'
-                    ? `جاري التحميل ${downloadAppProgress}%`
-                    : `Downloading ${downloadAppProgress}%`
-                  : lang === 'ar'
-                  ? 'تحميل التطبيق الآن'
-                  : 'Download App'}
-              </span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                disabled={downloadingApp}
+                onClick={onDownloadApp}
+                className="min-h-[44px] px-5 rounded-full bg-[#c9a44c] text-[#17211d] text-xs font-bold flex items-center justify-center gap-2 hover:brightness-105 transition-all shrink-0 disabled:opacity-70 shadow-sm"
+              >
+                {downloadingApp ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Download className="w-4 h-4" />
+                )}
+                <span>
+                  {downloadingApp
+                    ? lang === 'ar'
+                      ? `جاري التحميل ${downloadAppProgress}%`
+                      : `Downloading ${downloadAppProgress}%`
+                    : lang === 'ar'
+                    ? 'تحميل التطبيق الآن'
+                    : 'Download App'}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void shareNourApp(lang, appDownloadConfig)}
+                className="min-h-[44px] px-4 rounded-full bg-white/14 border border-white/25 text-[#f7f3ea] text-xs font-bold flex items-center justify-center gap-1.5 hover:bg-white/22 transition-colors shrink-0"
+              >
+                <Share2 className="w-4 h-4 text-[#c9a44c]" />
+                <span>{lang === 'ar' ? 'مشاركة التطبيق' : 'Share App'}</span>
+              </button>
+            </div>
           </section>
         )}
 

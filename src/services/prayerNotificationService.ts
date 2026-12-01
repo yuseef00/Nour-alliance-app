@@ -19,13 +19,30 @@ const PRAYER_SOUND_MODE_KEY = 'nour_prayer_sound_mode_v1';
 const CUSTOM_ATHANS_KEY = 'nour_custom_athans_v1';
 const FLIP_TO_SILENCE_KEY = 'nour_flip_to_silence_v1';
 const BG_KEEP_ALIVE_KEY = 'nour_prayer_bg_keepalive_v1';
+const PRE_PRAYER_ENABLED_KEY = 'nour_pre_prayer_reminder_v1';
+const LAST_PRE_PRAYER_STAMP_KEY = 'nour_last_pre_prayer_stamp_v1';
 const ATHAN_CACHE_NAME = 'nour-athan-cache-v1';
 const CUSTOM_ATHAN_DB_NAME = 'nour_custom_athan_db';
 const CUSTOM_ATHAN_STORE = 'audio_blobs';
 const MAX_CUSTOM_AUDIO_BYTES = 15 * 1024 * 1024;
 
+export const PRE_PRAYER_OFFSETS = [30, 19] as const;
+export type PrePrayerOffsetMinutes = (typeof PRE_PRAYER_OFFSETS)[number];
+
+export interface PrePrayerReminderDetail {
+  prayerKey: 'fajr' | 'dhuhr' | 'asr' | 'maghrib' | 'isha';
+  prayerLabel: string;
+  minutesLeft: number;
+  timeStr: string;
+  headline: string;
+  dua: string;
+  cityLabel: string;
+}
+
 export const PRAYER_AUDIO_EVENT = 'nour_prayer_audio_state';
 export const PRAYER_ATHAN_TRIGGERED_EVENT = 'nour_prayer_athan_triggered';
+export const PRAYER_PREP_TRIGGERED_EVENT = 'nour_prayer_prep_triggered';
+export const PRAYER_PREP_SETTING_CHANGED_EVENT = 'nour_prayer_prep_setting_changed';
 export const PRAYER_SOUND_CHANGED_EVENT = 'nour_prayer_sound_changed';
 export const PRAYER_BG_STATUS_EVENT = 'nour_prayer_bg_status_changed';
 export const PRAYER_FLIP_SETTING_CHANGED_EVENT = 'nour_prayer_flip_setting_changed';
@@ -906,6 +923,143 @@ export function getPrayerLabel(key: string, lang: Language): string {
   return lang === 'ar' ? PRAYER_NAMES_AR[key] || key : PRAYER_NAMES_EN[key] || key;
 }
 
+const PRE_PRAYER_DUAS_AR: Record<'fajr' | 'dhuhr' | 'asr' | 'maghrib' | 'isha', [string, string]> = {
+  fajr: [
+    'اللهم بارك لنا في فجرنا، وأعنّا على ذكرك وشكرك وحسن عبادتك',
+    'اللهم افتح لنا أبواب رحمتك وارزقنا لذة المناجاة في صلاة الفجر',
+  ],
+  dhuhr: [
+    'اللهم أعنّي على ذكرك وشكرك وحسن عبادتك، وتقبل مني صلاتي',
+    'ربّ اجعلني مقيم الصلاة ومن ذريتي، ربنا وتقبل دعاء',
+  ],
+  asr: [
+    'اللهم إني أسألك خشوعاً في القلب، وحضوراً في الصلاة، وبركةً في الوقت',
+    'اللهم اغفر لنا ذنوبنا، وثبّت أقدامنا، وتقبل صلاتنا بأحسن قبول',
+  ],
+  maghrib: [
+    'اللهم تقبل صلاتنا، واغفر لنا خطايانا، وأدخلنا في رحمتك',
+    'اللهم طهّر قلبي واشرح صدري ويسّر لي الوقوف بين يديك خاشعاً',
+  ],
+  isha: [
+    'اللهم اجعل صلاة العشاء نوراً لقلبي وسكينةً لروحي ومغفرةً لذنبي',
+    'اللهم اختم يومنا برضاك ومغفرتك، واجعلنا من المحافظين على الصلوات',
+  ],
+};
+
+const PRE_PRAYER_DUAS_EN: Record<'fajr' | 'dhuhr' | 'asr' | 'maghrib' | 'isha', [string, string]> = {
+  fajr: [
+    'O Allah, bless our Fajr and help us remember You, thank You, and worship You well.',
+    'O Allah, open for us the doors of Your mercy and grant us serenity in Fajr prayer.',
+  ],
+  dhuhr: [
+    'O Allah, help me remember You, thank You, and worship You in the best manner.',
+    'My Lord, make me an establisher of prayer and from my descendants, and accept our supplication.',
+  ],
+  asr: [
+    'O Allah, grant my heart humility, focus in prayer, and blessing in my time.',
+    'O Allah, forgive our sins, keep our hearts steadfast, and accept our prayers.',
+  ],
+  maghrib: [
+    'O Allah, accept our prayer, forgive our shortcomings, and encompass us with Your mercy.',
+    'O Allah, purify my heart and grant me tranquility standing before You.',
+  ],
+  isha: [
+    'O Allah, make Isha prayer light for my heart, peace for my soul, and forgiveness for my sins.',
+    'O Allah, seal our day with Your pleasure and forgiveness, and keep us steadfast in prayer.',
+  ],
+};
+
+export function isPrePrayerReminderEnabled(): boolean {
+  try {
+    const val = localStorage.getItem(PRE_PRAYER_ENABLED_KEY);
+    return val === null ? true : val === '1';
+  } catch {
+    return true;
+  }
+}
+
+export function setPrePrayerReminderEnabled(enabled: boolean): void {
+  try {
+    localStorage.setItem(PRE_PRAYER_ENABLED_KEY, enabled ? '1' : '0');
+  } catch {
+    // ignore storage errors
+  }
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(PRAYER_PREP_SETTING_CHANGED_EVENT, { detail: { enabled } }));
+  }
+}
+
+function toArabicDigits(num: number): string {
+  const map = ['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'];
+  return String(num).replace(/\d/g, (d) => map[Number(d)] || d);
+}
+
+export function getPrePrayerReminderCopy(
+  prayerKey: 'fajr' | 'dhuhr' | 'asr' | 'maghrib' | 'isha',
+  minutesLeft: number,
+  timeStr: string,
+  cityLabel: string,
+  lang: Language
+): {
+  title: string;
+  body: string;
+  headline: string;
+  dua: string;
+  prayerLabel: string;
+} {
+  const prayerLabel = getPrayerLabel(prayerKey, lang);
+  const duaIdx = minutesLeft <= 19 ? 1 : 0;
+  const dua = lang === 'ar' ? PRE_PRAYER_DUAS_AR[prayerKey][duaIdx] : PRE_PRAYER_DUAS_EN[prayerKey][duaIdx];
+
+  if (lang === 'ar') {
+    const minAr = toArabicDigits(minutesLeft);
+    const headline = `اقتربت الصلاة — باقي ${minAr} دقيقة على صلاة ${prayerLabel}`;
+    const title = `🕌 ${headline}`;
+    const body = [`الدعاء: «${dua}»`, `⏰ موعد صلاة ${prayerLabel}: ${timeStr}`, cityLabel ? `📍 ${cityLabel}` : '']
+      .filter(Boolean)
+      .join('\n');
+    return { title, body, headline, dua, prayerLabel };
+  }
+
+  const headline = `Prayer Approaching — ${minutesLeft} min left until ${prayerLabel}`;
+  const title = `🕌 ${headline}`;
+  const body = [`Dua: "${dua}"`, `⏰ ${prayerLabel} time: ${timeStr}`, cityLabel ? `📍 ${cityLabel}` : '']
+    .filter(Boolean)
+    .join('\n');
+  return { title, body, headline, dua, prayerLabel };
+}
+
+export function getCurrentPrePrayerReadiness(
+  lang: Language,
+  nowMs = Date.now()
+): PrePrayerReminderDetail | null {
+  if (!isPrePrayerReminderEnabled()) return null;
+  const loc = loadSavedLocation();
+  const now = new Date(nowMs);
+  const schedule = calculatePrayerSchedule(loc.lat, loc.lng, loc.method, now);
+  const key = schedule.nextPrayerName as 'fajr' | 'dhuhr' | 'asr' | 'maghrib' | 'isha';
+  if (!PRE_PRAYER_DUAS_AR[key]) return null;
+  const diffMin = Math.ceil((schedule.nextPrayerTime.getTime() - nowMs) / 60000);
+  if (diffMin <= 0 || diffMin > 30) return null;
+
+  const fmt = (d: Date) =>
+    d.toLocaleTimeString(lang === 'ar' ? 'ar-SA' : 'en-US', {
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  const cityLabel = lang === 'ar' ? loc.labelAr : loc.labelEn;
+  const copy = getPrePrayerReminderCopy(key, diffMin, fmt(schedule.nextPrayerTime), cityLabel, lang);
+  return {
+    prayerKey: key,
+    prayerLabel: copy.prayerLabel,
+    minutesLeft: diffMin,
+    timeStr: fmt(schedule.nextPrayerTime),
+    headline: copy.headline,
+    dua: copy.dua,
+    cityLabel,
+  };
+}
+
 function buildFormattedPrayerLines(
   schedule: ReturnType<typeof calculatePrayerSchedule>,
   highlightKey: string,
@@ -1180,6 +1334,17 @@ async function ensureNativeChannels(lang: Language): Promise<void> {
         visibility: 1,
         vibration: false,
       }),
+      LocalNotifications.createChannel({
+        id: 'nour_prayer_prep',
+        name: lang === 'ar' ? 'تذكير الاستعداد للصلاة' : 'Pre-Prayer Readiness Alerts',
+        description:
+          lang === 'ar'
+            ? 'تنبيه للاستعداد قبل الصلاة بـ ٣٠ دقيقة و١٩ دقيقة مع الدعاء'
+            : 'Reminders 30 and 19 minutes before prayer with dua',
+        importance: 4,
+        visibility: 1,
+        vibration: true,
+      }),
     ]);
   } catch {
     // Ignore channel setup warnings on iOS / older OS
@@ -1191,7 +1356,7 @@ async function cancelNativePrayerAlarms(): Promise<void> {
   try {
     const pending = await LocalNotifications.getPending();
     const prayerIds = pending.notifications
-      .filter((n) => n.id >= 1000 && n.id < 1200)
+      .filter((n) => n.id >= 1000 && n.id < 1600)
       .map((n) => ({ id: n.id }));
     if (prayerIds.length > 0) {
       await LocalNotifications.cancel({ notifications: prayerIds });
@@ -1242,6 +1407,9 @@ async function scheduleNativeCapacitorPrayers(lang: Language): Promise<number> {
 
     const nowMs = Date.now();
     let idCounter = 1000;
+    let prepIdCounter = 1200;
+    const prepEnabled = isPrePrayerReminderEnabled();
+
     for (let dayOffset = 0; dayOffset < 7; dayOffset++) {
       const refDate = new Date(nowMs + dayOffset * 86400000);
       const daySchedule = calculatePrayerSchedule(loc.lat, loc.lng, loc.method, refDate);
@@ -1253,9 +1421,29 @@ async function scheduleNativeCapacitorPrayers(lang: Language): Promise<number> {
         { key: 'isha' as const, time: daySchedule.isha },
       ];
       for (const row of rows) {
-        if (row.time.getTime() <= nowMs + 4000) continue;
         const label = getPrayerLabel(row.key, lang);
         const timeStr = fmt(row.time);
+
+        if (prepEnabled) {
+          for (const offsetMin of PRE_PRAYER_OFFSETS) {
+            const prepAt = new Date(row.time.getTime() - offsetMin * 60000);
+            if (prepAt.getTime() <= nowMs + 4000) continue;
+            const prepCopy = getPrePrayerReminderCopy(row.key, offsetMin, timeStr, cityLabel, lang);
+            notifications.push({
+              id: prepIdCounter++,
+              title: prepCopy.title,
+              body: prepCopy.body,
+              schedule: {
+                at: prepAt,
+                allowWhileIdle: true,
+              },
+              channelId: 'nour_prayer_prep',
+              extra: { prayerKey: row.key },
+            });
+          }
+        }
+
+        if (row.time.getTime() <= nowMs + 4000) continue;
         const summaryLines = buildFormattedPrayerLines(daySchedule, row.key, lang);
         const nativeSound =
           mode === 'silent' || mode === 'chime'
@@ -1300,12 +1488,28 @@ function schedulePreciseNextPrayerTimeout(lang: Language): void {
 
   const soundEnabled = isPrayerSoundEnabled();
   const osEnabled = isOsPrayerBoardEnabled();
-  if (!soundEnabled && !osEnabled) return;
+  const prepEnabled = isPrePrayerReminderEnabled();
+  if (!soundEnabled && !osEnabled && !prepEnabled) return;
 
   const loc = loadSavedLocation();
   const now = new Date();
+  const nowMs = now.getTime();
   const schedule = calculatePrayerSchedule(loc.lat, loc.lng, loc.method, now);
-  const delayMs = schedule.nextPrayerTime.getTime() - now.getTime();
+  const nextPrayerMs = schedule.nextPrayerTime.getTime();
+
+  const candidateTargets: number[] = [];
+  if (prepEnabled) {
+    for (const offsetMin of PRE_PRAYER_OFFSETS) {
+      const target = nextPrayerMs - offsetMin * 60000;
+      if (target > nowMs) candidateTargets.push(target);
+    }
+  }
+  if (nextPrayerMs > nowMs) candidateTargets.push(nextPrayerMs);
+
+  const soonest = candidateTargets.sort((a, b) => a - b)[0];
+  if (!soonest) return;
+
+  const delayMs = soonest - nowMs;
   if (delayMs > 0 && delayMs <= 18 * 60 * 60 * 1000) {
     exactNextTimeoutId = window.setTimeout(() => {
       void checkAndNotifyExactPrayerTime(lang);
@@ -1338,7 +1542,7 @@ export async function syncPrayerNotificationsSchedule(lang: Language): Promise<n
     void syncNativePrayerWidget(lang);
   }
 
-  const enabled = isPrayerSoundEnabled() || isOsPrayerBoardEnabled();
+  const enabled = isPrayerSoundEnabled() || isOsPrayerBoardEnabled() || isPrePrayerReminderEnabled();
   if (!enabled) {
     lastScheduledCount = 0;
     if (Capacitor.isNativePlatform()) {
@@ -1350,7 +1554,7 @@ export async function syncPrayerNotificationsSchedule(lang: Language): Promise<n
           new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 1000)),
         ]);
         const target = navigator.serviceWorker.controller || reg?.active;
-        target?.postMessage({ type: 'SYNC_PRAYER_SCHEDULE', payload: { enabled: false, items: [] } });
+        target?.postMessage({ type: 'SYNC_PRAYER_SCHEDULE', payload: { enabled: false, items: [], prepItems: [] } });
       } catch {
         // ignore SW cleanup errors
       }
@@ -1387,6 +1591,16 @@ export async function syncPrayerNotificationsSchedule(lang: Language): Promise<n
     summaryRows: string[];
   }> = [];
 
+  const prepItems: Array<{
+    stamp: string;
+    key: string;
+    minutesLeft: number;
+    title: string;
+    body: string;
+    timestamp: number;
+  }> = [];
+  const prepEnabled = isPrePrayerReminderEnabled();
+
   for (let dayOffset = 0; dayOffset < 2; dayOffset++) {
     const refDate = new Date(nowMs + dayOffset * 86400000);
     const dayKey = refDate.toISOString().slice(0, 10);
@@ -1399,19 +1613,36 @@ export async function syncPrayerNotificationsSchedule(lang: Language): Promise<n
       { key: 'isha' as const, time: daySchedule.isha },
     ];
     for (const r of rows) {
+      const timeStr = fmt(r.time);
+      if (prepEnabled) {
+        for (const offsetMin of PRE_PRAYER_OFFSETS) {
+          const prepTs = r.time.getTime() - offsetMin * 60000;
+          if (prepTs <= nowMs - 60000) continue;
+          const prepCopy = getPrePrayerReminderCopy(r.key, offsetMin, timeStr, cityLabel, lang);
+          prepItems.push({
+            stamp: `${dayKey}_${r.key}_prep_${offsetMin}`,
+            key: r.key,
+            minutesLeft: offsetMin,
+            title: prepCopy.title,
+            body: prepCopy.body,
+            timestamp: prepTs,
+          });
+        }
+      }
+
       if (r.time.getTime() <= nowMs - 60000) continue;
       items.push({
         stamp: `${dayKey}_${r.key}`,
         key: r.key,
         label: getPrayerLabel(r.key, lang),
-        timeStr: fmt(r.time),
+        timeStr,
         timestamp: r.time.getTime(),
         summaryRows: buildFormattedPrayerLines(daySchedule, r.key, lang),
       });
     }
   }
 
-  lastScheduledCount = items.length;
+  lastScheduledCount = items.length + prepItems.length;
 
   if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
     try {
@@ -1426,6 +1657,7 @@ export async function syncPrayerNotificationsSchedule(lang: Language): Promise<n
         lang,
         cityLabel,
         items,
+        prepItems,
       };
       const target = navigator.serviceWorker.controller || reg?.active;
       if (target) {
@@ -1447,7 +1679,7 @@ export async function syncPrayerNotificationsSchedule(lang: Language): Promise<n
   }
 
   emitBgStatusChanged();
-  return items.length;
+  return lastScheduledCount;
 }
 
 export function initPrayerNotificationListeners(
@@ -1603,18 +1835,73 @@ export async function testPrayerNotificationSound(lang: Language): Promise<{
   return { soundPlayed, osNotified };
 }
 
+export async function testPrePrayerReminder(
+  lang: Language,
+  minutesBefore: PrePrayerOffsetMinutes = 30
+): Promise<PrePrayerReminderDetail> {
+  activeLangRef = lang;
+  unlockPrayerAudio();
+  const loc = loadSavedLocation();
+  const schedule = calculatePrayerSchedule(loc.lat, loc.lng, loc.method, new Date());
+  const key = (schedule.nextPrayerName as 'fajr' | 'dhuhr' | 'asr' | 'maghrib' | 'isha') || 'dhuhr';
+  const fmt = (d: Date) =>
+    d.toLocaleTimeString(lang === 'ar' ? 'ar-SA' : 'en-US', {
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  const timeStr = fmt(schedule.nextPrayerTime);
+  const cityLabel = lang === 'ar' ? loc.labelAr : loc.labelEn;
+  const copy = getPrePrayerReminderCopy(key, minutesBefore, timeStr, cityLabel, lang);
+
+  const detail: PrePrayerReminderDetail = {
+    prayerKey: key,
+    prayerLabel: copy.prayerLabel,
+    minutesLeft: minutesBefore,
+    timeStr,
+    headline: copy.headline,
+    dua: copy.dua,
+    cityLabel,
+  };
+
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(PRAYER_PREP_TRIGGERED_EVENT, { detail }));
+  }
+
+  if (isPrayerSoundEnabled()) {
+    playCrystalPrayerChime();
+  }
+
+  if (!Capacitor.isNativePlatform() && getNotificationPermissionState() === 'granted') {
+    await dispatchSystemNotification(copy.title, {
+      body: copy.body,
+      icon: '/pwa-192x192.png',
+      badge: '/pwa-192x192.png',
+      tag: `nour-prayer-prep-test-${Date.now()}`,
+      silent: false,
+      renotify: true,
+      vibrate: [180, 90, 180],
+      dir: lang === 'ar' ? 'rtl' : 'ltr',
+      lang: lang === 'ar' ? 'ar' : 'en',
+      data: { url: '/prayer-times' },
+    });
+  }
+
+  return detail;
+}
+
 export async function checkAndNotifyExactPrayerTime(lang: Language): Promise<void> {
   activeLangRef = lang;
   const soundEnabled = isPrayerSoundEnabled();
   const isNative = Capacitor.isNativePlatform();
   const osGranted = isOsPrayerBoardEnabled() && (isNative || getNotificationPermissionState() === 'granted');
-  if (!soundEnabled && !osGranted) return;
+  const prepEnabled = isPrePrayerReminderEnabled();
+  if (!soundEnabled && !osGranted && !prepEnabled) return;
 
   const loc = loadSavedLocation();
   const now = new Date();
   const schedule = calculatePrayerSchedule(loc.lat, loc.lng, loc.method, now);
 
-  const candidates = [
+  const candidates: Array<{ key: 'fajr' | 'dhuhr' | 'asr' | 'maghrib' | 'isha'; time: Date }> = [
     { key: 'fajr', time: schedule.fajr },
     { key: 'dhuhr', time: schedule.dhuhr },
     { key: 'asr', time: schedule.asr },
@@ -1629,6 +1916,60 @@ export async function checkAndNotifyExactPrayerTime(lang: Language): Promise<voi
       minute: '2-digit',
     });
 
+  // 1. Check 30-min and 19-min pre-prayer readiness reminders
+  if (prepEnabled) {
+    for (const item of candidates) {
+      const timeStr = fmt(item.time);
+      const cityLabel = lang === 'ar' ? loc.labelAr : loc.labelEn;
+      for (const offsetMin of PRE_PRAYER_OFFSETS) {
+        const triggerMs = item.time.getTime() - offsetMin * 60000;
+        const prepDiff = now.getTime() - triggerMs;
+        if (prepDiff >= 0 && prepDiff < 60000) {
+          const prepStamp = `${todayKey}_${item.key}_prep_${offsetMin}`;
+          if (localStorage.getItem(LAST_PRE_PRAYER_STAMP_KEY) === prepStamp) continue;
+          localStorage.setItem(LAST_PRE_PRAYER_STAMP_KEY, prepStamp);
+
+          const prepCopy = getPrePrayerReminderCopy(item.key, offsetMin, timeStr, cityLabel, lang);
+          const detail: PrePrayerReminderDetail = {
+            prayerKey: item.key,
+            prayerLabel: prepCopy.prayerLabel,
+            minutesLeft: offsetMin,
+            timeStr,
+            headline: prepCopy.headline,
+            dua: prepCopy.dua,
+            cityLabel,
+          };
+
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent(PRAYER_PREP_TRIGGERED_EVENT, { detail }));
+          }
+
+          if (soundEnabled) {
+            playCrystalPrayerChime();
+          }
+
+          if (osGranted && !isNative) {
+            await dispatchSystemNotification(prepCopy.title, {
+              body: prepCopy.body,
+              icon: '/pwa-192x192.png',
+              badge: '/pwa-192x192.png',
+              tag: `nour-prayer-prep-${prepStamp}`,
+              silent: !soundEnabled,
+              renotify: true,
+              vibrate: [180, 90, 180],
+              dir: lang === 'ar' ? 'rtl' : 'ltr',
+              lang: lang === 'ar' ? 'ar' : 'en',
+              data: { url: '/prayer-times' },
+            });
+          }
+        }
+      }
+    }
+  }
+
+  if (!soundEnabled && !osGranted) return;
+
+  // 2. Check exact prayer time (Athan)
   for (const item of candidates) {
     const diffMs = now.getTime() - item.time.getTime();
     if (diffMs >= 0 && diffMs < 60000) {

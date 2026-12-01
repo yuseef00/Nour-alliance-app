@@ -109,6 +109,18 @@ export function normalizePathname(rawPath: string): string {
   return clean || '/';
 }
 
+export function isDownloadRoutePath(pathname: string): boolean {
+  return normalizePathname(pathname) === '/download';
+}
+
+export function getAuthRouteActionKind(pathname: string): 'resetPassword' | 'verifyEmail' | 'auto' | null {
+  const norm = normalizePathname(pathname);
+  if (norm === '/reset-password') return 'resetPassword';
+  if (norm === '/verify-email') return 'verifyEmail';
+  if (norm === '/auth/action' || norm === '/__/auth/action') return 'auto';
+  return null;
+}
+
 export function matchPublicRoute(pathname: string): PublicRouteMeta | null {
   const norm = normalizePathname(pathname);
   return PUBLIC_ROUTES.find((r) => r.path === norm) || null;
@@ -140,8 +152,11 @@ export function isAdminRoutePath(pathname: string, hash: string): boolean {
 export function applyRouteDocumentMeta(pathname: string, isAdmin: boolean, isNotFound: boolean): void {
   if (typeof document === 'undefined') return;
 
+  const authKind = getAuthRouteActionKind(pathname);
+  const isDl = isDownloadRoutePath(pathname);
+
   let robotsMeta = document.querySelector('meta[name="robots"]') as HTMLMetaElement | null;
-  if (isAdmin || isNotFound) {
+  if (isAdmin || isNotFound || authKind) {
     if (!robotsMeta) {
       robotsMeta = document.createElement('meta');
       robotsMeta.name = 'robots';
@@ -150,6 +165,12 @@ export function applyRouteDocumentMeta(pathname: string, isAdmin: boolean, isNot
     robotsMeta.content = 'noindex, nofollow';
     if (isNotFound) {
       document.title = 'الصفحة غير موجودة (404) — نور | Nour';
+    } else if (authKind === 'resetPassword') {
+      document.title = 'استعادة كلمة المرور — نور | Nour';
+    } else if (authKind === 'verifyEmail') {
+      document.title = 'تأكيد البريد الإلكتروني — نور | Nour';
+    } else if (authKind === 'auto') {
+      document.title = 'أمان الحساب — نور | Nour';
     } else {
       document.title = 'لوحة تحكم المشرف — نور';
     }
@@ -158,6 +179,11 @@ export function applyRouteDocumentMeta(pathname: string, isAdmin: boolean, isNot
 
   if (robotsMeta) {
     robotsMeta.remove();
+  }
+
+  if (isDl) {
+    document.title = 'تحميل تطبيق نور للقرآن الكريم (APK) — Nour';
+    return;
   }
 
   const route = matchPublicRoute(pathname) || PUBLIC_ROUTES[0];
