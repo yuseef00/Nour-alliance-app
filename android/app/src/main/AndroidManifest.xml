@@ -29,6 +29,13 @@
                 <data android:scheme="nourapp" android:host="auth" />
             </intent-filter>
 
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="nouralqran.vercel.app" />
+            </intent-filter>
+
         </activity>
 
         <provider
@@ -58,6 +65,16 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/nour_prayer_widget_info" />
         </receiver>
+
+        <meta-data
+            android:name="com.nourquran.app.developer"
+            android:value="@string/developer_name" />
+        <meta-data
+            android:name="com.nourquran.app.developer_email"
+            android:value="@string/developer_email" />
+        <meta-data
+            android:name="com.nourquran.app.official_website"
+            android:value="@string/official_website" />
     </application>
 
     <!-- Permissions -->

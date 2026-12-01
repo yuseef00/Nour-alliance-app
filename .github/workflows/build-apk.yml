@@ -101,7 +101,7 @@ jobs:
               -validity 10000 \
               -storepass "$PASS" \
               -keypass "$KPASS" \
-              -dname "CN=Nour Quran, O=Nour, L=Makkah, C=SA"
+              -dname "CN=yuseef.tel, OU=Nour Quran, O=Nour, L=Makkah, C=SA"
             SIGN_SOURCE="Auto-generated Signing Key (Add ANDROID_KEYSTORE_BASE64 secret for consistent store updates)"
           fi
 
