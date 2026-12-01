@@ -211,6 +211,69 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidPrayerConfig(data) {
+      return data.keys().hasAll([
+          'enabled', 'autoSyncEnabled', 'prepRemindersEnabled', 'prepMinutesFirst',
+          'prepMinutesSecond', 'prepVoiceEnabled', 'prepVoiceUrl', 'prepVoicePhraseAr',
+          'defaultSoundMode', 'announcementEnabled', 'announcementAr', 'announcementEn',
+          'customPrePrayerDuaAr', 'customPrePrayerDuaEn', 'configRevision', 'updatedBy', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'enabled', 'autoSyncEnabled', 'prepRemindersEnabled', 'prepMinutesFirst',
+          'prepMinutesSecond', 'prepVoiceEnabled', 'prepVoiceUrl', 'prepVoicePhraseAr',
+          'defaultSoundMode', 'announcementEnabled', 'announcementAr', 'announcementEn',
+          'customPrePrayerDuaAr', 'customPrePrayerDuaEn', 'configRevision', 'updatedBy', 'updatedAt'
+        ])
+        && data.enabled is bool
+        && data.autoSyncEnabled is bool
+        && data.prepRemindersEnabled is bool
+        && data.prepMinutesFirst is int && data.prepMinutesFirst >= 5 && data.prepMinutesFirst <= 120
+        && data.prepMinutesSecond is int && data.prepMinutesSecond >= 1 && data.prepMinutesSecond <= 60
+        && data.prepVoiceEnabled is bool
+        && data.prepVoiceUrl is string && data.prepVoiceUrl.size() <= 1000
+        && (data.prepVoiceUrl == '' || data.prepVoiceUrl.matches('^https://.*'))
+        && data.prepVoicePhraseAr is string && data.prepVoicePhraseAr.size() >= 1 && data.prepVoicePhraseAr.size() <= 160
+        && data.defaultSoundMode in ['athan_makkah', 'athan_madinah', 'athan_aqsa', 'athan_egypt', 'athan_fajr', 'chime', 'silent']
+        && data.announcementEnabled is bool
+        && data.announcementAr is string && data.announcementAr.size() <= 500
+        && data.announcementEn is string && data.announcementEn.size() <= 500
+        && data.customPrePrayerDuaAr is string && data.customPrePrayerDuaAr.size() <= 300
+        && data.customPrePrayerDuaEn is string && data.customPrePrayerDuaEn.size() <= 300
+        && data.configRevision is int && data.configRevision >= 1 && data.configRevision <= 1000000
+        && data.updatedBy is string && data.updatedBy == request.auth.uid && isValidId(data.updatedBy)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAppRelease(data, releaseId) {
+      return data.keys().hasAll([
+          'releaseId', 'version', 'buildNumber', 'channel', 'rolloutMode', 'sourceType',
+          'downloadUrl', 'packageId', 'fileName', 'fileSizeBytes', 'notesAr', 'notesEn',
+          'status', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'releaseId', 'version', 'buildNumber', 'channel', 'rolloutMode', 'sourceType',
+          'downloadUrl', 'packageId', 'fileName', 'fileSizeBytes', 'notesAr', 'notesEn',
+          'status', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.releaseId is string && data.releaseId == releaseId && isValidId(data.releaseId)
+        && data.version is string && data.version.size() >= 1 && data.version.size() <= 32
+        && data.buildNumber is int && data.buildNumber >= 1 && data.buildNumber <= 1000000
+        && data.channel in ['stable', 'beta', 'hotfix']
+        && data.rolloutMode in ['optional', 'force', 'silent']
+        && data.sourceType in ['file', 'link', 'web']
+        && data.downloadUrl is string && data.downloadUrl.size() <= 1000
+        && (data.downloadUrl == '' || data.downloadUrl.matches('^https://.*') || data.downloadUrl == '/download')
+        && data.packageId is string && (data.packageId == '' || isValidId(data.packageId))
+        && data.fileName is string && data.fileName.size() <= 120
+        && data.fileSizeBytes is int && data.fileSizeBytes >= 0 && data.fileSizeBytes <= 65000000
+        && data.notesAr is string && data.notesAr.size() <= 1000
+        && data.notesEn is string && data.notesEn.size() <= 1000
+        && data.status in ['published', 'archived']
+        && data.createdBy is string && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     function isValidAppPackageMeta(data, packageId) {
       return data.keys().hasAll([
           'packageId', 'fileName', 'mimeType', 'fileSizeBytes', 'chunkSizeBytes',
@@ -436,7 +499,7 @@ service cloud.firestore {
     }
 
     match /appConfig/{configId} {
-      allow get: if isValidId(configId) && (configId == 'appearance' || configId == 'appUpdate' || configId == 'navIcons' || configId == 'appDownload');
+      allow get: if isValidId(configId) && (configId == 'appearance' || configId == 'appUpdate' || configId == 'navIcons' || configId == 'appDownload' || configId == 'prayerConfig');
       allow list: if false;
       allow create, update: if isValidId(configId)
         && isAdmin()
@@ -446,8 +509,28 @@ service cloud.firestore {
           || (configId == 'appUpdate' && isValidAppUpdate(incoming()))
           || (configId == 'navIcons' && isValidNavIcons(incoming()))
           || (configId == 'appDownload' && isValidAppDownload(incoming()))
+          || (configId == 'prayerConfig' && isValidPrayerConfig(incoming()))
         );
       allow delete: if false;
+    }
+
+    match /appReleases/{releaseId} {
+      allow get: if isValidId(releaseId);
+      allow list: if resource.data.releaseId is string;
+      allow create: if isValidId(releaseId)
+        && isAdmin()
+        && isValidAppRelease(incoming(), releaseId)
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(releaseId)
+        && isAdmin()
+        && isValidAppRelease(incoming(), releaseId)
+        && incoming().releaseId == existing().releaseId
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(releaseId) && isAdmin();
     }
 
     match /appPackages/{packageId} {

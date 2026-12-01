@@ -710,6 +710,105 @@
         }
       },
       "required": ["id", "ticketId", "ticketOwnerUid", "senderUid", "senderName", "senderRole", "text", "createdAt"]
+    },
+    "PrayerRemoteConfig": {
+      "title": "PrayerRemoteConfig",
+      "description": "Admin-managed live prayer readiness reminders, spoken voice alerts, and announcement sync configuration.",
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "autoSyncEnabled": { "type": "boolean" },
+        "prepRemindersEnabled": { "type": "boolean" },
+        "prepMinutesFirst": { "type": "number" },
+        "prepMinutesSecond": { "type": "number" },
+        "prepVoiceEnabled": { "type": "boolean" },
+        "prepVoiceUrl": { "type": "string", "maxLength": 1000 },
+        "prepVoicePhraseAr": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "defaultSoundMode": {
+          "type": "string",
+          "enum": ["athan_makkah", "athan_madinah", "athan_aqsa", "athan_egypt", "athan_fajr", "chime", "silent"]
+        },
+        "announcementEnabled": { "type": "boolean" },
+        "announcementAr": { "type": "string", "maxLength": 500 },
+        "announcementEn": { "type": "string", "maxLength": 500 },
+        "customPrePrayerDuaAr": { "type": "string", "maxLength": 300 },
+        "customPrePrayerDuaEn": { "type": "string", "maxLength": 300 },
+        "configRevision": { "type": "number" },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "enabled",
+        "autoSyncEnabled",
+        "prepRemindersEnabled",
+        "prepMinutesFirst",
+        "prepMinutesSecond",
+        "prepVoiceEnabled",
+        "prepVoiceUrl",
+        "prepVoicePhraseAr",
+        "defaultSoundMode",
+        "announcementEnabled",
+        "announcementAr",
+        "announcementEn",
+        "customPrePrayerDuaAr",
+        "customPrePrayerDuaEn",
+        "configRevision",
+        "updatedBy",
+        "updatedAt"
+      ]
+    },
+    "AppReleaseRecord": {
+      "title": "AppReleaseRecord",
+      "description": "Admin-published application release build history synced with app updates and downloads.",
+      "type": "object",
+      "properties": {
+        "releaseId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "version": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "buildNumber": { "type": "number" },
+        "channel": { "type": "string", "enum": ["stable", "beta", "hotfix"] },
+        "rolloutMode": { "type": "string", "enum": ["optional", "force", "silent"] },
+        "sourceType": { "type": "string", "enum": ["file", "link", "web"] },
+        "downloadUrl": { "type": "string", "maxLength": 1000 },
+        "packageId": { "type": "string", "maxLength": 128 },
+        "fileName": { "type": "string", "maxLength": 120 },
+        "fileSizeBytes": { "type": "number" },
+        "notesAr": { "type": "string", "maxLength": 1000 },
+        "notesEn": { "type": "string", "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["published", "archived"] },
+        "createdBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "releaseId",
+        "version",
+        "buildNumber",
+        "channel",
+        "rolloutMode",
+        "sourceType",
+        "downloadUrl",
+        "packageId",
+        "fileName",
+        "fileSizeBytes",
+        "notesAr",
+        "notesEn",
+        "status",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -735,7 +834,11 @@
     },
     "/appConfig/{configId}": {
       "schema": { "$ref": "#/entities/AppAppearance" },
-      "description": "Publicly readable app configuration documents (appearance, navIcons, appUpdate, and appDownload), editable only by verified Admin."
+      "description": "Publicly readable app configuration documents (appearance, navIcons, appUpdate, appDownload, and prayerConfig), editable only by verified Admin."
+    },
+    "/appReleases/{releaseId}": {
+      "schema": { "$ref": "#/entities/AppReleaseRecord" },
+      "description": "Application release history and changelogs managed by verified Admin."
     },
     "/appPackages/{packageId}": {
       "schema": { "$ref": "#/entities/AppPackageMeta" },

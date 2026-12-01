@@ -22,6 +22,7 @@ import {
   Language,
   LastListenedInfo,
   MemorizationItem,
+  PrayerRemoteConfig,
   RadioStation,
   ThemeMode,
   UserProfile,
@@ -37,6 +38,7 @@ import {
   DEFAULT_APP_DOWNLOAD_CONFIG,
   DEFAULT_APP_UPDATE_CONFIG,
   DEFAULT_NAV_ICONS,
+  DEFAULT_PRAYER_REMOTE_CONFIG,
   deleteCurrentAccount,
   downloadAppFromConfig,
   fetchFavoriteRadios,
@@ -57,6 +59,7 @@ import {
   subscribeToAppUpdate,
   subscribeToCustomIcons,
   subscribeToNavIcons,
+  subscribeToPrayerRemoteConfig,
   subscribeToAuth,
   subscribeToReciterPortraits,
   syncUserProfilePatch,
@@ -66,7 +69,7 @@ import {
   upsertVerseBookmark,
   waitForPendingSignUp,
 } from './services/firebase';
-import { CURRENT_APP_VERSION, doesAppRequireUpdate } from './config/appVersion';
+import { compareSemver, CURRENT_APP_VERSION, doesAppRequireUpdate } from './config/appVersion';
 import {
   fetchAyahAudioUrl,
   fetchChapters,
@@ -97,6 +100,7 @@ import { NourAiAssistantModal } from './components/NourAiAssistantModal';
 import { MobileGoogleAuthBridge } from './components/MobileGoogleAuthBridge';
 import { NOUR_SHARE_FEEDBACK_EVENT, shareNourApp } from './utils/shareApp';
 import {
+  applyRemotePrayerConfig,
   checkAndNotifyExactPrayerTime,
   getCurrentPrePrayerReadiness,
   getNotificationPermissionState,
@@ -106,6 +110,7 @@ import {
   isInAppPrayerBoardVisible,
   isOsPrayerBoardEnabled,
   isPrayerAudioPlaying,
+  playPrePrayerVoiceAlert,
   PRAYER_ATHAN_TRIGGERED_EVENT,
   PRAYER_AUDIO_EVENT,
   PRAYER_FLIP_SETTING_CHANGED_EVENT,
@@ -304,6 +309,14 @@ function NourRoot() {
   });
   const [appUpdateConfig, setAppUpdateConfig] = useState<AppUpdateConfig>(DEFAULT_APP_UPDATE_CONFIG);
   const [appDownloadConfig, setAppDownloadConfig] = useState<AppDownloadConfig>(DEFAULT_APP_DOWNLOAD_CONFIG);
+  const [prayerRemoteConfig, setPrayerRemoteConfig] = useState<PrayerRemoteConfig>(DEFAULT_PRAYER_REMOTE_CONFIG);
+  const [dismissedOptionalUpdateVer, setDismissedOptionalUpdateVer] = useState<string>(() => {
+    try {
+      return sessionStorage.getItem('nour_dismissed_opt_update_v1') || '';
+    } catch {
+      return '';
+    }
+  });
   const [downloadingApp, setDownloadingApp] = useState(false);
   const [downloadAppProgress, setDownloadAppProgress] = useState(0);
   const [downloadAppError, setDownloadAppError] = useState<string | null>(null);
@@ -487,6 +500,10 @@ function NourRoot() {
     const unsubCustomIcons = subscribeToCustomIcons(setCustomIcons);
     const unsubAppUpdate = subscribeToAppUpdate(setAppUpdateConfig);
     const unsubAppDownload = subscribeToAppDownload(setAppDownloadConfig);
+    const unsubPrayerConfig = subscribeToPrayerRemoteConfig((cfg) => {
+      setPrayerRemoteConfig(cfg);
+      applyRemotePrayerConfig(cfg, lang);
+    });
     const unsubPortraits = subscribeToReciterPortraits((portraits) => {
       setCustomReciterPortraitsMap(portraits);
       setPortraitsVersion((v) => v + 1);
@@ -502,6 +519,7 @@ function NourRoot() {
       unsubCustomIcons();
       unsubAppUpdate();
       unsubAppDownload();
+      unsubPrayerConfig();
       unsubPortraits();
       window.removeEventListener(RECITER_PORTRAITS_UPDATED_EVENT, onPortraitsUpdated);
     };
@@ -1996,6 +2014,7 @@ function NourRoot() {
         currentAppearance={appearance}
         currentAppUpdate={appUpdateConfig}
         currentAppDownload={appDownloadConfig}
+        currentPrayerConfig={prayerRemoteConfig}
         onExitAdmin={() => {
           window.history.pushState(null, '', '/');
           setIsAdminRoute(false);
@@ -2803,6 +2822,75 @@ function NourRoot() {
             </div>
           )}
 
+          {appUpdateConfig.enabled &&
+            !requiresForceUpdate &&
+            compareSemver(appUpdateConfig.latestVersion, CURRENT_APP_VERSION) > 0 &&
+            dismissedOptionalUpdateVer !== appUpdateConfig.latestVersion && (
+              <div
+                role="status"
+                className="rounded-2xl border border-[#c9a44c]/60 bg-gradient-to-r from-[#0f6b4f] via-[#135c45] to-[#0f6b4f] text-[#f7f3ea] px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-md"
+              >
+                <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                  <span className="w-8 h-8 rounded-full bg-[#c9a44c] text-[#17211d] flex items-center justify-center shrink-0 mt-0.5">
+                    <Rocket className="w-4 h-4" />
+                  </span>
+                  <div className="space-y-0.5 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="text-xs sm:text-sm font-bold text-[#c9a44c]">
+                        {(lang === 'ar' ? appUpdateConfig.titleAr : appUpdateConfig.titleEn) ||
+                          (lang === 'ar' ? DEFAULT_APP_UPDATE_CONFIG.titleAr : DEFAULT_APP_UPDATE_CONFIG.titleEn)}
+                      </p>
+                      <span className="px-2 py-0.5 rounded-full bg-white/15 text-[10px] font-bold tabular-nums">
+                        v{CURRENT_APP_VERSION} → v{appUpdateConfig.latestVersion}
+                      </span>
+                    </div>
+                    <p className="text-xs text-[#f7f3ea]/90 leading-relaxed line-clamp-2">
+                      {(lang === 'ar' ? appUpdateConfig.messageAr : appUpdateConfig.messageEn) ||
+                        (lang === 'ar' ? DEFAULT_APP_UPDATE_CONFIG.messageAr : DEFAULT_APP_UPDATE_CONFIG.messageEn)}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  {appUpdateConfig.updateUrl ? (
+                    <a
+                      href={appUpdateConfig.updateUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="min-h-[34px] px-4 rounded-full bg-[#c9a44c] text-[#17211d] text-xs font-bold inline-flex items-center gap-1.5 hover:brightness-105"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>{lang === 'ar' ? 'تحديث الآن' : 'Update Now'}</span>
+                    </a>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={updatingAppNow}
+                      onClick={() => void handleApplyAppUpdateNow()}
+                      className="min-h-[34px] px-4 rounded-full bg-[#c9a44c] text-[#17211d] text-xs font-bold inline-flex items-center gap-1.5 hover:brightness-105 disabled:opacity-60"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${updatingAppNow ? 'animate-spin' : ''}`} />
+                      <span>{lang === 'ar' ? 'تحديث الآن' : 'Update Now'}</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDismissedOptionalUpdateVer(appUpdateConfig.latestVersion);
+                      try {
+                        sessionStorage.setItem('nour_dismissed_opt_update_v1', appUpdateConfig.latestVersion);
+                      } catch {
+                        // ignore sessionStorage errors
+                      }
+                    }}
+                    aria-label={lang === 'ar' ? 'لاحقاً' : 'Dismiss update'}
+                    className="w-8 h-8 rounded-full flex items-center justify-center text-white/80 hover:bg-white/15"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            )}
+
           {(() => {
             if (!prePrayerReminder || athanPlaying) return null;
             const prepKey = `${prePrayerReminder.prayerKey}_${prePrayerReminder.minutesLeft}`;
@@ -2827,7 +2915,15 @@ function NourRoot() {
                     </p>
                   </div>
                 </div>
-                <div className="flex items-center gap-2 shrink-0">
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => void playPrePrayerVoiceAlert(lang)}
+                    className="min-h-[34px] px-3 rounded-full border border-[#0f6b4f]/30 bg-white/90 dark:bg-[#13201b] text-[#0f6b4f] dark:text-[#c9a44c] text-[11px] font-bold inline-flex items-center gap-1.5 hover:bg-[#0f6b4f]/10 transition-colors"
+                  >
+                    <Volume2 className="w-3.5 h-3.5" />
+                    <span>{lang === 'ar' ? 'تجهزوا للصلاة' : 'Voice'}</span>
+                  </button>
                   <button
                     type="button"
                     onClick={() => {

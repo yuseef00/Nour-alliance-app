@@ -1,6 +1,6 @@
 import { Capacitor } from '@capacitor/core';
 import { LocalNotifications } from '@capacitor/local-notifications';
-import { Language } from '../types/nour';
+import { Language, PrayerRemoteConfig } from '../types/nour';
 import { calculatePrayerSchedule, loadSavedLocation } from './worshipService';
 import {
   addNativeAthanActionListener,
@@ -20,14 +20,18 @@ const CUSTOM_ATHANS_KEY = 'nour_custom_athans_v1';
 const FLIP_TO_SILENCE_KEY = 'nour_flip_to_silence_v1';
 const BG_KEEP_ALIVE_KEY = 'nour_prayer_bg_keepalive_v1';
 const PRE_PRAYER_ENABLED_KEY = 'nour_pre_prayer_reminder_v1';
+const PRE_PRAYER_VOICE_ENABLED_KEY = 'nour_pre_prayer_voice_v1';
+const REMOTE_PRAYER_CFG_KEY = 'nour_remote_prayer_cfg_v1';
+const REMOTE_PRAYER_REV_KEY = 'nour_remote_prayer_rev_v1';
 const LAST_PRE_PRAYER_STAMP_KEY = 'nour_last_pre_prayer_stamp_v1';
 const ATHAN_CACHE_NAME = 'nour-athan-cache-v1';
 const CUSTOM_ATHAN_DB_NAME = 'nour_custom_athan_db';
 const CUSTOM_ATHAN_STORE = 'audio_blobs';
 const MAX_CUSTOM_AUDIO_BYTES = 15 * 1024 * 1024;
+export const PRE_PRAYER_VOICE_ASSET_URL = '/audio/prep_prayer.mp3';
 
 export const PRE_PRAYER_OFFSETS = [30, 19] as const;
-export type PrePrayerOffsetMinutes = (typeof PRE_PRAYER_OFFSETS)[number];
+export type PrePrayerOffsetMinutes = number;
 
 export interface PrePrayerReminderDetail {
   prayerKey: 'fajr' | 'dhuhr' | 'asr' | 'maghrib' | 'isha';
@@ -43,6 +47,7 @@ export const PRAYER_AUDIO_EVENT = 'nour_prayer_audio_state';
 export const PRAYER_ATHAN_TRIGGERED_EVENT = 'nour_prayer_athan_triggered';
 export const PRAYER_PREP_TRIGGERED_EVENT = 'nour_prayer_prep_triggered';
 export const PRAYER_PREP_SETTING_CHANGED_EVENT = 'nour_prayer_prep_setting_changed';
+export const PRAYER_REMOTE_CONFIG_EVENT = 'nour_prayer_remote_config_synced';
 export const PRAYER_SOUND_CHANGED_EVENT = 'nour_prayer_sound_changed';
 export const PRAYER_BG_STATUS_EVENT = 'nour_prayer_bg_status_changed';
 export const PRAYER_FLIP_SETTING_CHANGED_EVENT = 'nour_prayer_flip_setting_changed';
@@ -630,6 +635,27 @@ async function precacheAthanAudio(mode: PrayerSoundMode): Promise<void> {
   }
 }
 
+export async function precachePrePrayerVoiceAudio(customUrl?: string): Promise<void> {
+  if (typeof window === 'undefined' || !('caches' in window)) return;
+  const targets = [PRE_PRAYER_VOICE_ASSET_URL];
+  if (customUrl && /^https:\/\/[^\s]+$/i.test(customUrl.trim())) {
+    targets.unshift(customUrl.trim());
+  }
+  try {
+    const cache = await caches.open(ATHAN_CACHE_NAME);
+    for (const target of targets) {
+      const existing = await cache.match(target);
+      if (existing) continue;
+      const res = await fetch(target).catch(() => null);
+      if (res && res.ok) {
+        await cache.put(target, res);
+      }
+    }
+  } catch {
+    // Direct playback fallback remains active
+  }
+}
+
 async function resolveAthanUrl(url: string): Promise<string> {
   if (typeof window !== 'undefined' && 'caches' in window) {
     try {
@@ -677,6 +703,117 @@ export function playCrystalPrayerChime(): boolean {
   } catch {
     return false;
   }
+}
+
+function speakPrePrayerPhraseFallback(phraseAr: string): boolean {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return false;
+  try {
+    window.speechSynthesis.cancel();
+    const utter = new SpeechSynthesisUtterance(phraseAr || 'تجهزوا للصلاة يا عباد الله');
+    utter.lang = 'ar-SA';
+    utter.rate = 0.9;
+    utter.pitch = 0.95;
+    utter.volume = 1;
+    window.speechSynthesis.speak(utter);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function playPrePrayerVoiceAlert(
+  _lang: Language,
+  customUrlOverride?: string,
+  phraseOverride?: string
+): Promise<boolean> {
+  unlockPrayerAudio();
+
+  if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+    try {
+      navigator.vibrate([180, 90, 180]);
+    } catch {
+      // ignore vibration restriction
+    }
+  }
+
+  const remote = getActivePrayerRemoteConfig();
+  const customUrl = (customUrlOverride ?? remote?.prepVoiceUrl ?? '').trim();
+  const phraseAr = (phraseOverride ?? remote?.prepVoicePhraseAr ?? 'تجهزوا للصلاة يا عباد الله').trim();
+  const candidates: string[] = [];
+  if (customUrl && /^https:\/\/[^\s]+$/i.test(customUrl)) {
+    candidates.push(customUrl);
+  }
+  candidates.push(PRE_PRAYER_VOICE_ASSET_URL);
+
+  stopPrayerAlertSound('internal');
+  const token = ++audioPlayToken;
+
+  if (!activeAthanAudio) {
+    activeAthanAudio = new Audio();
+  }
+  const audio = activeAthanAudio;
+
+  for (const candidateUrl of candidates) {
+    if (token !== audioPlayToken) return false;
+    try {
+      const playableUrl = await resolveAthanUrl(candidateUrl);
+      if (token !== audioPlayToken) {
+        if (playableUrl.startsWith('blob:')) URL.revokeObjectURL(playableUrl);
+        return false;
+      }
+      if (activeAthanBlobUrl && activeAthanBlobUrl !== playableUrl) {
+        URL.revokeObjectURL(activeAthanBlobUrl);
+        activeAthanBlobUrl = null;
+      }
+      if (playableUrl.startsWith('blob:')) {
+        activeAthanBlobUrl = playableUrl;
+      }
+
+      audio.src = playableUrl;
+      try {
+        audio.currentTime = 0;
+      } catch {
+        // Ignore before metadata loads
+      }
+      audio.volume = 1;
+      audio.onended = () => {
+        if (token === audioPlayToken) emitAudioState(false);
+      };
+      audio.onerror = () => {
+        if (token === audioPlayToken) emitAudioState(false);
+      };
+      await audio.play();
+      if (token === audioPlayToken) {
+        emitAudioState(true);
+        void precachePrePrayerVoiceAudio(customUrl);
+        return true;
+      }
+      audio.pause();
+      return false;
+    } catch {
+      // Try next voice source or speech fallback
+    }
+  }
+
+  if (token === audioPlayToken) {
+    const spoke = speakPrePrayerPhraseFallback(phraseAr);
+    if (spoke) {
+      emitAudioState(true);
+      window.setTimeout(() => {
+        if (token === audioPlayToken) emitAudioState(false);
+      }, 4200);
+      return true;
+    }
+    const chimeOk = playCrystalPrayerChime();
+    if (chimeOk) {
+      emitAudioState(true);
+      window.setTimeout(() => {
+        if (token === audioPlayToken) emitAudioState(false);
+      }, 1900);
+    }
+    return chimeOk;
+  }
+  return false;
 }
 
 export function stopPrayerAlertSound(
@@ -969,6 +1106,35 @@ const PRE_PRAYER_DUAS_EN: Record<'fajr' | 'dhuhr' | 'asr' | 'maghrib' | 'isha', 
   ],
 };
 
+let cachedRemotePrayerConfig: PrayerRemoteConfig | null = null;
+
+export function getActivePrayerRemoteConfig(): PrayerRemoteConfig | null {
+  if (cachedRemotePrayerConfig) return cachedRemotePrayerConfig;
+  try {
+    const raw = localStorage.getItem(REMOTE_PRAYER_CFG_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as PrayerRemoteConfig;
+    if (parsed && typeof parsed === 'object') {
+      cachedRemotePrayerConfig = parsed;
+      return parsed;
+    }
+  } catch {
+    // ignore storage parse failure
+  }
+  return null;
+}
+
+export function getActivePrepOffsets(): number[] {
+  const remote = getActivePrayerRemoteConfig();
+  if (remote && remote.enabled && remote.autoSyncEnabled) {
+    const first = Math.max(5, Math.min(120, Math.round(Number(remote.prepMinutesFirst) || 30)));
+    const second = Math.max(1, Math.min(60, Math.round(Number(remote.prepMinutesSecond) || 19)));
+    const unique = Array.from(new Set([first, second])).sort((a, b) => b - a);
+    if (unique.length > 0) return unique;
+  }
+  return [...PRE_PRAYER_OFFSETS];
+}
+
 export function isPrePrayerReminderEnabled(): boolean {
   try {
     const val = localStorage.getItem(PRE_PRAYER_ENABLED_KEY);
@@ -986,6 +1152,76 @@ export function setPrePrayerReminderEnabled(enabled: boolean): void {
   }
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent(PRAYER_PREP_SETTING_CHANGED_EVENT, { detail: { enabled } }));
+  }
+}
+
+export function isPrePrayerVoiceEnabled(): boolean {
+  try {
+    const val = localStorage.getItem(PRE_PRAYER_VOICE_ENABLED_KEY);
+    return val === null ? true : val === '1';
+  } catch {
+    return true;
+  }
+}
+
+export function setPrePrayerVoiceEnabled(enabled: boolean): void {
+  try {
+    localStorage.setItem(PRE_PRAYER_VOICE_ENABLED_KEY, enabled ? '1' : '0');
+  } catch {
+    // ignore storage errors
+  }
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(
+      new CustomEvent(PRAYER_PREP_SETTING_CHANGED_EVENT, {
+        detail: { enabled: isPrePrayerReminderEnabled(), voiceEnabled: enabled },
+      })
+    );
+  }
+}
+
+export function applyRemotePrayerConfig(config: PrayerRemoteConfig, lang: Language): void {
+  cachedRemotePrayerConfig = config;
+  try {
+    localStorage.setItem(REMOTE_PRAYER_CFG_KEY, JSON.stringify(config));
+  } catch {
+    // ignore storage quota errors
+  }
+
+  void precachePrePrayerVoiceAudio(config.prepVoiceUrl);
+
+  if (config.enabled && config.autoSyncEnabled) {
+    let prevRev = 0;
+    try {
+      prevRev = Number(localStorage.getItem(REMOTE_PRAYER_REV_KEY) || '0') || 0;
+    } catch {
+      prevRev = 0;
+    }
+
+    if (config.configRevision > prevRev) {
+      try {
+        localStorage.setItem(REMOTE_PRAYER_REV_KEY, String(config.configRevision));
+        localStorage.setItem(PRE_PRAYER_ENABLED_KEY, config.prepRemindersEnabled ? '1' : '0');
+        localStorage.setItem(PRE_PRAYER_VOICE_ENABLED_KEY, config.prepVoiceEnabled ? '1' : '0');
+        const currentMode = getPrayerSoundMode();
+        if (!isCustomPrayerSoundMode(currentMode) && config.defaultSoundMode) {
+          localStorage.setItem(PRAYER_SOUND_MODE_KEY, config.defaultSoundMode);
+        }
+      } catch {
+        // ignore storage errors
+      }
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(
+          new CustomEvent(PRAYER_PREP_SETTING_CHANGED_EVENT, {
+            detail: { enabled: config.prepRemindersEnabled, voiceEnabled: config.prepVoiceEnabled },
+          })
+        );
+      }
+      void syncPrayerNotificationsSchedule(lang);
+    }
+  }
+
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(PRAYER_REMOTE_CONFIG_EVENT, { detail: config }));
   }
 }
 
@@ -1007,15 +1243,32 @@ export function getPrePrayerReminderCopy(
   dua: string;
   prayerLabel: string;
 } {
+  const remote = getActivePrayerRemoteConfig();
   const prayerLabel = getPrayerLabel(prayerKey, lang);
-  const duaIdx = minutesLeft <= 19 ? 1 : 0;
-  const dua = lang === 'ar' ? PRE_PRAYER_DUAS_AR[prayerKey][duaIdx] : PRE_PRAYER_DUAS_EN[prayerKey][duaIdx];
+  const offsets = getActivePrepOffsets();
+  const secondThreshold = offsets[offsets.length - 1] ?? 19;
+  const duaIdx = minutesLeft <= secondThreshold ? 1 : 0;
+  const overrideDuaAr = remote?.enabled && remote?.autoSyncEnabled ? remote.customPrePrayerDuaAr.trim() : '';
+  const overrideDuaEn = remote?.enabled && remote?.autoSyncEnabled ? remote.customPrePrayerDuaEn.trim() : '';
+  const dua =
+    lang === 'ar'
+      ? overrideDuaAr || PRE_PRAYER_DUAS_AR[prayerKey][duaIdx]
+      : overrideDuaEn || PRE_PRAYER_DUAS_EN[prayerKey][duaIdx];
+  const voicePhrase =
+    remote?.enabled && remote?.prepVoicePhraseAr.trim()
+      ? remote.prepVoicePhraseAr.trim()
+      : 'تجهزوا للصلاة يا عباد الله';
 
   if (lang === 'ar') {
     const minAr = toArabicDigits(minutesLeft);
     const headline = `اقتربت الصلاة — باقي ${minAr} دقيقة على صلاة ${prayerLabel}`;
     const title = `🕌 ${headline}`;
-    const body = [`الدعاء: «${dua}»`, `⏰ موعد صلاة ${prayerLabel}: ${timeStr}`, cityLabel ? `📍 ${cityLabel}` : '']
+    const body = [
+      `🔊 ${voicePhrase}`,
+      `الدعاء: «${dua}»`,
+      `⏰ موعد صلاة ${prayerLabel}: ${timeStr}`,
+      cityLabel ? `📍 ${cityLabel}` : '',
+    ]
       .filter(Boolean)
       .join('\n');
     return { title, body, headline, dua, prayerLabel };
@@ -1023,7 +1276,7 @@ export function getPrePrayerReminderCopy(
 
   const headline = `Prayer Approaching — ${minutesLeft} min left until ${prayerLabel}`;
   const title = `🕌 ${headline}`;
-  const body = [`Dua: "${dua}"`, `⏰ ${prayerLabel} time: ${timeStr}`, cityLabel ? `📍 ${cityLabel}` : '']
+  const body = [`🔊 Prepare for prayer (${voicePhrase})`, `Dua: "${dua}"`, `⏰ ${prayerLabel} time: ${timeStr}`, cityLabel ? `📍 ${cityLabel}` : '']
     .filter(Boolean)
     .join('\n');
   return { title, body, headline, dua, prayerLabel };
@@ -1039,8 +1292,9 @@ export function getCurrentPrePrayerReadiness(
   const schedule = calculatePrayerSchedule(loc.lat, loc.lng, loc.method, now);
   const key = schedule.nextPrayerName as 'fajr' | 'dhuhr' | 'asr' | 'maghrib' | 'isha';
   if (!PRE_PRAYER_DUAS_AR[key]) return null;
+  const maxOffset = Math.max(...getActivePrepOffsets(), 30);
   const diffMin = Math.ceil((schedule.nextPrayerTime.getTime() - nowMs) / 60000);
-  if (diffMin <= 0 || diffMin > 30) return null;
+  if (diffMin <= 0 || diffMin > maxOffset) return null;
 
   const fmt = (d: Date) =>
     d.toLocaleTimeString(lang === 'ar' ? 'ar-SA' : 'en-US', {
@@ -1335,12 +1589,24 @@ async function ensureNativeChannels(lang: Language): Promise<void> {
         vibration: false,
       }),
       LocalNotifications.createChannel({
-        id: 'nour_prayer_prep',
-        name: lang === 'ar' ? 'تذكير الاستعداد للصلاة' : 'Pre-Prayer Readiness Alerts',
+        id: 'nour_prayer_prep_v2',
+        name: lang === 'ar' ? 'صوت الاستعداد للصلاة (تجهزوا للصلاة)' : 'Spoken Pre-Prayer Readiness Alert',
         description:
           lang === 'ar'
-            ? 'تنبيه للاستعداد قبل الصلاة بـ ٣٠ دقيقة و١٩ دقيقة مع الدعاء'
-            : 'Reminders 30 and 19 minutes before prayer with dua',
+            ? 'صوت «تجهزوا للصلاة يا عباد الله» قبل الصلاة للاستعداد والوضوء'
+            : 'Spoken voice alert reminding believers to prepare for prayer',
+        importance: 5,
+        visibility: 1,
+        vibration: true,
+        sound: 'prep_prayer.mp3',
+      }),
+      LocalNotifications.createChannel({
+        id: 'nour_prayer_prep',
+        name: lang === 'ar' ? 'تذكير الاستعداد للصلاة (بلا صوت بشري)' : 'Pre-Prayer Readiness Alerts',
+        description:
+          lang === 'ar'
+            ? 'تنبيه للاستعداد قبل الصلاة مع الدعاء'
+            : 'Reminders before prayer with dua',
         importance: 4,
         visibility: 1,
         vibration: true,
@@ -1402,13 +1668,15 @@ async function scheduleNativeCapacitorPrayers(lang: Language): Promise<number> {
       schedule: { at: Date; allowWhileIdle: boolean };
       channelId: string;
       sound?: string;
-      extra: { prayerKey: string };
+      extra: { prayerKey: string; isPrep?: boolean };
     }> = [];
 
     const nowMs = Date.now();
     let idCounter = 1000;
     let prepIdCounter = 1200;
     const prepEnabled = isPrePrayerReminderEnabled();
+    const prepVoiceOn = isPrePrayerVoiceEnabled() && mode !== 'silent';
+    const prepOffsets = getActivePrepOffsets();
 
     for (let dayOffset = 0; dayOffset < 7; dayOffset++) {
       const refDate = new Date(nowMs + dayOffset * 86400000);
@@ -1425,7 +1693,7 @@ async function scheduleNativeCapacitorPrayers(lang: Language): Promise<number> {
         const timeStr = fmt(row.time);
 
         if (prepEnabled) {
-          for (const offsetMin of PRE_PRAYER_OFFSETS) {
+          for (const offsetMin of prepOffsets) {
             const prepAt = new Date(row.time.getTime() - offsetMin * 60000);
             if (prepAt.getTime() <= nowMs + 4000) continue;
             const prepCopy = getPrePrayerReminderCopy(row.key, offsetMin, timeStr, cityLabel, lang);
@@ -1437,8 +1705,9 @@ async function scheduleNativeCapacitorPrayers(lang: Language): Promise<number> {
                 at: prepAt,
                 allowWhileIdle: true,
               },
-              channelId: 'nour_prayer_prep',
-              extra: { prayerKey: row.key },
+              channelId: prepVoiceOn ? 'nour_prayer_prep_v2' : 'nour_prayer_prep',
+              sound: prepVoiceOn ? 'prep_prayer.mp3' : undefined,
+              extra: { prayerKey: row.key, isPrep: true },
             });
           }
         }
@@ -1499,7 +1768,7 @@ function schedulePreciseNextPrayerTimeout(lang: Language): void {
 
   const candidateTargets: number[] = [];
   if (prepEnabled) {
-    for (const offsetMin of PRE_PRAYER_OFFSETS) {
+    for (const offsetMin of getActivePrepOffsets()) {
       const target = nextPrayerMs - offsetMin * 60000;
       if (target > nowMs) candidateTargets.push(target);
     }
@@ -1600,6 +1869,7 @@ export async function syncPrayerNotificationsSchedule(lang: Language): Promise<n
     timestamp: number;
   }> = [];
   const prepEnabled = isPrePrayerReminderEnabled();
+  const prepOffsets = getActivePrepOffsets();
 
   for (let dayOffset = 0; dayOffset < 2; dayOffset++) {
     const refDate = new Date(nowMs + dayOffset * 86400000);
@@ -1615,7 +1885,7 @@ export async function syncPrayerNotificationsSchedule(lang: Language): Promise<n
     for (const r of rows) {
       const timeStr = fmt(r.time);
       if (prepEnabled) {
-        for (const offsetMin of PRE_PRAYER_OFFSETS) {
+        for (const offsetMin of prepOffsets) {
           const prepTs = r.time.getTime() - offsetMin * 60000;
           if (prepTs <= nowMs - 60000) continue;
           const prepCopy = getPrePrayerReminderCopy(r.key, offsetMin, timeStr, cityLabel, lang);
@@ -1643,6 +1913,7 @@ export async function syncPrayerNotificationsSchedule(lang: Language): Promise<n
   }
 
   lastScheduledCount = items.length + prepItems.length;
+  void precachePrePrayerVoiceAudio(getActivePrayerRemoteConfig()?.prepVoiceUrl);
 
   if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
     try {
@@ -1687,6 +1958,7 @@ export function initPrayerNotificationListeners(
   onOpenWorship?: () => void
 ): void {
   activeLangRef = lang;
+  void precachePrePrayerVoiceAudio(getActivePrayerRemoteConfig()?.prepVoiceUrl);
   if (typeof window === 'undefined' || listenersInitialized) return;
   listenersInitialized = true;
 
@@ -1696,13 +1968,16 @@ export function initPrayerNotificationListeners(
         type?: string;
         prayerKey?: string | null;
         playAthan?: boolean;
+        playPrepVoice?: boolean;
       } | null;
       if (!data || typeof data !== 'object') return;
       if (data.type === 'NOUR_STOP_ATHAN') {
         stopPrayerAlertSound('manual');
       } else if (data.type === 'NOUR_OPEN_PRAYER_FROM_NOTIF') {
         onOpenWorship?.();
-        if (data.playAthan && isPrayerSoundEnabled()) {
+        if (data.playPrepVoice && isPrayerSoundEnabled() && isPrePrayerVoiceEnabled()) {
+          void playPrePrayerVoiceAlert(activeLangRef);
+        } else if (data.playAthan && isPrayerSoundEnabled()) {
           if (data.prayerKey) {
             window.dispatchEvent(
               new CustomEvent(PRAYER_ATHAN_TRIGGERED_EVENT, {
@@ -1868,7 +2143,11 @@ export async function testPrePrayerReminder(
   }
 
   if (isPrayerSoundEnabled()) {
-    playCrystalPrayerChime();
+    if (isPrePrayerVoiceEnabled()) {
+      void playPrePrayerVoiceAlert(lang);
+    } else {
+      playCrystalPrayerChime();
+    }
   }
 
   if (!Capacitor.isNativePlatform() && getNotificationPermissionState() === 'granted') {
@@ -1882,7 +2161,7 @@ export async function testPrePrayerReminder(
       vibrate: [180, 90, 180],
       dir: lang === 'ar' ? 'rtl' : 'ltr',
       lang: lang === 'ar' ? 'ar' : 'en',
-      data: { url: '/prayer-times' },
+      data: { url: '/prayer-times', playPrepVoice: isPrePrayerVoiceEnabled() },
     });
   }
 
@@ -1916,12 +2195,13 @@ export async function checkAndNotifyExactPrayerTime(lang: Language): Promise<voi
       minute: '2-digit',
     });
 
-  // 1. Check 30-min and 19-min pre-prayer readiness reminders
+  // 1. Check pre-prayer readiness reminders (e.g. 30-min and 19-min)
   if (prepEnabled) {
+    const prepOffsets = getActivePrepOffsets();
     for (const item of candidates) {
       const timeStr = fmt(item.time);
       const cityLabel = lang === 'ar' ? loc.labelAr : loc.labelEn;
-      for (const offsetMin of PRE_PRAYER_OFFSETS) {
+      for (const offsetMin of prepOffsets) {
         const triggerMs = item.time.getTime() - offsetMin * 60000;
         const prepDiff = now.getTime() - triggerMs;
         if (prepDiff >= 0 && prepDiff < 60000) {
@@ -1945,7 +2225,11 @@ export async function checkAndNotifyExactPrayerTime(lang: Language): Promise<voi
           }
 
           if (soundEnabled) {
-            playCrystalPrayerChime();
+            if (isPrePrayerVoiceEnabled()) {
+              void playPrePrayerVoiceAlert(lang);
+            } else {
+              playCrystalPrayerChime();
+            }
           }
 
           if (osGranted && !isNative) {
@@ -1959,7 +2243,7 @@ export async function checkAndNotifyExactPrayerTime(lang: Language): Promise<voi
               vibrate: [180, 90, 180],
               dir: lang === 'ar' ? 'rtl' : 'ltr',
               lang: lang === 'ar' ? 'ar' : 'en',
-              data: { url: '/prayer-times' },
+              data: { url: '/prayer-times', playPrepVoice: isPrePrayerVoiceEnabled() },
             });
           }
         }

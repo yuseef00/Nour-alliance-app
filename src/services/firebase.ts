@@ -51,6 +51,11 @@ import {
   AppAppearance,
   AppDownloadConfig,
   AppDownloadSourceType,
+  AppReleaseChannel,
+  AppReleaseRecord,
+  AppReleaseRolloutMode,
+  AppReleaseSourceType,
+  AppReleaseStatus,
   BuiltinAppIconKey,
   CustomIconRecord,
   NavIconsConfig,
@@ -58,7 +63,9 @@ import {
   FavoriteRadio,
   Language,
   MemorizationItem,
+  PrayerRemoteConfig,
   RegisteredUserSummary,
+  RemotePrayerSoundMode,
   SupportMessage,
   SupportTicket,
   SupportTicketCategory,
@@ -2762,5 +2769,363 @@ export async function updateSupportTicketStatus(
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
 }
+
+const VALID_REMOTE_SOUND_MODES: ReadonlySet<RemotePrayerSoundMode> = new Set([
+  'athan_makkah',
+  'athan_madinah',
+  'athan_aqsa',
+  'athan_egypt',
+  'athan_fajr',
+  'chime',
+  'silent',
+]);
+
+export const DEFAULT_PRAYER_REMOTE_CONFIG: PrayerRemoteConfig = {
+  enabled: true,
+  autoSyncEnabled: true,
+  prepRemindersEnabled: true,
+  prepMinutesFirst: 30,
+  prepMinutesSecond: 19,
+  prepVoiceEnabled: true,
+  prepVoiceUrl: '',
+  prepVoicePhraseAr: 'تجهزوا للصلاة يا عباد الله',
+  defaultSoundMode: 'athan_makkah',
+  announcementEnabled: false,
+  announcementAr: '',
+  announcementEn: '',
+  customPrePrayerDuaAr: '',
+  customPrePrayerDuaEn: '',
+  configRevision: 1,
+};
+
+function sanitizeRemoteVoiceUrl(rawUrl: string): string {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return '';
+  if (/^https:\/\/[^\s]+$/i.test(trimmed)) {
+    return trimmed.slice(0, 1000);
+  }
+  return '';
+}
+
+function normalizePrayerRemoteConfig(raw: Record<string, unknown>): PrayerRemoteConfig {
+  const firstRaw = Number(raw.prepMinutesFirst ?? 30);
+  const secondRaw = Number(raw.prepMinutesSecond ?? 19);
+  const revRaw = Number(raw.configRevision ?? 1);
+  const rawMode = String(raw.defaultSoundMode || 'athan_makkah') as RemotePrayerSoundMode;
+  return {
+    enabled: raw.enabled === undefined ? true : Boolean(raw.enabled),
+    autoSyncEnabled: raw.autoSyncEnabled === undefined ? true : Boolean(raw.autoSyncEnabled),
+    prepRemindersEnabled: raw.prepRemindersEnabled === undefined ? true : Boolean(raw.prepRemindersEnabled),
+    prepMinutesFirst: Math.max(5, Math.min(120, Math.round(Number.isFinite(firstRaw) ? firstRaw : 30))),
+    prepMinutesSecond: Math.max(1, Math.min(60, Math.round(Number.isFinite(secondRaw) ? secondRaw : 19))),
+    prepVoiceEnabled: raw.prepVoiceEnabled === undefined ? true : Boolean(raw.prepVoiceEnabled),
+    prepVoiceUrl: sanitizeRemoteVoiceUrl(String(raw.prepVoiceUrl || '')),
+    prepVoicePhraseAr:
+      String(raw.prepVoicePhraseAr || DEFAULT_PRAYER_REMOTE_CONFIG.prepVoicePhraseAr).trim().slice(0, 160) ||
+      DEFAULT_PRAYER_REMOTE_CONFIG.prepVoicePhraseAr,
+    defaultSoundMode: VALID_REMOTE_SOUND_MODES.has(rawMode) ? rawMode : 'athan_makkah',
+    announcementEnabled: Boolean(raw.announcementEnabled),
+    announcementAr: String(raw.announcementAr || '').slice(0, 500),
+    announcementEn: String(raw.announcementEn || '').slice(0, 500),
+    customPrePrayerDuaAr: String(raw.customPrePrayerDuaAr || '').slice(0, 300),
+    customPrePrayerDuaEn: String(raw.customPrePrayerDuaEn || '').slice(0, 300),
+    configRevision: Math.max(1, Math.min(1000000, Math.round(Number.isFinite(revRaw) ? revRaw : 1))),
+    updatedBy: raw.updatedBy ? String(raw.updatedBy) : undefined,
+    updatedAt:
+      raw.updatedAt instanceof Timestamp
+        ? raw.updatedAt.toDate().toISOString()
+        : typeof raw.updatedAt === 'string'
+        ? raw.updatedAt
+        : undefined,
+  };
+}
+
+async function fetchFirestoreRestPrayerConfig(): Promise<PrayerRemoteConfig | null> {
+  if (typeof fetch !== 'function') return null;
+  const endpoint = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+    firebaseConfig.projectId
+  )}/databases/${encodeURIComponent(
+    firebaseConfig.firestoreDatabaseId
+  )}/documents/appConfig/prayerConfig?key=${encodeURIComponent(firebaseConfig.apiKey)}`;
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = controller && typeof window !== 'undefined' ? window.setTimeout(() => controller.abort(), 9000) : null;
+  try {
+    const res = await fetch(endpoint, controller ? { signal: controller.signal } : undefined);
+    if (!res.ok) return null;
+    const json = (await res.json()) as {
+      fields?: Record<string, {
+        booleanValue?: boolean;
+        stringValue?: string;
+        integerValue?: string;
+        doubleValue?: number;
+        timestampValue?: string;
+      }>;
+    };
+    const f = json?.fields;
+    if (!f) return null;
+    return normalizePrayerRemoteConfig({
+      enabled: f.enabled?.booleanValue,
+      autoSyncEnabled: f.autoSyncEnabled?.booleanValue,
+      prepRemindersEnabled: f.prepRemindersEnabled?.booleanValue,
+      prepMinutesFirst: f.prepMinutesFirst?.integerValue ?? f.prepMinutesFirst?.doubleValue,
+      prepMinutesSecond: f.prepMinutesSecond?.integerValue ?? f.prepMinutesSecond?.doubleValue,
+      prepVoiceEnabled: f.prepVoiceEnabled?.booleanValue,
+      prepVoiceUrl: f.prepVoiceUrl?.stringValue,
+      prepVoicePhraseAr: f.prepVoicePhraseAr?.stringValue,
+      defaultSoundMode: f.defaultSoundMode?.stringValue,
+      announcementEnabled: f.announcementEnabled?.booleanValue,
+      announcementAr: f.announcementAr?.stringValue,
+      announcementEn: f.announcementEn?.stringValue,
+      customPrePrayerDuaAr: f.customPrePrayerDuaAr?.stringValue,
+      customPrePrayerDuaEn: f.customPrePrayerDuaEn?.stringValue,
+      configRevision: f.configRevision?.integerValue ?? f.configRevision?.doubleValue,
+      updatedBy: f.updatedBy?.stringValue,
+      updatedAt: f.updatedAt?.timestampValue,
+    });
+  } catch {
+    return null;
+  } finally {
+    if (timer !== null && typeof window !== 'undefined') {
+      window.clearTimeout(timer);
+    }
+  }
+}
+
+export function subscribeToPrayerRemoteConfig(cb: (config: PrayerRemoteConfig) => void): () => void {
+  let cancelled = false;
+  let unsub: (() => void) | null = null;
+
+  void fetchFirestoreRestPrayerConfig().then((restCfg) => {
+    if (!cancelled && restCfg) {
+      cb(restCfg);
+    }
+  });
+
+  void connectionReadyPromise.then((sdkReachable) => {
+    if (cancelled || !sdkReachable) return;
+    const ref = doc(db, 'appConfig', 'prayerConfig');
+    unsub = onSnapshot(
+      ref,
+      (snap) => {
+        if (cancelled) return;
+        if (!snap.exists()) {
+          cb(DEFAULT_PRAYER_REMOTE_CONFIG);
+          return;
+        }
+        cb(normalizePrayerRemoteConfig(snap.data() as Record<string, unknown>));
+      },
+      (error) => {
+        console.warn('Prayer config subscription warning:', error);
+      }
+    );
+  });
+
+  return () => {
+    cancelled = true;
+    unsub?.();
+  };
+}
+
+export async function updatePrayerRemoteConfig(config: PrayerRemoteConfig): Promise<PrayerRemoteConfig> {
+  if (!auth.currentUser || !auth.currentUser.emailVerified) {
+    throw new Error('Verified admin authentication required');
+  }
+  const trimmedVoiceUrl = config.prepVoiceUrl.trim();
+  const safeVoiceUrl = sanitizeRemoteVoiceUrl(trimmedVoiceUrl);
+  if (trimmedVoiceUrl && !safeVoiceUrl) {
+    throw new Error('Voice URL must start with https://');
+  }
+  const nextRevision = Math.max(1, Math.min(1000000, Math.round(Number(config.configRevision) || 1) + 1));
+  const cleanFirst = Math.max(5, Math.min(120, Math.round(Number(config.prepMinutesFirst) || 30)));
+  const cleanSecond = Math.max(1, Math.min(60, Math.round(Number(config.prepMinutesSecond) || 19)));
+  const cleanSoundMode: RemotePrayerSoundMode = VALID_REMOTE_SOUND_MODES.has(config.defaultSoundMode)
+    ? config.defaultSoundMode
+    : 'athan_makkah';
+  const cleanPhrase =
+    config.prepVoicePhraseAr.trim().slice(0, 160) || DEFAULT_PRAYER_REMOTE_CONFIG.prepVoicePhraseAr;
+
+  const path = 'appConfig/prayerConfig';
+  const payload = {
+    enabled: Boolean(config.enabled),
+    autoSyncEnabled: Boolean(config.autoSyncEnabled),
+    prepRemindersEnabled: Boolean(config.prepRemindersEnabled),
+    prepMinutesFirst: cleanFirst,
+    prepMinutesSecond: cleanSecond,
+    prepVoiceEnabled: Boolean(config.prepVoiceEnabled),
+    prepVoiceUrl: safeVoiceUrl,
+    prepVoicePhraseAr: cleanPhrase,
+    defaultSoundMode: cleanSoundMode,
+    announcementEnabled: Boolean(config.announcementEnabled),
+    announcementAr: config.announcementAr.trim().slice(0, 500),
+    announcementEn: config.announcementEn.trim().slice(0, 500),
+    customPrePrayerDuaAr: config.customPrePrayerDuaAr.trim().slice(0, 300),
+    customPrePrayerDuaEn: config.customPrePrayerDuaEn.trim().slice(0, 300),
+    configRevision: nextRevision,
+    updatedBy: auth.currentUser.uid,
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    await setDoc(doc(db, 'appConfig', 'prayerConfig'), payload);
+    return {
+      ...config,
+      prepMinutesFirst: cleanFirst,
+      prepMinutesSecond: cleanSecond,
+      prepVoiceUrl: safeVoiceUrl,
+      prepVoicePhraseAr: cleanPhrase,
+      defaultSoundMode: cleanSoundMode,
+      configRevision: nextRevision,
+      updatedBy: auth.currentUser.uid,
+      updatedAt: new Date().toISOString(),
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export function subscribeToAppReleases(cb: (releases: AppReleaseRecord[]) => void): () => void {
+  let cancelled = false;
+  let unsub: (() => void) | null = null;
+
+  void connectionReadyPromise.then((sdkReachable) => {
+    if (cancelled || !sdkReachable) return;
+    const q = query(collection(db, 'appReleases'), orderBy('createdAt', 'desc'), limit(40));
+    unsub = onSnapshot(
+      q,
+      (snap) => {
+        if (cancelled) return;
+        const rows: AppReleaseRecord[] = snap.docs.map((docSnap) => {
+          const d = docSnap.data();
+          const ch = d.channel === 'beta' || d.channel === 'hotfix' ? d.channel : 'stable';
+          const rm = d.rolloutMode === 'force' || d.rolloutMode === 'silent' ? d.rolloutMode : 'optional';
+          const st = d.sourceType === 'file' || d.sourceType === 'web' ? d.sourceType : 'link';
+          const status = d.status === 'archived' ? 'archived' : 'published';
+          return {
+            releaseId: String(d.releaseId || docSnap.id),
+            version: String(d.version || CURRENT_APP_VERSION).slice(0, 32),
+            buildNumber: Math.max(1, Math.round(Number(d.buildNumber) || 1)),
+            channel: ch as AppReleaseChannel,
+            rolloutMode: rm as AppReleaseRolloutMode,
+            sourceType: st as AppReleaseSourceType,
+            downloadUrl: String(d.downloadUrl || '').slice(0, 1000),
+            packageId: String(d.packageId || '').slice(0, 128),
+            fileName: String(d.fileName || '').slice(0, 120),
+            fileSizeBytes: Math.max(0, Math.round(Number(d.fileSizeBytes) || 0)),
+            notesAr: String(d.notesAr || '').slice(0, 1000),
+            notesEn: String(d.notesEn || '').slice(0, 1000),
+            status: status as AppReleaseStatus,
+            createdBy: String(d.createdBy || ''),
+            createdAt: d.createdAt instanceof Timestamp ? d.createdAt.toDate().toISOString() : new Date().toISOString(),
+            updatedAt: d.updatedAt instanceof Timestamp ? d.updatedAt.toDate().toISOString() : new Date().toISOString(),
+          };
+        });
+        cb(rows);
+      },
+      (error) => {
+        console.warn('App releases subscription warning:', error);
+      }
+    );
+  });
+
+  return () => {
+    cancelled = true;
+    unsub?.();
+  };
+}
+
+export async function publishAppRelease(input: {
+  version: string;
+  buildNumber: number;
+  channel: AppReleaseChannel;
+  rolloutMode: AppReleaseRolloutMode;
+  sourceType: AppReleaseSourceType;
+  downloadUrl: string;
+  packageId: string;
+  fileName: string;
+  fileSizeBytes: number;
+  notesAr: string;
+  notesEn: string;
+}): Promise<AppReleaseRecord> {
+  if (!auth.currentUser || !auth.currentUser.emailVerified) {
+    throw new Error('Verified admin authentication required');
+  }
+  const releaseId = `rel_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+  assertValidId(releaseId);
+  const cleanUrl = sanitizeAppDownloadUrl(input.downloadUrl || '');
+  const cleanPkgId = (input.packageId || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128);
+  const cleanVersion = (input.version.trim() || CURRENT_APP_VERSION).slice(0, 32);
+  const cleanBuild = Math.max(1, Math.min(1000000, Math.round(Number(input.buildNumber) || CURRENT_BUILD_NUMBER)));
+  const cleanSize = Math.max(0, Math.min(MAX_APK_FILE_BYTES, Math.round(Number(input.fileSizeBytes) || 0)));
+
+  const path = `appReleases/${releaseId}`;
+  const payload = {
+    releaseId,
+    version: cleanVersion,
+    buildNumber: cleanBuild,
+    channel: input.channel,
+    rolloutMode: input.rolloutMode,
+    sourceType: input.sourceType,
+    downloadUrl: cleanUrl,
+    packageId: cleanPkgId,
+    fileName: (input.fileName.trim() || 'Nour-Quran.apk').slice(0, 120),
+    fileSizeBytes: cleanSize,
+    notesAr: input.notesAr.trim().slice(0, 1000),
+    notesEn: input.notesEn.trim().slice(0, 1000),
+    status: 'published' as AppReleaseStatus,
+    createdBy: auth.currentUser.uid,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    await setDoc(doc(db, 'appReleases', releaseId), payload);
+    const nowIso = new Date().toISOString();
+    return {
+      ...payload,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateAppReleaseStatus(
+  releaseId: string,
+  status: AppReleaseStatus,
+  rolloutMode?: AppReleaseRolloutMode
+): Promise<void> {
+  if (!auth.currentUser || !auth.currentUser.emailVerified) {
+    throw new Error('Verified admin authentication required');
+  }
+  assertValidId(releaseId);
+  const path = `appReleases/${releaseId}`;
+  const patch: Record<string, unknown> = {
+    status,
+    updatedAt: serverTimestamp(),
+  };
+  if (rolloutMode) {
+    patch.rolloutMode = rolloutMode;
+  }
+  try {
+    await updateDoc(doc(db, 'appReleases', releaseId), patch);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteAppRelease(releaseId: string): Promise<void> {
+  if (!auth.currentUser || !auth.currentUser.emailVerified) {
+    throw new Error('Verified admin authentication required');
+  }
+  assertValidId(releaseId);
+  const path = `appReleases/${releaseId}`;
+  try {
+    await deleteDoc(doc(db, 'appReleases', releaseId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
 
 

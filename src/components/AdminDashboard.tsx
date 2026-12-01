@@ -1,16 +1,21 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  Archive,
   ArrowLeft,
   ArrowRight,
   BarChart3,
+  Bell,
   Check,
+  Copy,
   Download,
   ExternalLink,
   EyeOff,
   Globe2,
+  History,
   Image as ImageIcon,
   Lock,
   LogOut,
+  Megaphone,
   MessageSquare,
   Monitor,
   Plus,
@@ -29,18 +34,24 @@ import {
   Upload,
   UserPlus,
   Users,
+  Volume2,
 } from 'lucide-react';
 import { User } from 'firebase/auth';
 import {
   AdminRoleRecord,
   AppAppearance,
   AppDownloadConfig,
+  AppReleaseChannel,
+  AppReleaseRecord,
+  AppReleaseRolloutMode,
   BuiltinAppIconKey,
   CustomIconRecord,
   NavIconsConfig,
   AppUpdateConfig,
   Language,
+  PrayerRemoteConfig,
   RegisteredUserSummary,
+  RemotePrayerSoundMode,
   SupportMessage,
   SupportTicket,
   SupportTicketStatus,
@@ -55,14 +66,20 @@ import {
   DEFAULT_APP_DOWNLOAD_CONFIG,
   DEFAULT_APP_UPDATE_CONFIG,
   DEFAULT_NAV_ICONS,
+  DEFAULT_PRAYER_REMOTE_CONFIG,
   deleteApkPackageFromFirestore,
+  deleteAppRelease,
   deleteCustomIcon,
   formatApkSizeMb,
   ICON_HIDDEN_VALUE,
   isAppDownloadAvailable,
+  publishAppRelease,
+  subscribeToAppReleases,
   subscribeToCustomIcons,
   subscribeToNavIcons,
+  updateAppReleaseStatus,
   updateNavIcons,
+  updatePrayerRemoteConfig,
   upsertCustomIcon,
   sanitizeAppDownloadUrl,
   sanitizeIconUrl,
@@ -98,6 +115,7 @@ import {
   CURRENT_BUILD_NUMBER,
   doesAppRequireUpdate,
 } from '../config/appVersion';
+import { playPrePrayerVoiceAlert, PRAYER_SOUND_OPTIONS } from '../services/prayerNotificationService';
 import { fetchReciters } from '../services/mp3QuranApi';
 import { setCustomReciterPortraitsMap } from '../services/reciterPortraits';
 import { Reciter } from '../types/nour';
@@ -111,10 +129,21 @@ interface AdminDashboardProps {
   currentAppearance: AppAppearance;
   currentAppUpdate: AppUpdateConfig;
   currentAppDownload: AppDownloadConfig;
+  currentPrayerConfig: PrayerRemoteConfig;
   onExitAdmin: () => void;
 }
 
-type AdminTab = 'analytics' | 'users' | 'reciters' | 'appearance' | 'navIcons' | 'updates' | 'appDownload' | 'support' | 'admins';
+type AdminTab =
+  | 'analytics'
+  | 'prayerSync'
+  | 'updates'
+  | 'appDownload'
+  | 'users'
+  | 'reciters'
+  | 'appearance'
+  | 'navIcons'
+  | 'support'
+  | 'admins';
 type TimeframeFilter = 'today' | '7d' | 'all';
 type DeviceFilter = 'all' | 'mobile' | 'tablet' | 'desktop';
 
@@ -281,6 +310,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   currentAppearance,
   currentAppUpdate,
   currentAppDownload,
+  currentPrayerConfig,
   onExitAdmin,
 }) => {
   const [user, setUser] = useState<User | null>(() => auth.currentUser);
@@ -473,10 +503,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }
   };
 
-  // Forced App Update Publisher State
+  // App Update & Release Management State
   const [draftUpdate, setDraftUpdate] = useState<AppUpdateConfig>(currentAppUpdate || DEFAULT_APP_UPDATE_CONFIG);
   const [savingUpdate, setSavingUpdate] = useState(false);
   const [updateNotice, setUpdateNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [appReleases, setAppReleases] = useState<AppReleaseRecord[]>([]);
+  const [releaseChannel, setReleaseChannel] = useState<AppReleaseChannel>('stable');
+  const [releaseBuildNum, setReleaseBuildNum] = useState<number>(CURRENT_BUILD_NUMBER + 1);
+  const [savingRelease, setSavingRelease] = useState(false);
 
   // Public App Download (APK File or Direct URL) State
   const [draftAppDownload, setDraftAppDownload] = useState<AppDownloadConfig>(
@@ -485,7 +519,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [apkUploading, setApkUploading] = useState(false);
   const [apkUploadProgress, setApkUploadProgress] = useState(0);
   const [savingAppDownload, setSavingAppDownload] = useState(false);
+  const [autoSyncApkToUpdate, setAutoSyncApkToUpdate] = useState(true);
+  const [apkReleaseBuildNum, setApkReleaseBuildNum] = useState<number>(CURRENT_BUILD_NUMBER + 1);
+  const [copiedDlLink, setCopiedDlLink] = useState(false);
   const [appDownloadNotice, setAppDownloadNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  // Automatic Prayer & Readiness Voice Sync State
+  const [draftPrayerCfg, setDraftPrayerCfg] = useState<PrayerRemoteConfig>(
+    currentPrayerConfig || DEFAULT_PRAYER_REMOTE_CONFIG
+  );
+  const [savingPrayerCfg, setSavingPrayerCfg] = useState(false);
+  const [testingPrayerVoice, setTestingPrayerVoice] = useState(false);
+  const [prayerCfgNotice, setPrayerCfgNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   // Reciter Portraits Manager State
   const [recitersList, setRecitersList] = useState<Reciter[]>([]);
@@ -525,6 +570,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   }, [currentAppDownload]);
 
   useEffect(() => {
+    setDraftPrayerCfg(currentPrayerConfig || DEFAULT_PRAYER_REMOTE_CONFIG);
+  }, [currentPrayerConfig]);
+
+  useEffect(() => {
     const unsub = subscribeToAuth(async (u) => {
       setUser(u);
       setCheckingAuth(true);
@@ -541,6 +590,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       setCustomPortraits(nextMap);
       setCustomReciterPortraitsMap(nextMap);
     });
+  }, [isAdmin]);
+
+  useEffect(() => {
+    if (!isAdmin) return;
+    return subscribeToAppReleases(setAppReleases);
   }, [isAdmin]);
 
   useEffect(() => {
@@ -702,6 +756,209 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }
   };
 
+  const bumpVersionString = (raw: string, part: 'patch' | 'minor'): string => {
+    const parts = raw
+      .replace(/^v/i, '')
+      .split('.')
+      .map((n) => parseInt(n, 10) || 0);
+    const major = parts[0] ?? 1;
+    const minor = parts[1] ?? 0;
+    const patch = parts[2] ?? 0;
+    return part === 'minor' ? `${major}.${minor + 1}.0` : `${major}.${minor}.${patch + 1}`;
+  };
+
+  const handlePublishOptionalUpdateNow = () => {
+    const cleanLatestVer = draftUpdate.latestVersion.trim() || bumpVersionString(CURRENT_APP_VERSION, 'patch');
+    const next: AppUpdateConfig = {
+      ...draftUpdate,
+      enabled: true,
+      forceUpdate: false,
+      latestVersion: cleanLatestVer,
+    };
+    void handleSaveAppUpdate(
+      next,
+      lang === 'ar'
+        ? `تم نشر إشعار التحديث الاختياري للنسخة v${cleanLatestVer} بنجاح.`
+        : `Optional update banner published for v${cleanLatestVer}.`
+    );
+  };
+
+  const handleSyncDraftUpdateFromDownload = () => {
+    const targetVer = draftAppDownload.versionLabel.trim() || CURRENT_APP_VERSION;
+    const officialUrl =
+      draftAppDownload.sourceType === 'link' && sanitizeAppUpdateUrl(draftAppDownload.downloadUrl)
+        ? draftAppDownload.downloadUrl.trim()
+        : 'https://nouralqran.vercel.app/download';
+    setDraftUpdate((prev) => ({
+      ...prev,
+      latestVersion: targetVer,
+      updateUrl: officialUrl,
+      messageAr: draftAppDownload.notesAr.trim() || prev.messageAr,
+      messageEn: draftAppDownload.notesEn.trim() || prev.messageEn,
+    }));
+    setUpdateNotice({
+      type: 'ok',
+      text:
+        lang === 'ar'
+          ? `تم سحب بيانات النسخة v${targetVer} ورابط التحميل تلقائياً من قسم APK.`
+          : `Synced v${targetVer} and download link from App Download.`,
+    });
+  };
+
+  const handlePublishAndLogRelease = async (rolloutMode: AppReleaseRolloutMode) => {
+    setSavingRelease(true);
+    setUpdateNotice(null);
+    try {
+      const cleanLatest = draftUpdate.latestVersion.trim() || CURRENT_APP_VERSION;
+      const cleanMinVer =
+        rolloutMode === 'force'
+          ? draftUpdate.minVersion.trim() || cleanLatest
+          : draftUpdate.minVersion.trim() || CURRENT_APP_VERSION;
+      const cleanBuild = Math.max(1, Math.round(Number(releaseBuildNum) || CURRENT_BUILD_NUMBER));
+      const cleanUrl = sanitizeAppUpdateUrl(draftUpdate.updateUrl) || 'https://nouralqran.vercel.app/download';
+
+      const nextUpdate: AppUpdateConfig = {
+        ...draftUpdate,
+        enabled: rolloutMode !== 'silent',
+        forceUpdate: rolloutMode === 'force',
+        latestVersion: cleanLatest,
+        minVersion: cleanMinVer,
+        minBuildNumber: rolloutMode === 'force' ? cleanBuild : draftUpdate.minBuildNumber,
+        updateUrl: sanitizeAppUpdateUrl(draftUpdate.updateUrl),
+      };
+
+      await updateAppUpdateConfig(nextUpdate);
+      setDraftUpdate(nextUpdate);
+
+      await publishAppRelease({
+        version: cleanLatest,
+        buildNumber: cleanBuild,
+        channel: releaseChannel,
+        rolloutMode,
+        sourceType: draftAppDownload.sourceType === 'file' ? 'file' : draftAppDownload.downloadUrl ? 'link' : 'web',
+        downloadUrl: cleanUrl,
+        packageId: draftAppDownload.packageId || '',
+        fileName: draftAppDownload.fileName || 'Nour-Quran.apk',
+        fileSizeBytes: draftAppDownload.fileSizeBytes || 0,
+        notesAr: nextUpdate.messageAr,
+        notesEn: nextUpdate.messageEn,
+      });
+
+      setUpdateNotice({
+        type: 'ok',
+        text:
+          lang === 'ar'
+            ? `تم إصدار النسخة v${cleanLatest} (بناء ${formatNumber(cleanBuild, lang)}) وتسجيلها في سجل النسخ الصادرة ونشرها بنجاح.`
+            : `Published & logged release v${cleanLatest} (Build ${cleanBuild}).`,
+      });
+    } catch (err) {
+      setUpdateNotice({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Failed to publish release',
+      });
+    } finally {
+      setSavingRelease(false);
+    }
+  };
+
+  const handlePromoteRelease = async (rel: AppReleaseRecord) => {
+    setSavingRelease(true);
+    setUpdateNotice(null);
+    try {
+      const safeRelUrl =
+        rel.downloadUrl === '/download'
+          ? 'https://nouralqran.vercel.app/download'
+          : sanitizeAppUpdateUrl(rel.downloadUrl);
+      const nextUpdate: AppUpdateConfig = {
+        ...draftUpdate,
+        enabled: rel.rolloutMode !== 'silent',
+        forceUpdate: rel.rolloutMode === 'force',
+        latestVersion: rel.version,
+        minVersion: rel.rolloutMode === 'force' ? rel.version : draftUpdate.minVersion,
+        minBuildNumber: rel.rolloutMode === 'force' ? rel.buildNumber : draftUpdate.minBuildNumber,
+        messageAr: rel.notesAr || draftUpdate.messageAr,
+        messageEn: rel.notesEn || draftUpdate.messageEn,
+        updateUrl: safeRelUrl,
+      };
+      await updateAppUpdateConfig(nextUpdate);
+      setDraftUpdate(nextUpdate);
+
+      if (rel.sourceType === 'file' && rel.packageId) {
+        const nextDl: AppDownloadConfig = {
+          ...draftAppDownload,
+          enabled: true,
+          sourceType: 'file',
+          packageId: rel.packageId,
+          fileName: rel.fileName || 'Nour-Quran.apk',
+          fileSizeBytes: rel.fileSizeBytes,
+          versionLabel: rel.version,
+          notesAr: rel.notesAr || draftAppDownload.notesAr,
+          notesEn: rel.notesEn || draftAppDownload.notesEn,
+        };
+        await updateAppDownloadConfig(nextDl);
+        setDraftAppDownload(nextDl);
+      } else if (rel.sourceType === 'link' && safeRelUrl) {
+        const nextDl: AppDownloadConfig = {
+          ...draftAppDownload,
+          enabled: true,
+          sourceType: 'link',
+          downloadUrl: safeRelUrl,
+          versionLabel: rel.version,
+          notesAr: rel.notesAr || draftAppDownload.notesAr,
+          notesEn: rel.notesEn || draftAppDownload.notesEn,
+        };
+        await updateAppDownloadConfig(nextDl);
+        setDraftAppDownload(nextDl);
+      }
+
+      if (rel.status === 'archived') {
+        await updateAppReleaseStatus(rel.releaseId, 'published');
+      }
+
+      setUpdateNotice({
+        type: 'ok',
+        text:
+          lang === 'ar'
+            ? `تم تفعيل النسخة الصادرة v${rel.version} على التطبيق وصفحة التحميل فوراً.`
+            : `Promoted release v${rel.version} to live app & download page.`,
+      });
+    } catch (err) {
+      setUpdateNotice({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Failed to promote release',
+      });
+    } finally {
+      setSavingRelease(false);
+    }
+  };
+
+  const handleSavePrayerConfig = async (
+    target: PrayerRemoteConfig = draftPrayerCfg,
+    customSuccessMsg?: string
+  ) => {
+    setSavingPrayerCfg(true);
+    setPrayerCfgNotice(null);
+    try {
+      const saved = await updatePrayerRemoteConfig(target);
+      setDraftPrayerCfg(saved);
+      setPrayerCfgNotice({
+        type: 'ok',
+        text:
+          customSuccessMsg ||
+          (lang === 'ar'
+            ? `تم حفظ ومزامنة إعدادات وصوت الصلاة (المراجعة #${formatNumber(saved.configRevision, lang)}) لجميع الأجهزة فوراً.`
+            : `Prayer alert & voice settings (Rev #${saved.configRevision}) synced to all devices.`),
+      });
+    } catch (err) {
+      setPrayerCfgNotice({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Failed to sync prayer configuration',
+      });
+    } finally {
+      setSavingPrayerCfg(false);
+    }
+  };
+
   const handlePublishForcedUpdateNow = () => {
     const cleanMinVer = draftUpdate.minVersion.trim() || CURRENT_APP_VERSION;
     const cleanMinBuild = Math.max(1, Math.round(Number(draftUpdate.minBuildNumber) || CURRENT_BUILD_NUMBER));
@@ -736,9 +993,42 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     void handleSaveAppUpdate(
       next,
       lang === 'ar'
-        ? 'تم إيقاف التحديث الإجباري؛ يمكن للمستخدمين استخدام التطبيق بشكل طبيعي.'
-        : 'Forced update disabled.'
+        ? 'تم إيقاف إشعارات والتحديث الإجباري؛ يمكن للمستخدمين استخدام التطبيق بشكل طبيعي.'
+        : 'Updates disabled.'
     );
+  };
+
+  const syncPublishedApkWithUpdates = async (dlCfg: AppDownloadConfig) => {
+    if (!autoSyncApkToUpdate || !dlCfg.enabled) return;
+    const ver = dlCfg.versionLabel.trim() || CURRENT_APP_VERSION;
+    const targetUrl =
+      dlCfg.sourceType === 'link' && sanitizeAppUpdateUrl(dlCfg.downloadUrl)
+        ? dlCfg.downloadUrl.trim()
+        : 'https://nouralqran.vercel.app/download';
+    const nextUpdate: AppUpdateConfig = {
+      ...draftUpdate,
+      enabled: true,
+      forceUpdate: draftUpdate.forceUpdate,
+      latestVersion: ver,
+      updateUrl: targetUrl,
+      messageAr: dlCfg.notesAr.trim() || draftUpdate.messageAr,
+      messageEn: dlCfg.notesEn.trim() || draftUpdate.messageEn,
+    };
+    await updateAppUpdateConfig(nextUpdate);
+    setDraftUpdate(nextUpdate);
+    await publishAppRelease({
+      version: ver,
+      buildNumber: Math.max(1, Math.round(Number(apkReleaseBuildNum) || CURRENT_BUILD_NUMBER)),
+      channel: 'stable',
+      rolloutMode: nextUpdate.forceUpdate ? 'force' : 'optional',
+      sourceType: dlCfg.sourceType,
+      downloadUrl: targetUrl,
+      packageId: dlCfg.packageId || '',
+      fileName: dlCfg.fileName || 'Nour-Quran.apk',
+      fileSizeBytes: dlCfg.fileSizeBytes || 0,
+      notesAr: dlCfg.notesAr || nextUpdate.messageAr,
+      notesEn: dlCfg.notesEn || nextUpdate.messageEn,
+    });
   };
 
   const handleSaveAppDownload = async (
@@ -782,12 +1072,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     try {
       await updateAppDownloadConfig(target);
       setDraftAppDownload(target);
+      if (target.enabled) {
+        await syncPublishedApkWithUpdates(target);
+      }
       setAppDownloadNotice({
         type: 'ok',
         text:
           successMsg ||
           (lang === 'ar'
-            ? 'تم حفظ ونشر إعدادات تحميل التطبيق للزوار بنجاح.'
+            ? autoSyncApkToUpdate && target.enabled
+              ? 'تم نشر إعدادات التحميل ومزامنة التحديث وسجل النسخ الصادرة تلقائياً.'
+              : 'تم حفظ ونشر إعدادات تحميل التطبيق للزوار بنجاح.'
             : 'App download settings saved and published.'),
       });
     } catch (err) {
@@ -827,6 +1122,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       };
       await updateAppDownloadConfig(next);
       setDraftAppDownload(next);
+      await syncPublishedApkWithUpdates(next);
       if (oldPackageId && oldPackageId !== uploaded.packageId) {
         void deleteApkPackageFromFirestore(oldPackageId, oldTotalChunks).catch(() => {});
       }
@@ -834,7 +1130,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         type: 'ok',
         text:
           lang === 'ar'
-            ? `تم رفع ملف «${uploaded.fileName}» (${formatApkSizeMb(uploaded.fileSizeBytes)}) ونشره للتحميل بنجاح!`
+            ? autoSyncApkToUpdate
+              ? `تم رفع ملف «${uploaded.fileName}» (${formatApkSizeMb(uploaded.fileSizeBytes)}) ومزامنة التحديث وسجل النسخ الصادرة تلقائياً!`
+              : `تم رفع ملف «${uploaded.fileName}» (${formatApkSizeMb(uploaded.fileSizeBytes)}) ونشره للتحميل بنجاح!`
             : `Uploaded and published ${uploaded.fileName} (${formatApkSizeMb(uploaded.fileSizeBytes)})!`,
       });
     } catch (err) {
@@ -1413,12 +1711,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   // UNLOCKED ADMIN CONSOLE
   const tabs: { id: AdminTab; labelAr: string; labelEn: string }[] = [
     { id: 'analytics', labelAr: 'التحليلات والزيارات', labelEn: 'Analytics' },
+    { id: 'prayerSync', labelAr: 'منبه وصوت الصلاة التلقائي', labelEn: 'Prayer Voice Sync' },
+    { id: 'updates', labelAr: 'التحديثات والنسخ الصادرة', labelEn: 'Updates & Releases' },
+    { id: 'appDownload', labelAr: 'ملف وتحميل التطبيق (APK)', labelEn: 'App Download (APK)' },
     { id: 'users', labelAr: 'المستخدمون', labelEn: 'Users' },
     { id: 'reciters', labelAr: 'صور القراء', labelEn: 'Reciter Photos' },
     { id: 'appearance', labelAr: 'خلفية التطبيق', labelEn: 'Appearance' },
     { id: 'navIcons', labelAr: 'أيقونات شريط التنقل', labelEn: 'Nav Icons' },
-    { id: 'appDownload', labelAr: 'ملف وتحميل التطبيق (APK)', labelEn: 'App Download (APK)' },
-    { id: 'updates', labelAr: 'نشر التحديثات', labelEn: 'App Updates' },
     {
       id: 'support',
       labelAr: openSupportCount > 0 ? `تذاكر الدعم (${openSupportCount})` : 'تذاكر الدعم',
@@ -1517,6 +1816,118 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </p>
             <p className="text-3xl font-bold tabular-nums">{formatNumber(totalRegisteredUsers, lang)}</p>
           </div>
+        </div>
+
+        {/* Live Operations Status Strip */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          <button
+            type="button"
+            onClick={() => setActiveTab('prayerSync')}
+            className="rounded-2xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/25 p-4 text-start flex items-center justify-between gap-3 hover:border-[#0f6b4f]/45 transition-colors"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <span className="w-10 h-10 rounded-full bg-[#0f6b4f]/12 text-[#0f6b4f] dark:text-[#c9a44c] flex items-center justify-center shrink-0">
+                <Bell className="w-4 h-4" />
+              </span>
+              <div className="min-w-0">
+                <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f]">
+                  {lang === 'ar' ? 'منبه الصلاة التلقائي' : 'Auto Prayer Sync'}
+                </p>
+                <p className="text-xs font-bold truncate">
+                  {currentPrayerConfig.enabled && currentPrayerConfig.autoSyncEnabled
+                    ? lang === 'ar'
+                      ? `مفعّل · ${formatNumber(currentPrayerConfig.prepMinutesFirst, lang)} و${formatNumber(currentPrayerConfig.prepMinutesSecond, lang)} د`
+                      : `Synced · ${currentPrayerConfig.prepMinutesFirst} & ${currentPrayerConfig.prepMinutesSecond}m`
+                    : lang === 'ar'
+                    ? 'يدوي / غير مزامن'
+                    : 'Manual'}
+                </p>
+              </div>
+            </div>
+            <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-[#0f6b4f]/12 text-[#0f6b4f] dark:text-[#34d399] shrink-0">
+              {currentPrayerConfig.prepVoiceEnabled ? (lang === 'ar' ? 'صوت بشري ✓' : 'Voice ✓') : (lang === 'ar' ? 'صامت' : 'Muted')}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('updates')}
+            className="rounded-2xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/25 p-4 text-start flex items-center justify-between gap-3 hover:border-[#0f6b4f]/45 transition-colors"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <span className="w-10 h-10 rounded-full bg-[#c9a44c]/18 text-[#0f6b4f] dark:text-[#c9a44c] flex items-center justify-center shrink-0">
+                <Rocket className="w-4 h-4" />
+              </span>
+              <div className="min-w-0">
+                <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f]">
+                  {lang === 'ar' ? 'التحديثات والنسخ الصادرة' : 'Updates & Releases'}
+                </p>
+                <p className="text-xs font-bold truncate tabular-nums">
+                  v{currentAppUpdate.latestVersion || CURRENT_APP_VERSION} ·{' '}
+                  {lang === 'ar'
+                    ? `${formatNumber(appReleases.length, lang)} نسخة مسجلة`
+                    : `${appReleases.length} releases`}
+                </p>
+              </div>
+            </div>
+            <span
+              className={`px-2.5 py-1 rounded-full text-[10px] font-bold shrink-0 ${
+                currentAppUpdate.enabled && currentAppUpdate.forceUpdate
+                  ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                  : currentAppUpdate.enabled
+                  ? 'bg-sky-500/15 text-sky-700 dark:text-sky-300'
+                  : 'bg-[#0f6b4f]/10 text-[#5c6862]'
+              }`}
+            >
+              {currentAppUpdate.enabled && currentAppUpdate.forceUpdate
+                ? lang === 'ar'
+                  ? 'إجباري'
+                  : 'Force'
+                : currentAppUpdate.enabled
+                ? lang === 'ar'
+                  ? 'اختياري'
+                  : 'Optional'
+                : lang === 'ar'
+                ? 'متوقف'
+                : 'Off'}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('appDownload')}
+            className="rounded-2xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/25 p-4 text-start flex items-center justify-between gap-3 hover:border-[#0f6b4f]/45 transition-colors"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <span className="w-10 h-10 rounded-full bg-[#0f6b4f]/12 text-[#0f6b4f] dark:text-[#c9a44c] flex items-center justify-center shrink-0">
+                <Smartphone className="w-4 h-4" />
+              </span>
+              <div className="min-w-0">
+                <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f]">
+                  {lang === 'ar' ? 'ملف التطبيق (APK)' : 'APK Distribution'}
+                </p>
+                <p className="text-xs font-bold truncate tabular-nums">
+                  v{currentAppDownload.versionLabel || CURRENT_APP_VERSION}
+                  {currentAppDownload.fileSizeBytes > 0 ? ` · ${formatApkSizeMb(currentAppDownload.fileSizeBytes)}` : ''}
+                </p>
+              </div>
+            </div>
+            <span
+              className={`px-2.5 py-1 rounded-full text-[10px] font-bold shrink-0 ${
+                isAppDownloadAvailable(currentAppDownload)
+                  ? 'bg-[#0f6b4f]/12 text-[#0f6b4f] dark:text-[#34d399]'
+                  : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+              }`}
+            >
+              {isAppDownloadAvailable(currentAppDownload)
+                ? lang === 'ar'
+                  ? 'متاح الآن'
+                  : 'Live'
+                : lang === 'ar'
+                ? 'غير منشور'
+                : 'Off'}
+            </span>
+          </button>
         </div>
 
         {/* Navigation Tabs */}
@@ -2711,349 +3122,749 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </div>
         )}
 
-        {/* TAB: FORCED APP UPDATES PUBLISHER */}
-        {activeTab === 'updates' && (
+        {/* TAB: AUTOMATIC PRAYER & READINESS VOICE SYNC */}
+        {activeTab === 'prayerSync' && (
           <div className="rounded-3xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-6 space-y-6">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="text-base font-bold flex items-center gap-2">
-                  <Rocket className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c]" />
-                  <span>{lang === 'ar' ? 'نشر التحديث الإجباري للتطبيق' : 'Force App Update Publisher'}</span>
+                  <Bell className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c]" />
+                  <span>
+                    {lang === 'ar'
+                      ? 'المزامنة التلقائية لمنبه الصلاة وصوت «تجهزوا للصلاة يا عباد الله»'
+                      : 'Automatic Prayer Alert & Spoken Readiness Sync'}
+                  </span>
                 </h2>
                 <p className="text-xs text-[#5c6862] dark:text-[#98a69f]">
                   {lang === 'ar'
-                    ? 'تحكم في فرض شاشة التحديث الإجباري على أي مستخدم يعمل بإصدار أقدم من الرقم المحدد هنا.'
-                    : 'Require users on older builds to update before continuing to use the app.'}
+                    ? 'أي تعديل تحفظه هنا يتزامن تلقائياً وفورياً مع أجهزة جميع المستخدمين ويُعيد جدولة إشعارات الأذان والاستعداد للصلاة.'
+                    : 'Changes saved here sync live to all user devices and automatically reschedule prayer & readiness alarms.'}
                 </p>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="px-3.5 py-1.5 rounded-full bg-[#f7f3ea] dark:bg-[#0b1411] border border-[#0f6b4f]/20 text-[11px] font-bold tabular-nums">
-                  {lang === 'ar'
-                    ? `نسخة التطبيق الحالية: v${CURRENT_APP_VERSION} (بناء ${formatNumber(CURRENT_BUILD_NUMBER, lang)})`
-                    : `Current Client: v${CURRENT_APP_VERSION} (Build ${CURRENT_BUILD_NUMBER})`}
-                </span>
-                <span
-                  className={`px-3.5 py-1.5 rounded-full text-[11px] font-bold border ${
-                    currentAppUpdate.enabled && currentAppUpdate.forceUpdate
-                      ? 'bg-amber-500/15 border-amber-500/35 text-amber-700 dark:text-amber-300'
-                      : 'bg-[#0f6b4f]/12 border-[#0f6b4f]/30 text-[#0f6b4f] dark:text-[#34d399]'
-                  }`}
-                >
-                  {currentAppUpdate.enabled && currentAppUpdate.forceUpdate
-                    ? lang === 'ar'
-                      ? 'التحديث الإجباري مفعّل الآن'
-                      : 'Force Update Active'
-                    : lang === 'ar'
-                    ? 'غير مفعّل'
-                    : 'Inactive'}
-                </span>
-              </div>
+              <span className="px-3.5 py-1.5 rounded-full bg-[#f7f3ea] dark:bg-[#0b1411] border border-[#0f6b4f]/20 text-[11px] font-bold tabular-nums">
+                {lang === 'ar'
+                  ? `المراجعة الحالية: #${formatNumber(draftPrayerCfg.configRevision, lang)}`
+                  : `Revision #${draftPrayerCfg.configRevision}`}
+              </span>
             </div>
 
-            {updateNotice && (
+            {prayerCfgNotice && (
               <div
                 className={`rounded-xl px-4 py-2.5 text-xs font-semibold border ${
-                  updateNotice.type === 'ok'
+                  prayerCfgNotice.type === 'ok'
                     ? 'bg-[#0f6b4f]/12 border-[#0f6b4f]/30 text-[#0f6b4f] dark:text-[#34d399]'
                     : 'bg-red-500/10 border-red-500/30 text-red-600 dark:text-red-300'
                 }`}
               >
-                {updateNotice.text}
+                {prayerCfgNotice.text}
               </div>
             )}
 
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
               <div className="lg:col-span-7 space-y-4">
-                <label className="rounded-2xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/15 p-4 flex items-center justify-between gap-3 cursor-pointer">
-                  <div className="space-y-0.5">
-                    <p className="text-xs font-bold">
-                      {lang === 'ar' ? 'تفعيل التحديث الإجباري للمستخدمين' : 'Enable Mandatory Force Update'}
-                    </p>
-                    <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f]">
-                      {lang === 'ar'
-                        ? 'عند التفعيل لن يتمكن المستخدم من تجاوز شاشة التحديث حتى يحدّث نسخته (تُستثنى لوحة المشرف).'
-                        : 'Blocks older builds with a non-dismissible update modal (Admin panel stays accessible).'}
-                    </p>
-                  </div>
-                  <input
-                    type="checkbox"
-                    checked={draftUpdate.enabled && draftUpdate.forceUpdate}
-                    onChange={(e) =>
-                      setDraftUpdate((prev) => ({
-                        ...prev,
-                        enabled: e.target.checked,
-                        forceUpdate: e.target.checked,
-                      }))
-                    }
-                    className="w-5 h-5 accent-[#0f6b4f] shrink-0"
-                  />
-                </label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <label className="rounded-2xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/15 p-4 flex items-center justify-between gap-3 cursor-pointer">
+                    <div className="space-y-0.5">
+                      <p className="text-xs font-bold">
+                        {lang === 'ar' ? 'تفعيل المزامنة التلقائية للأجهزة' : 'Auto-Sync All Devices'}
+                      </p>
+                      <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f]">
+                        {lang === 'ar'
+                          ? 'دفع مواعيد الاستعداد والصوت تلقائياً فور فتح التطبيق'
+                          : 'Push schedules & sound settings live'}
+                      </p>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={draftPrayerCfg.enabled && draftPrayerCfg.autoSyncEnabled}
+                      onChange={(e) =>
+                        setDraftPrayerCfg((prev) => ({
+                          ...prev,
+                          enabled: e.target.checked,
+                          autoSyncEnabled: e.target.checked,
+                        }))
+                      }
+                      className="w-5 h-5 accent-[#0f6b4f] shrink-0"
+                    />
+                  </label>
 
-                {/* Live Detected App Versions from Users */}
-                <div className="rounded-2xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/15 p-3.5 space-y-2.5">
+                  <label className="rounded-2xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/15 p-4 flex items-center justify-between gap-3 cursor-pointer">
+                    <div className="space-y-0.5">
+                      <p className="text-xs font-bold">
+                        {lang === 'ar' ? 'تفعيل صوت: تجهزوا للصلاة يا عباد الله' : 'Spoken Readiness Voice Alert'}
+                      </p>
+                      <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f]">
+                        {lang === 'ar'
+                          ? 'ينطق بالنداء البشري عند التذكير قبل الصلاة'
+                          : 'Speaks Arabic readiness prompt before prayer'}
+                      </p>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={draftPrayerCfg.prepVoiceEnabled}
+                      onChange={(e) =>
+                        setDraftPrayerCfg((prev) => ({ ...prev, prepVoiceEnabled: e.target.checked }))
+                      }
+                      className="w-5 h-5 accent-[#0f6b4f] shrink-0"
+                    />
+                  </label>
+                </div>
+
+                {/* Readiness Offsets & Reminders */}
+                <div className="rounded-2xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/15 p-4 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-xs font-bold">
-                      {lang === 'ar'
-                        ? 'النسخ المرصودة فعلياً لدى المستخدمين:'
-                        : 'Live Detected App Versions from Users:'}
-                    </span>
-                    <span className="text-[11px] text-[#5c6862] dark:text-[#98a69f]">
-                      {lang === 'ar'
-                        ? `من آخر ${formatNumber(visits.length, lang)} زيارة`
-                        : `From last ${visits.length} visits`}
-                    </span>
+                    <label className="flex items-center gap-2 text-xs font-bold cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={draftPrayerCfg.prepRemindersEnabled}
+                        onChange={(e) =>
+                          setDraftPrayerCfg((prev) => ({ ...prev, prepRemindersEnabled: e.target.checked }))
+                        }
+                        className="w-4 h-4 accent-[#0f6b4f]"
+                      />
+                      <span>{lang === 'ar' ? 'تذكير الاستعداد قبل الصلاة (دقائق)' : 'Pre-Prayer Lead Minutes'}</span>
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setDraftPrayerCfg((prev) => ({
+                          ...prev,
+                          prepRemindersEnabled: true,
+                          prepMinutesFirst: 30,
+                          prepMinutesSecond: 19,
+                        }))
+                      }
+                      className="px-3 py-1 rounded-full border border-[#0f6b4f]/25 text-[11px] font-bold hover:bg-[#0f6b4f]/10"
+                    >
+                      {lang === 'ar' ? 'الافتراضي: ٣٠ و ١٩ دقيقة' : 'Preset: 30 & 19 min'}
+                    </button>
                   </div>
 
-                  {versionStats.detected.length === 0 && versionStats.legacyCount === 0 ? (
-                    <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f]">
-                      {lang === 'ar'
-                        ? 'لم تُسجَّل زيارات برقم الإصدار بعد؛ ستظهر هنا تلقائياً عند دخول المستخدمين.'
-                        : 'No version-tagged visits recorded yet; active versions will appear here automatically.'}
-                    </p>
-                  ) : (
-                    <div className="space-y-2">
-                      {versionStats.detected.map((ver) => {
-                        const bumpNextPatch = (raw: string): string => {
-                          const parts = raw
-                            .replace(/^v/i, '')
-                            .split('.')
-                            .map((n) => parseInt(n, 10) || 0);
-                          const major = parts[0] ?? 1;
-                          const minor = parts[1] ?? 0;
-                          const patch = (parts[2] ?? 0) + 1;
-                          return `${major}.${minor}.${patch}`;
-                        };
-                        const blockThisAndOlderMinVer =
-                          compareSemver(ver.version, CURRENT_APP_VERSION) === 0
-                            ? CURRENT_APP_VERSION
-                            : bumpNextPatch(ver.version);
-                        const blockThisAndOlderMinBuild =
-                          compareSemver(ver.version, CURRENT_APP_VERSION) === 0
-                            ? ver.buildNumber + 1
-                            : Math.max(1, ver.buildNumber);
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <label className="space-y-1 text-xs">
+                      <span className="font-bold block">{lang === 'ar' ? 'التنبيه الأول (دقيقة)' : 'First Alert (min)'}</span>
+                      <input
+                        type="number"
+                        min={5}
+                        max={120}
+                        value={draftPrayerCfg.prepMinutesFirst}
+                        onChange={(e) =>
+                          setDraftPrayerCfg((prev) => ({
+                            ...prev,
+                            prepMinutesFirst: Math.max(5, Math.min(120, Number(e.target.value) || 30)),
+                          }))
+                        }
+                        className="w-full min-h-[40px] px-3.5 rounded-xl bg-white dark:bg-[#13201b] border border-[#0f6b4f]/20 text-xs tabular-nums"
+                      />
+                    </label>
+                    <label className="space-y-1 text-xs">
+                      <span className="font-bold block">{lang === 'ar' ? 'التنبيه الثاني (دقيقة)' : 'Second Alert (min)'}</span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={60}
+                        value={draftPrayerCfg.prepMinutesSecond}
+                        onChange={(e) =>
+                          setDraftPrayerCfg((prev) => ({
+                            ...prev,
+                            prepMinutesSecond: Math.max(1, Math.min(60, Number(e.target.value) || 19)),
+                          }))
+                        }
+                        className="w-full min-h-[40px] px-3.5 rounded-xl bg-white dark:bg-[#13201b] border border-[#0f6b4f]/20 text-xs tabular-nums"
+                      />
+                    </label>
+                    <label className="space-y-1 text-xs">
+                      <span className="font-bold block">{lang === 'ar' ? 'صوت الأذان الافتراضي' : 'Default Athan Voice'}</span>
+                      <select
+                        value={draftPrayerCfg.defaultSoundMode}
+                        onChange={(e) =>
+                          setDraftPrayerCfg((prev) => ({
+                            ...prev,
+                            defaultSoundMode: e.target.value as RemotePrayerSoundMode,
+                          }))
+                        }
+                        className="w-full min-h-[40px] px-3 rounded-xl bg-white dark:bg-[#13201b] border border-[#0f6b4f]/20 text-xs font-semibold"
+                      >
+                        {PRAYER_SOUND_OPTIONS.map((opt) => (
+                          <option key={opt.id} value={opt.id}>
+                            {lang === 'ar' ? opt.labelAr : opt.labelEn}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+                </div>
 
-                        return (
-                          <div
-                            key={ver.key}
-                            className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white/75 dark:bg-[#13201b] border border-[#0f6b4f]/15 px-3 py-2"
-                          >
+                {/* Voice Phrase + Audio Test + Custom URL */}
+                <div className="rounded-2xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/15 p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-[#0f6b4f] dark:text-[#c9a44c]">
+                      {lang === 'ar' ? 'ملف وعبارة منبه الاستعداد البشري' : 'Human Readiness Voice & Phrase'}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={testingPrayerVoice}
+                      onClick={async () => {
+                        setTestingPrayerVoice(true);
+                        try {
+                          await playPrePrayerVoiceAlert(
+                            lang,
+                            draftPrayerCfg.prepVoiceUrl,
+                            draftPrayerCfg.prepVoicePhraseAr
+                          );
+                        } finally {
+                          setTestingPrayerVoice(false);
+                        }
+                      }}
+                      className="min-h-[34px] px-3.5 rounded-full bg-[#0f6b4f] text-white text-[11px] font-bold inline-flex items-center gap-1.5 hover:bg-[#0a4e39]"
+                    >
+                      <Volume2 className="w-3.5 h-3.5 text-[#c9a44c]" />
+                      <span>
+                        {lang === 'ar' ? 'تشغيل ومعاينة الصوت الآن' : 'Preview Spoken Alert'}
+                      </span>
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <label className="space-y-1 text-xs">
+                      <span className="font-bold block">{lang === 'ar' ? 'العبارة المنطوقة والمكتوبة' : 'Spoken Readiness Phrase'}</span>
+                      <input
+                        type="text"
+                        maxLength={160}
+                        value={draftPrayerCfg.prepVoicePhraseAr}
+                        onChange={(e) =>
+                          setDraftPrayerCfg((prev) => ({ ...prev, prepVoicePhraseAr: e.target.value }))
+                        }
+                        className="w-full min-h-[40px] px-3.5 rounded-xl bg-white dark:bg-[#13201b] border border-[#0f6b4f]/20 text-xs"
+                      />
+                    </label>
+                    <label className="space-y-1 text-xs">
+                      <span className="font-bold block">
+                        {lang === 'ar' ? 'رابط صوت MP3 مخصص (اختياري HTTPS)' : 'Custom Voice MP3 URL (Optional)'}
+                      </span>
+                      <input
+                        type="url"
+                        dir="ltr"
+                        value={draftPrayerCfg.prepVoiceUrl}
+                        onChange={(e) =>
+                          setDraftPrayerCfg((prev) => ({ ...prev, prepVoiceUrl: e.target.value }))
+                        }
+                        placeholder={lang === 'ar' ? 'اتركه فارغاً للصوت المدمج تجهزوا للصلاة' : 'Leave blank for built-in voice'}
+                        className="w-full min-h-[40px] px-3.5 rounded-xl bg-white dark:bg-[#13201b] border border-[#0f6b4f]/20 text-xs"
+                      />
+                    </label>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <label className="space-y-1 text-xs">
+                      <span className="font-bold block">
+                        {lang === 'ar' ? 'تخصيص دعاء الاستعداد (عربي - اختياري)' : 'Custom Pre-Prayer Dua (AR)'}
+                      </span>
+                      <input
+                        type="text"
+                        maxLength={300}
+                        value={draftPrayerCfg.customPrePrayerDuaAr}
+                        onChange={(e) =>
+                          setDraftPrayerCfg((prev) => ({ ...prev, customPrePrayerDuaAr: e.target.value }))
+                        }
+                        placeholder={lang === 'ar' ? 'يستخدم دعاء كل صلاة الافتراضي إن ترك فارغاً' : 'Optional override'}
+                        className="w-full min-h-[40px] px-3.5 rounded-xl bg-white dark:bg-[#13201b] border border-[#0f6b4f]/20 text-xs"
+                      />
+                    </label>
+                    <label className="space-y-1 text-xs">
+                      <span className="font-bold block">
+                        {lang === 'ar' ? 'تخصيص دعاء الاستعداد (إنجليزي - اختياري)' : 'Custom Pre-Prayer Dua (EN)'}
+                      </span>
+                      <input
+                        type="text"
+                        maxLength={300}
+                        dir="ltr"
+                        value={draftPrayerCfg.customPrePrayerDuaEn}
+                        onChange={(e) =>
+                          setDraftPrayerCfg((prev) => ({ ...prev, customPrePrayerDuaEn: e.target.value }))
+                        }
+                        placeholder="Optional English Dua override"
+                        className="w-full min-h-[40px] px-3.5 rounded-xl bg-white dark:bg-[#13201b] border border-[#0f6b4f]/20 text-xs"
+                      />
+                    </label>
+                  </div>
+                </div>
+
+                {/* Live Broadcast / Announcement in Worship */}
+                <div className="rounded-2xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/15 p-4 space-y-3">
+                  <label className="flex items-center justify-between gap-2 cursor-pointer">
+                    <div className="flex items-center gap-2 text-xs font-bold">
+                      <Megaphone className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c]" />
+                      <span>{lang === 'ar' ? 'إظهار توجيه / إعلان صلاة لجميع المصلين' : 'Show Live Prayer Notice Banner'}</span>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={draftPrayerCfg.announcementEnabled}
+                      onChange={(e) =>
+                        setDraftPrayerCfg((prev) => ({ ...prev, announcementEnabled: e.target.checked }))
+                      }
+                      className="w-5 h-5 accent-[#0f6b4f]"
+                    />
+                  </label>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <textarea
+                      rows={2}
+                      maxLength={500}
+                      value={draftPrayerCfg.announcementAr}
+                      onChange={(e) =>
+                        setDraftPrayerCfg((prev) => ({ ...prev, announcementAr: e.target.value }))
+                      }
+                      placeholder={lang === 'ar' ? 'مثال: لا تنسوا قراءة سورة الكهف والإكثار من الصلاة على النبي ﷺ...' : 'Arabic notice...'}
+                      className="w-full p-3 rounded-xl bg-white dark:bg-[#13201b] border border-[#0f6b4f]/20 text-xs"
+                    />
+                    <textarea
+                      rows={2}
+                      maxLength={500}
+                      dir="ltr"
+                      value={draftPrayerCfg.announcementEn}
+                      onChange={(e) =>
+                        setDraftPrayerCfg((prev) => ({ ...prev, announcementEn: e.target.value }))
+                      }
+                      placeholder="English prayer readiness notice..."
+                      className="w-full p-3 rounded-xl bg-white dark:bg-[#13201b] border border-[#0f6b4f]/20 text-xs"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                  <button
+                    type="button"
+                    disabled={savingPrayerCfg}
+                    onClick={() => void handleSavePrayerConfig()}
+                    className="min-h-[46px] px-6 rounded-full bg-[#0f6b4f] text-white text-xs font-bold inline-flex items-center gap-2 hover:bg-[#0a4e39] disabled:opacity-60 shadow-sm"
+                  >
+                    <Check className="w-4 h-4 text-[#c9a44c]" />
+                    <span>
+                      {savingPrayerCfg
+                        ? lang === 'ar'
+                          ? 'جاري المزامنة...'
+                          : 'Syncing...'
+                        : lang === 'ar'
+                        ? 'حفظ ومزامنة فورية لجميع الأجهزة'
+                        : 'Save & Sync Live to All Devices'}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setDraftPrayerCfg(DEFAULT_PRAYER_REMOTE_CONFIG)}
+                    className="min-h-[46px] px-4 rounded-full border border-[#0f6b4f]/25 text-xs font-bold inline-flex items-center gap-1.5 hover:bg-[#0f6b4f]/10"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>{lang === 'ar' ? 'استعادة الافتراضي' : 'Reset Default'}</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Live Prayer Alert Preview */}
+              <div className="lg:col-span-5 space-y-3">
+                <p className="text-xs font-bold">
+                  {lang === 'ar' ? 'معاينة الإشعار وتنبيه الاستعداد على أجهزة المستخدمين:' : 'Live User Device Alert Preview:'}
+                </p>
+                <div className="rounded-3xl bg-[#0b1411]/90 p-5 border border-[#c9a44c]/40 space-y-3">
+                  <div className="rounded-2xl bg-[#fdfaf3] dark:bg-[#13201b] border border-[#c9a44c]/55 p-4 space-y-2 shadow-lg">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold text-[#0f6b4f] dark:text-[#c9a44c]">
+                        🕌 {lang === 'ar' ? 'اقتربت الصلاة — باقي ' : 'Prayer Approaching — '}
+                        {formatNumber(draftPrayerCfg.prepMinutesFirst, lang)}{' '}
+                        {lang === 'ar' ? 'دقيقة على صلاة الظهر' : 'min left'}
+                      </span>
+                      <span className="px-2 py-0.5 rounded-full bg-[#0f6b4f]/12 text-[#0f6b4f] dark:text-[#34d399] text-[10px] font-bold">
+                        {draftPrayerCfg.prepVoiceEnabled
+                          ? lang === 'ar'
+                            ? 'صوت بشري'
+                            : 'Voice'
+                          : lang === 'ar'
+                          ? 'صامت'
+                          : 'Silent'}
+                      </span>
+                    </div>
+                    <p className="text-xs font-bold text-[#17211d] dark:text-[#ede7da]">
+                      🔊 {draftPrayerCfg.prepVoicePhraseAr || 'تجهزوا للصلاة يا عباد الله'}
+                    </p>
+                    <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f] leading-relaxed">
+                      {lang === 'ar'
+                        ? `الدعاء: «${draftPrayerCfg.customPrePrayerDuaAr || 'اللهم أعنّي على ذكرك وشكرك وحسن عبادتك'}»`
+                        : `Dua: "${draftPrayerCfg.customPrePrayerDuaEn || 'O Allah, help me remember You and worship You well.'}"`}
+                    </p>
+                  </div>
+
+                  {draftPrayerCfg.announcementEnabled &&
+                    (draftPrayerCfg.announcementAr.trim() || draftPrayerCfg.announcementEn.trim()) && (
+                      <div className="rounded-2xl bg-[#c9a44c]/18 border border-[#c9a44c]/50 p-3.5 text-xs text-[#f7f3ea] space-y-1">
+                        <p className="font-bold text-[#c9a44c]">
+                          {lang === 'ar' ? 'توجيه وتنبيه الصلاة' : 'Prayer Readiness Notice'}
+                        </p>
+                        <p className="leading-relaxed">
+                          {lang === 'ar'
+                            ? draftPrayerCfg.announcementAr || draftPrayerCfg.announcementEn
+                            : draftPrayerCfg.announcementEn || draftPrayerCfg.announcementAr}
+                        </p>
+                      </div>
+                    )}
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB: APP UPDATES & RELEASED VERSIONS REGISTRY */}
+        {activeTab === 'updates' && (
+          <div className="space-y-6">
+            <div className="rounded-3xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-6 space-y-6">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-base font-bold flex items-center gap-2">
+                    <Rocket className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c]" />
+                    <span>
+                      {lang === 'ar'
+                        ? 'إدارة التحديثات والنسخ الصادرة للتطبيق'
+                        : 'App Updates & Released Versions Manager'}
+                    </span>
+                  </h2>
+                  <p className="text-xs text-[#5c6862] dark:text-[#98a69f]">
+                    {lang === 'ar'
+                      ? 'أصدر نسخاً جديدة، أرسل إشعار تحديث اختياري أو إجباري، وزامن النسخ الصادرة مع صفحة التحميل تلقائياً.'
+                      : 'Publish releases, send optional or mandatory updates, and manage the version history.'}
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="px-3.5 py-1.5 rounded-full bg-[#f7f3ea] dark:bg-[#0b1411] border border-[#0f6b4f]/20 text-[11px] font-bold tabular-nums">
+                    {lang === 'ar'
+                      ? `النسخة المبنية حالياً: v${CURRENT_APP_VERSION} (بناء ${formatNumber(CURRENT_BUILD_NUMBER, lang)})`
+                      : `Current Build: v${CURRENT_APP_VERSION} (B${CURRENT_BUILD_NUMBER})`}
+                  </span>
+                  <span
+                    className={`px-3.5 py-1.5 rounded-full text-[11px] font-bold border ${
+                      currentAppUpdate.enabled && currentAppUpdate.forceUpdate
+                        ? 'bg-amber-500/15 border-amber-500/35 text-amber-700 dark:text-amber-300'
+                        : currentAppUpdate.enabled
+                        ? 'bg-sky-500/15 border-sky-500/35 text-sky-700 dark:text-sky-300'
+                        : 'bg-[#0f6b4f]/12 border-[#0f6b4f]/30 text-[#0f6b4f] dark:text-[#34d399]'
+                    }`}
+                  >
+                    {currentAppUpdate.enabled && currentAppUpdate.forceUpdate
+                      ? lang === 'ar'
+                        ? 'تحديث إجباري مفعّل'
+                        : 'Force Update Active'
+                      : currentAppUpdate.enabled
+                      ? lang === 'ar'
+                        ? 'إشعار تحديث اختياري مفعّل'
+                        : 'Optional Banner Active'
+                      : lang === 'ar'
+                      ? 'التحديث التلقائي متوقف'
+                      : 'Inactive'}
+                  </span>
+                </div>
+              </div>
+
+              {updateNotice && (
+                <div
+                  className={`rounded-xl px-4 py-2.5 text-xs font-semibold border ${
+                    updateNotice.type === 'ok'
+                      ? 'bg-[#0f6b4f]/12 border-[#0f6b4f]/30 text-[#0f6b4f] dark:text-[#34d399]'
+                      : 'bg-red-500/10 border-red-500/30 text-red-600 dark:text-red-300'
+                  }`}
+                >
+                  {updateNotice.text}
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+                <div className="lg:col-span-7 space-y-4">
+                  {/* 3-Mode Rollout Mode Selector */}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    {[
+                      {
+                        id: 'off' as const,
+                        titleAr: 'إيقاف التنبيه',
+                        titleEn: 'Disabled',
+                        descAr: 'لا تظهر تنبيهات تحديث',
+                        descEn: 'No update prompt',
+                        active: !draftUpdate.enabled,
+                        onSelect: () => setDraftUpdate((p) => ({ ...p, enabled: false, forceUpdate: false })),
+                      },
+                      {
+                        id: 'optional' as const,
+                        titleAr: 'تحديث اختياري انسيابي',
+                        titleEn: 'Optional Banner',
+                        descAr: 'شريط أنيق مع زر تحديث وتخطي',
+                        descEn: 'Dismissible in-app banner',
+                        active: draftUpdate.enabled && !draftUpdate.forceUpdate,
+                        onSelect: () => setDraftUpdate((p) => ({ ...p, enabled: true, forceUpdate: false })),
+                      },
+                      {
+                        id: 'force' as const,
+                        titleAr: 'تحديث إجباري (حجب)',
+                        titleEn: 'Force Update',
+                        descAr: 'يمنع متابعة النسخ القديمة',
+                        descEn: 'Blocks older builds',
+                        active: draftUpdate.enabled && draftUpdate.forceUpdate,
+                        onSelect: () => setDraftUpdate((p) => ({ ...p, enabled: true, forceUpdate: true })),
+                      },
+                    ].map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={opt.onSelect}
+                        className={`p-3 rounded-2xl border text-start space-y-0.5 transition-colors ${
+                          opt.active
+                            ? 'bg-[#0f6b4f] text-white border-[#0f6b4f] shadow-sm'
+                            : 'bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border-[#0f6b4f]/20 hover:border-[#0f6b4f]/45'
+                        }`}
+                      >
+                        <p className="text-xs font-bold">{lang === 'ar' ? opt.titleAr : opt.titleEn}</p>
+                        <p className="text-[10px] opacity-80">{lang === 'ar' ? opt.descAr : opt.descEn}</p>
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* Quick Auto-Sync & Version Bump Toolbar */}
+                  <div className="rounded-2xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/15 p-3.5 flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-bold">
+                      {lang === 'ar' ? 'أدوات الإصدار السريعة:' : 'Quick Version Tools:'}
+                    </span>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={handleSyncDraftUpdateFromDownload}
+                        className="px-3 py-1.5 rounded-full bg-[#0f6b4f]/12 border border-[#0f6b4f]/30 text-[11px] font-bold text-[#0f6b4f] dark:text-[#34d399] hover:bg-[#0f6b4f]/20"
+                      >
+                        {lang === 'ar' ? 'مزامنة من ملف APK المنشور' : 'Sync from APK Tab'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDraftUpdate((p) => ({
+                            ...p,
+                            latestVersion: bumpVersionString(p.latestVersion || CURRENT_APP_VERSION, 'patch'),
+                          }))
+                        }
+                        className="px-3 py-1.5 rounded-full border border-[#0f6b4f]/20 bg-white/80 dark:bg-[#13201b] text-[11px] font-bold hover:border-[#0f6b4f]"
+                      >
+                        +Patch
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDraftUpdate((p) => ({
+                            ...p,
+                            latestVersion: bumpVersionString(p.latestVersion || CURRENT_APP_VERSION, 'minor'),
+                          }))
+                        }
+                        className="px-3 py-1.5 rounded-full border border-[#0f6b4f]/20 bg-white/80 dark:bg-[#13201b] text-[11px] font-bold hover:border-[#0f6b4f]"
+                      >
+                        +Minor
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDraftUpdate((p) => ({
+                            ...p,
+                            updateUrl: 'https://nouralqran.vercel.app/download',
+                          }))
+                        }
+                        className="px-3 py-1.5 rounded-full border border-[#c9a44c]/45 bg-[#c9a44c]/12 text-[11px] font-bold text-[#0f6b4f] dark:text-[#e6c773]"
+                      >
+                        {lang === 'ar' ? 'توجيه لصفحة /download' : 'Use /download URL'}
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Live Detected App Versions from Users */}
+                  <div className="rounded-2xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/15 p-3.5 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-bold">
+                        {lang === 'ar'
+                          ? 'النسخ المرصودة فعلياً لدى المستخدمين:'
+                          : 'Live Detected App Versions from Users:'}
+                      </span>
+                      <span className="text-[11px] text-[#5c6862] dark:text-[#98a69f]">
+                        {lang === 'ar'
+                          ? `من آخر ${formatNumber(visits.length, lang)} زيارة`
+                          : `From last ${visits.length} visits`}
+                      </span>
+                    </div>
+
+                    {versionStats.detected.length === 0 && versionStats.legacyCount === 0 ? (
+                      <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f]">
+                        {lang === 'ar'
+                          ? 'لم تُسجَّل زيارات برقم الإصدار بعد؛ ستظهر هنا تلقائياً عند دخول المستخدمين.'
+                          : 'No version-tagged visits recorded yet; active versions will appear here automatically.'}
+                      </p>
+                    ) : (
+                      <div className="space-y-2">
+                        {versionStats.detected.map((ver) => {
+                          const totalTracked = Math.max(1, visits.length);
+                          const sharePct = Math.max(4, Math.round((ver.count / totalTracked) * 100));
+                          const blockThisAndOlderMinVer =
+                            compareSemver(ver.version, CURRENT_APP_VERSION) === 0
+                              ? CURRENT_APP_VERSION
+                              : bumpVersionString(ver.version, 'patch');
+                          const blockThisAndOlderMinBuild =
+                            compareSemver(ver.version, CURRENT_APP_VERSION) === 0
+                              ? ver.buildNumber + 1
+                              : Math.max(1, ver.buildNumber);
+
+                          return (
+                            <div
+                              key={ver.key}
+                              className="rounded-xl bg-white/75 dark:bg-[#13201b] border border-[#0f6b4f]/15 px-3 py-2 space-y-1.5"
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="flex flex-wrap items-center gap-2 text-xs">
+                                  <span className="font-bold tabular-nums">
+                                    v{ver.version} ·{' '}
+                                    {lang === 'ar'
+                                      ? `بناء ${formatNumber(ver.buildNumber, lang)}`
+                                      : `B${ver.buildNumber}`}
+                                  </span>
+                                  <span
+                                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                                      ver.isOlder
+                                        ? 'bg-amber-500/15 border-amber-500/35 text-amber-700 dark:text-amber-300'
+                                        : ver.isCurrent
+                                        ? 'bg-[#0f6b4f]/12 border-[#0f6b4f]/30 text-[#0f6b4f] dark:text-[#34d399]'
+                                        : 'bg-sky-500/12 border-sky-500/30 text-sky-700 dark:text-sky-300'
+                                    }`}
+                                  >
+                                    {ver.isOlder
+                                      ? lang === 'ar'
+                                        ? 'أقدم من الحالية'
+                                        : 'Older'
+                                      : ver.isCurrent
+                                      ? lang === 'ar'
+                                        ? 'الحالية'
+                                        : 'Current'
+                                      : lang === 'ar'
+                                      ? 'أحدث'
+                                      : 'Newer'}
+                                  </span>
+                                  <span className="text-[11px] text-[#5c6862] dark:text-[#98a69f] tabular-nums">
+                                    {lang === 'ar'
+                                      ? `${formatNumber(ver.count, lang)} زيارة (${formatNumber(sharePct, lang)}%)`
+                                      : `${ver.count} visits (${sharePct}%)`}
+                                  </span>
+                                </div>
+
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  {ver.isOlder && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setDraftUpdate((prev) => ({
+                                          ...prev,
+                                          minVersion: blockThisAndOlderMinVer,
+                                          minBuildNumber: blockThisAndOlderMinBuild,
+                                          latestVersion: CURRENT_APP_VERSION,
+                                        }))
+                                      }
+                                      className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-500/15 border border-amber-500/40 text-amber-800 dark:text-amber-300 hover:bg-amber-500/25"
+                                    >
+                                      {lang === 'ar' ? 'حجب هذه وما قبلها' : 'Block this & older'}
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setDraftUpdate((prev) => ({
+                                        ...prev,
+                                        minVersion: ver.version,
+                                        minBuildNumber: ver.buildNumber,
+                                        latestVersion: CURRENT_APP_VERSION,
+                                      }))
+                                    }
+                                    className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-[#0f6b4f]/10 border border-[#0f6b4f]/30 text-[#0f6b4f] dark:text-[#34d399] hover:bg-[#0f6b4f]/20"
+                                  >
+                                    {lang === 'ar' ? 'حجب الأقدم منها فقط' : 'Block strictly older'}
+                                  </button>
+                                </div>
+                              </div>
+                              <div className="w-full h-1.5 rounded-full bg-[#0f6b4f]/10 overflow-hidden">
+                                <div
+                                  className="h-full bg-[#0f6b4f] dark:bg-[#c9a44c] rounded-full"
+                                  style={{ width: `${sharePct}%` }}
+                                />
+                              </div>
+                            </div>
+                          );
+                        })}
+
+                        {versionStats.legacyCount > 0 && (
+                          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-amber-500/8 border border-amber-500/25 px-3 py-2">
                             <div className="flex flex-wrap items-center gap-2 text-xs">
-                              <span className="font-bold tabular-nums">
-                                v{ver.version} ·{' '}
+                              <span className="font-bold text-amber-800 dark:text-amber-300">
                                 {lang === 'ar'
-                                  ? `بناء ${formatNumber(ver.buildNumber, lang)}`
-                                  : `B${ver.buildNumber}`}
-                              </span>
-                              <span
-                                className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
-                                  ver.isOlder
-                                    ? 'bg-amber-500/15 border-amber-500/35 text-amber-700 dark:text-amber-300'
-                                    : ver.isCurrent
-                                    ? 'bg-[#0f6b4f]/12 border-[#0f6b4f]/30 text-[#0f6b4f] dark:text-[#34d399]'
-                                    : 'bg-sky-500/12 border-sky-500/30 text-sky-700 dark:text-sky-300'
-                                }`}
-                              >
-                                {ver.isOlder
-                                  ? lang === 'ar'
-                                    ? 'أقدم من الحالية'
-                                    : 'Older'
-                                  : ver.isCurrent
-                                  ? lang === 'ar'
-                                    ? 'الحالية'
-                                    : 'Current'
-                                  : lang === 'ar'
-                                  ? 'أحدث'
-                                  : 'Newer'}
+                                  ? 'نسخ قديمة سابقة (بدون رقم إصدار مسجّل)'
+                                  : 'Legacy Builds (No version telemetry)'}
                               </span>
                               <span className="text-[11px] text-[#5c6862] dark:text-[#98a69f] tabular-nums">
                                 {lang === 'ar'
-                                  ? `${formatNumber(ver.count, lang)} زيارة`
-                                  : `${ver.count} visits`}
+                                  ? `${formatNumber(versionStats.legacyCount, lang)} زيارة`
+                                  : `${versionStats.legacyCount} visits`}
                               </span>
                             </div>
-
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              {ver.isOlder && (
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setDraftUpdate((prev) => ({
-                                      ...prev,
-                                      minVersion: blockThisAndOlderMinVer,
-                                      minBuildNumber: blockThisAndOlderMinBuild,
-                                      latestVersion: CURRENT_APP_VERSION,
-                                    }))
-                                  }
-                                  className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-500/15 border border-amber-500/40 text-amber-800 dark:text-amber-300 hover:bg-amber-500/25"
-                                >
-                                  {lang === 'ar' ? 'حجب هذه وما قبلها' : 'Block this & older'}
-                                </button>
-                              )}
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setDraftUpdate((prev) => ({
-                                    ...prev,
-                                    minVersion: ver.version,
-                                    minBuildNumber: ver.buildNumber,
-                                    latestVersion: CURRENT_APP_VERSION,
-                                  }))
-                                }
-                                className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-[#0f6b4f]/10 border border-[#0f6b4f]/30 text-[#0f6b4f] dark:text-[#34d399] hover:bg-[#0f6b4f]/20"
-                              >
-                                {lang === 'ar' ? 'حجب الأقدم منها فقط' : 'Block strictly older'}
-                              </button>
-                            </div>
-                          </div>
-                        );
-                      })}
-
-                      {versionStats.legacyCount > 0 && (
-                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-amber-500/8 border border-amber-500/25 px-3 py-2">
-                          <div className="flex flex-wrap items-center gap-2 text-xs">
-                            <span className="font-bold text-amber-800 dark:text-amber-300">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setDraftUpdate((prev) => ({
+                                  ...prev,
+                                  minVersion: CURRENT_APP_VERSION,
+                                  minBuildNumber: CURRENT_BUILD_NUMBER,
+                                  latestVersion: CURRENT_APP_VERSION,
+                                }))
+                              }
+                              className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-[#0f6b4f] text-white hover:bg-[#0a4e39]"
+                            >
                               {lang === 'ar'
-                                ? 'نسخ قديمة سابقة (بدون رقم إصدار مسجّل)'
-                                : 'Legacy Builds (No version telemetry)'}
-                            </span>
-                            <span className="text-[11px] text-[#5c6862] dark:text-[#98a69f] tabular-nums">
-                              {lang === 'ar'
-                                ? `${formatNumber(versionStats.legacyCount, lang)} زيارة`
-                                : `${versionStats.legacyCount} visits`}
-                            </span>
+                                ? `حجبها (${`< v${CURRENT_APP_VERSION}`})`
+                                : `Block (< v${CURRENT_APP_VERSION})`}
+                            </button>
                           </div>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setDraftUpdate((prev) => ({
-                                ...prev,
-                                minVersion: CURRENT_APP_VERSION,
-                                minBuildNumber: CURRENT_BUILD_NUMBER,
-                                latestVersion: CURRENT_APP_VERSION,
-                              }))
-                            }
-                            className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-[#0f6b4f] text-white hover:bg-[#0a4e39]"
-                          >
-                            {lang === 'ar'
-                              ? `حجبها (${`< v${CURRENT_APP_VERSION}`})`
-                              : `Block (< v${CURRENT_APP_VERSION})`}
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-
-                {/* Quick Version Target Presets (Target Older Builds Only vs All Builds) */}
-                <div className="rounded-2xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/15 p-3.5 space-y-2.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-xs font-bold">
-                      {lang === 'ar'
-                        ? 'اختيار تلقائي للإصدار المستهدف بالتحديث:'
-                        : 'Quick Target Version Presets:'}
-                    </span>
-                    <span className="text-[11px] text-[#5c6862] dark:text-[#98a69f] tabular-nums">
-                      {lang === 'ar'
-                        ? `النسخة الحالية: v${CURRENT_APP_VERSION} (بناء ${formatNumber(CURRENT_BUILD_NUMBER, lang)})`
-                        : `Current: v${CURRENT_APP_VERSION} (Build ${CURRENT_BUILD_NUMBER})`}
-                    </span>
+                        )}
+                      </div>
+                    )}
                   </div>
-                  <div className="flex flex-wrap gap-2">
-                    {[
-                      {
-                        labelAr: `حجب الأقدم من الحالية فقط (< v${CURRENT_APP_VERSION} · بناء ${CURRENT_BUILD_NUMBER})`,
-                        labelEn: `Older than current only (< v${CURRENT_APP_VERSION} · B${CURRENT_BUILD_NUMBER})`,
-                        minVersion: CURRENT_APP_VERSION,
-                        minBuildNumber: CURRENT_BUILD_NUMBER,
-                        latestVersion: CURRENT_APP_VERSION,
-                      },
-                      {
-                        labelAr: 'حجب الأقدم من v1.1.1 (بناء 1+)',
-                        labelEn: 'Older than v1.1.1 (B1+)',
-                        minVersion: '1.1.1',
-                        minBuildNumber: 1,
-                        latestVersion: CURRENT_APP_VERSION,
-                      },
-                      {
-                        labelAr: 'حجب v1.0.x فقط (أقل من v1.1.0 · بناء 1+)',
-                        labelEn: 'Block v1.0.x only (< v1.1.0 · B1+)',
-                        minVersion: '1.1.0',
-                        minBuildNumber: 1,
-                        latestVersion: CURRENT_APP_VERSION,
-                      },
-                      {
-                        labelAr: `إجبار الجميع لإصدار أحدث (v1.1.${CURRENT_BUILD_NUMBER + 1} · بناء ${CURRENT_BUILD_NUMBER + 1})`,
-                        labelEn: `Force newer build (v1.1.${CURRENT_BUILD_NUMBER + 1} · B${CURRENT_BUILD_NUMBER + 1})`,
-                        minVersion: `1.1.${CURRENT_BUILD_NUMBER + 1}`,
-                        minBuildNumber: CURRENT_BUILD_NUMBER + 1,
-                        latestVersion: `1.1.${CURRENT_BUILD_NUMBER + 1}`,
-                      },
-                    ].map((preset) => {
-                      const active =
-                        draftUpdate.minVersion === preset.minVersion &&
-                        draftUpdate.minBuildNumber === preset.minBuildNumber;
-                      return (
-                        <button
-                          key={preset.labelEn}
-                          type="button"
-                          onClick={() =>
-                            setDraftUpdate((prev) => ({
-                              ...prev,
-                              minVersion: preset.minVersion,
-                              minBuildNumber: preset.minBuildNumber,
-                              latestVersion: preset.latestVersion,
-                            }))
-                          }
-                          className={`px-3 py-1.5 rounded-full text-[11px] font-bold border transition-colors ${
-                            active
-                              ? 'bg-[#0f6b4f] text-white border-[#0f6b4f]'
-                              : 'bg-white/70 dark:bg-[#13201b] border-[#0f6b4f]/20 text-[#17211d] dark:text-[#ede7da] hover:border-[#0f6b4f]/50'
-                          }`}
-                        >
-                          {lang === 'ar' ? preset.labelAr : preset.labelEn}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <label className="space-y-1 text-xs">
-                    <span className="font-bold block">
-                      {lang === 'ar' ? 'أحدث إصدار متاح' : 'Latest Version'}
-                    </span>
-                    <input
-                      type="text"
-                      value={draftUpdate.latestVersion}
-                      onChange={(e) =>
-                        setDraftUpdate((prev) => ({ ...prev, latestVersion: e.target.value }))
-                      }
-                      placeholder={CURRENT_APP_VERSION}
-                      className="w-full min-h-[40px] px-3.5 rounded-xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/20 text-xs tabular-nums"
-                    />
-                  </label>
+                  {/* Version & Build Inputs */}
+                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                    <label className="space-y-1 text-xs">
+                      <span className="font-bold block">{lang === 'ar' ? 'أحدث إصدار متاح' : 'Latest Version'}</span>
+                      <input
+                        type="text"
+                        value={draftUpdate.latestVersion}
+                        onChange={(e) =>
+                          setDraftUpdate((prev) => ({ ...prev, latestVersion: e.target.value }))
+                        }
+                        placeholder={CURRENT_APP_VERSION}
+                        dir="ltr"
+                        className="w-full min-h-[40px] px-3 rounded-xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/20 text-xs tabular-nums"
+                      />
+                    </label>
 
-                  <label className="space-y-1 text-xs">
-                    <span className="font-bold block">
-                      {lang === 'ar' ? 'أقل إصدار مسموح (الأقدم يُحجب)' : 'Min Allowed Version'}
-                    </span>
-                    <input
-                      type="text"
-                      value={draftUpdate.minVersion}
-                      onChange={(e) =>
-                        setDraftUpdate((prev) => ({ ...prev, minVersion: e.target.value }))
-                      }
-                      placeholder={CURRENT_APP_VERSION}
-                      className="w-full min-h-[40px] px-3.5 rounded-xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/20 text-xs tabular-nums"
-                    />
-                  </label>
+                    <label className="space-y-1 text-xs">
+                      <span className="font-bold block">{lang === 'ar' ? 'أقل إصدار مسموح' : 'Min Version'}</span>
+                      <input
+                        type="text"
+                        value={draftUpdate.minVersion}
+                        onChange={(e) =>
+                          setDraftUpdate((prev) => ({ ...prev, minVersion: e.target.value }))
+                        }
+                        placeholder={CURRENT_APP_VERSION}
+                        dir="ltr"
+                        className="w-full min-h-[40px] px-3 rounded-xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/20 text-xs tabular-nums"
+                      />
+                    </label>
 
-                  <label className="space-y-1 text-xs">
-                    <span className="font-bold block">
-                      {lang === 'ar' ? 'أقل رقم بناء مسموح' : 'Min Allowed Build'}
-                    </span>
-                    <div className="flex items-center gap-1.5">
+                    <label className="space-y-1 text-xs">
+                      <span className="font-bold block">{lang === 'ar' ? 'أقل بناء مسموح' : 'Min Build'}</span>
                       <input
                         type="number"
                         min={1}
@@ -3065,215 +3876,394 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             minBuildNumber: Math.max(1, Number(e.target.value) || 1),
                           }))
                         }
-                        className="w-full min-h-[40px] px-3.5 rounded-xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/20 text-xs tabular-nums"
+                        className="w-full min-h-[40px] px-3 rounded-xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/20 text-xs tabular-nums"
                       />
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setDraftUpdate((prev) => ({
-                            ...prev,
-                            minBuildNumber: CURRENT_BUILD_NUMBER,
-                            minVersion: CURRENT_APP_VERSION,
-                            latestVersion: CURRENT_APP_VERSION,
-                          }))
-                        }
-                        title={
-                          lang === 'ar'
-                            ? 'ضبط على النسخة الحالية لحجب الأقدم فقط'
-                            : 'Match current build to block older versions only'
-                        }
-                        className="min-h-[40px] px-2.5 rounded-xl border border-[#0f6b4f]/25 text-[11px] font-bold hover:bg-[#0f6b4f]/10 shrink-0"
+                    </label>
+
+                    <label className="space-y-1 text-xs">
+                      <span className="font-bold block">{lang === 'ar' ? 'قناة الإصدار' : 'Channel'}</span>
+                      <select
+                        value={releaseChannel}
+                        onChange={(e) => setReleaseChannel(e.target.value as AppReleaseChannel)}
+                        className="w-full min-h-[40px] px-3 rounded-xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/20 text-xs font-semibold"
                       >
-                        {lang === 'ar' ? 'الحالي' : 'Curr'}
-                      </button>
-                    </div>
-                  </label>
-                </div>
+                        <option value="stable">{lang === 'ar' ? 'مستقرة (Stable)' : 'Stable'}</option>
+                        <option value="hotfix">{lang === 'ar' ? 'عاجلة (Hotfix)' : 'Hotfix'}</option>
+                        <option value="beta">{lang === 'ar' ? 'تجريبية (Beta)' : 'Beta'}</option>
+                      </select>
+                    </label>
+                  </div>
 
-                <label className="space-y-1 text-xs block">
-                  <span className="font-bold block">
-                    {lang === 'ar'
-                      ? 'رابط تحميل النسخة الجديدة (اختياري — Google Play أو رابط APK HTTPS)'
-                      : 'Update Download URL (Optional — Google Play or APK HTTPS link)'}
-                  </span>
-                  <input
-                    type="url"
-                    value={draftUpdate.updateUrl}
-                    onChange={(e) =>
-                      setDraftUpdate((prev) => ({ ...prev, updateUrl: e.target.value }))
-                    }
-                    placeholder="https://play.google.com/store/apps/details?id=com.nourquran.app"
-                    dir="ltr"
-                    className="w-full min-h-[42px] px-4 rounded-xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/20 text-xs"
-                  />
-                  <span className="text-[11px] text-[#5c6862] dark:text-[#98a69f] block pt-0.5">
-                    {lang === 'ar'
-                      ? 'إذا تركته فارغاً سيقوم زر «تحديث الآن» بتنظيف الذاكرة المؤقتة وتحديث النسخة مباشرة.'
-                      : 'Leave empty to clear service worker caches and reload directly.'}
-                  </span>
-                </label>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <label className="sm:col-span-2 space-y-1 text-xs">
+                      <span className="font-bold block">
+                        {lang === 'ar'
+                          ? 'رابط التحديث (اتركه فارغاً للتحديث الفوري أو ضع رابط /download / APK)'
+                          : 'Update URL (Optional — /download or HTTPS APK)'}
+                      </span>
+                      <input
+                        type="url"
+                        value={draftUpdate.updateUrl}
+                        onChange={(e) =>
+                          setDraftUpdate((prev) => ({ ...prev, updateUrl: e.target.value }))
+                        }
+                        placeholder="https://nouralqran.vercel.app/download"
+                        dir="ltr"
+                        className="w-full min-h-[40px] px-3.5 rounded-xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/20 text-xs"
+                      />
+                    </label>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <label className="space-y-1 text-xs">
-                    <span className="font-bold block">{lang === 'ar' ? 'العنوان (عربي)' : 'Title (Arabic)'}</span>
-                    <input
-                      type="text"
-                      maxLength={120}
-                      value={draftUpdate.titleAr}
-                      onChange={(e) =>
-                        setDraftUpdate((prev) => ({ ...prev, titleAr: e.target.value }))
-                      }
-                      className="w-full min-h-[40px] px-3.5 rounded-xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/20 text-xs"
-                    />
-                  </label>
-                  <label className="space-y-1 text-xs">
-                    <span className="font-bold block">{lang === 'ar' ? 'العنوان (إنجليزي)' : 'Title (English)'}</span>
-                    <input
-                      type="text"
-                      maxLength={120}
-                      value={draftUpdate.titleEn}
-                      onChange={(e) =>
-                        setDraftUpdate((prev) => ({ ...prev, titleEn: e.target.value }))
-                      }
-                      dir="ltr"
-                      className="w-full min-h-[40px] px-3.5 rounded-xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/20 text-xs"
-                    />
-                  </label>
-                </div>
+                    <label className="space-y-1 text-xs">
+                      <span className="font-bold block">
+                        {lang === 'ar' ? 'رقم البناء للنسخة الصادرة' : 'Release Build #'}
+                      </span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={1000000}
+                        value={releaseBuildNum}
+                        onChange={(e) => setReleaseBuildNum(Math.max(1, Number(e.target.value) || 1))}
+                        className="w-full min-h-[40px] px-3 rounded-xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/20 text-xs tabular-nums"
+                      />
+                    </label>
+                  </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <label className="space-y-1 text-xs">
-                    <span className="font-bold block">
-                      {lang === 'ar' ? 'ملاحظات التحديث (عربي)' : 'Release Notes (Arabic)'}
-                    </span>
-                    <textarea
-                      rows={3}
-                      maxLength={1000}
-                      value={draftUpdate.messageAr}
-                      onChange={(e) =>
-                        setDraftUpdate((prev) => ({ ...prev, messageAr: e.target.value }))
-                      }
-                      className="w-full p-3 rounded-xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/20 text-xs"
-                    />
-                  </label>
-                  <label className="space-y-1 text-xs">
-                    <span className="font-bold block">
-                      {lang === 'ar' ? 'ملاحظات التحديث (إنجليزي)' : 'Release Notes (English)'}
-                    </span>
-                    <textarea
-                      rows={3}
-                      maxLength={1000}
-                      value={draftUpdate.messageEn}
-                      onChange={(e) =>
-                        setDraftUpdate((prev) => ({ ...prev, messageEn: e.target.value }))
-                      }
-                      dir="ltr"
-                      className="w-full p-3 rounded-xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/20 text-xs"
-                    />
-                  </label>
-                </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <label className="space-y-1 text-xs">
+                      <span className="font-bold block">{lang === 'ar' ? 'العنوان (عربي)' : 'Title (Arabic)'}</span>
+                      <input
+                        type="text"
+                        maxLength={120}
+                        value={draftUpdate.titleAr}
+                        onChange={(e) =>
+                          setDraftUpdate((prev) => ({ ...prev, titleAr: e.target.value }))
+                        }
+                        className="w-full min-h-[40px] px-3.5 rounded-xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/20 text-xs"
+                      />
+                    </label>
+                    <label className="space-y-1 text-xs">
+                      <span className="font-bold block">{lang === 'ar' ? 'العنوان (إنجليزي)' : 'Title (English)'}</span>
+                      <input
+                        type="text"
+                        maxLength={120}
+                        value={draftUpdate.titleEn}
+                        onChange={(e) =>
+                          setDraftUpdate((prev) => ({ ...prev, titleEn: e.target.value }))
+                        }
+                        dir="ltr"
+                        className="w-full min-h-[40px] px-3.5 rounded-xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/20 text-xs"
+                      />
+                    </label>
+                  </div>
 
-                <div className="flex flex-wrap items-center gap-2.5 pt-2">
-                  <button
-                    type="button"
-                    disabled={savingUpdate}
-                    onClick={handlePublishForcedUpdateNow}
-                    className="min-h-[46px] px-5 rounded-full bg-[#0f6b4f] text-white text-xs font-bold flex items-center gap-2 hover:bg-[#0a4e39] disabled:opacity-60 shadow-sm"
-                  >
-                    <Rocket className="w-4 h-4 text-[#c9a44c]" />
-                    <span>
-                      {savingUpdate
-                        ? lang === 'ar'
-                          ? 'جاري النشر...'
-                          : 'Publishing...'
-                        : lang === 'ar'
-                        ? 'نشر تحديث إجباري الآن'
-                        : 'Publish Force Update Now'}
-                    </span>
-                  </button>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <label className="space-y-1 text-xs">
+                      <span className="font-bold block">
+                        {lang === 'ar' ? 'ملاحظات الإصدار (عربي)' : 'Release Notes (Arabic)'}
+                      </span>
+                      <textarea
+                        rows={3}
+                        maxLength={1000}
+                        value={draftUpdate.messageAr}
+                        onChange={(e) =>
+                          setDraftUpdate((prev) => ({ ...prev, messageAr: e.target.value }))
+                        }
+                        className="w-full p-3 rounded-xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/20 text-xs"
+                      />
+                    </label>
+                    <label className="space-y-1 text-xs">
+                      <span className="font-bold block">
+                        {lang === 'ar' ? 'ملاحظات الإصدار (إنجليزي)' : 'Release Notes (English)'}
+                      </span>
+                      <textarea
+                        rows={3}
+                        maxLength={1000}
+                        value={draftUpdate.messageEn}
+                        onChange={(e) =>
+                          setDraftUpdate((prev) => ({ ...prev, messageEn: e.target.value }))
+                        }
+                        dir="ltr"
+                        className="w-full p-3 rounded-xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/20 text-xs"
+                      />
+                    </label>
+                  </div>
 
-                  <button
-                    type="button"
-                    disabled={savingUpdate}
-                    onClick={() => void handleSaveAppUpdate()}
-                    className="min-h-[46px] px-5 rounded-full bg-[#c9a44c] text-[#17211d] text-xs font-bold flex items-center gap-2 hover:brightness-105 disabled:opacity-60"
-                  >
-                    <Check className="w-4 h-4" />
-                    <span>{lang === 'ar' ? 'حفظ الإعدادات' : 'Save Settings'}</span>
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2 pt-2">
+                    <button
+                      type="button"
+                      disabled={savingRelease || savingUpdate}
+                      onClick={() => void handlePublishAndLogRelease(draftUpdate.forceUpdate ? 'force' : 'optional')}
+                      className="min-h-[44px] px-5 rounded-full bg-[#0f6b4f] text-white text-xs font-bold inline-flex items-center gap-2 hover:bg-[#0a4e39] disabled:opacity-60 shadow-sm"
+                    >
+                      <Rocket className="w-4 h-4 text-[#c9a44c]" />
+                      <span>
+                        {savingRelease
+                          ? lang === 'ar'
+                            ? 'جاري الإصدار...'
+                            : 'Publishing...'
+                          : lang === 'ar'
+                          ? 'إصدار نسخة جديدة ونشرها في السجل'
+                          : 'Publish & Log Release'}
+                      </span>
+                    </button>
 
-                  {(currentAppUpdate.enabled || draftUpdate.enabled) && (
                     <button
                       type="button"
                       disabled={savingUpdate}
-                      onClick={handleDisableForcedUpdate}
-                      className="min-h-[46px] px-4 rounded-full border border-red-500/30 text-red-600 dark:text-red-400 text-xs font-bold flex items-center gap-1.5 hover:bg-red-500/10 disabled:opacity-60"
+                      onClick={handlePublishOptionalUpdateNow}
+                      className="min-h-[44px] px-4 rounded-full bg-[#c9a44c] text-[#17211d] text-xs font-bold inline-flex items-center gap-1.5 hover:brightness-105 disabled:opacity-60"
                     >
-                      <PowerOff className="w-4 h-4" />
-                      <span>{lang === 'ar' ? 'إيقاف التحديث الإجباري' : 'Disable Force Update'}</span>
+                      <Bell className="w-3.5 h-3.5" />
+                      <span>{lang === 'ar' ? 'نشر إشعار اختياري' : 'Push Optional Banner'}</span>
                     </button>
-                  )}
-                </div>
-              </div>
 
-              {/* Live Preview of User Blocking Modal */}
-              <div className="lg:col-span-5 space-y-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold">
-                  <span>{lang === 'ar' ? 'معاينة شاشة التحديث للمستخدم' : 'User Force Update Preview'}</span>
-                  <span
-                    className={
-                      doesAppRequireUpdate(draftUpdate)
-                        ? 'text-amber-600 dark:text-amber-400'
-                        : 'text-[#0f6b4f] dark:text-[#34d399]'
-                    }
-                  >
-                    {doesAppRequireUpdate(draftUpdate)
-                      ? lang === 'ar'
-                        ? `سيحجب حتى النسخة الحالية (v${CURRENT_APP_VERSION})`
-                        : `Blocks current build (v${CURRENT_APP_VERSION})`
-                      : draftUpdate.enabled && draftUpdate.forceUpdate
-                      ? lang === 'ar'
-                        ? `يحجب الأقدم فقط (< v${draftUpdate.minVersion} · بناء < ${formatNumber(draftUpdate.minBuildNumber, lang)})`
-                        : `Blocks older only (< v${draftUpdate.minVersion})`
-                      : lang === 'ar'
-                      ? 'التحديث الإجباري غير مفعّل'
-                      : 'Force update inactive'}
-                  </span>
+                    <button
+                      type="button"
+                      disabled={savingUpdate}
+                      onClick={handlePublishForcedUpdateNow}
+                      className="min-h-[44px] px-4 rounded-full border border-amber-500/40 bg-amber-500/12 text-amber-800 dark:text-amber-300 text-xs font-bold inline-flex items-center gap-1.5 hover:bg-amber-500/20 disabled:opacity-60"
+                    >
+                      <ShieldAlert className="w-3.5 h-3.5" />
+                      <span>{lang === 'ar' ? 'نشر كإجباري الآن' : 'Force Now'}</span>
+                    </button>
+
+                    {(currentAppUpdate.enabled || draftUpdate.enabled) && (
+                      <button
+                        type="button"
+                        disabled={savingUpdate}
+                        onClick={handleDisableForcedUpdate}
+                        className="min-h-[44px] px-4 rounded-full border border-red-500/30 text-red-600 dark:text-red-400 text-xs font-bold inline-flex items-center gap-1.5 hover:bg-red-500/10 disabled:opacity-60"
+                      >
+                        <PowerOff className="w-4 h-4" />
+                        <span>{lang === 'ar' ? 'إيقاف التحديث' : 'Disable'}</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
 
-                <div className="rounded-3xl bg-[#0b1411]/85 p-5 border border-[#c9a44c]/35">
-                  <div className="rounded-2xl bg-[#fdfaf3] dark:bg-[#121f1a] border border-[#c9a44c]/45 p-5 text-center space-y-3.5 shadow-xl">
-                    <div className="w-12 h-12 mx-auto rounded-full bg-[#0f6b4f]/12 border border-[#c9a44c]/50 flex items-center justify-center">
-                      <Rocket className="w-5 h-5 text-[#0f6b4f] dark:text-[#c9a44c]" />
-                    </div>
-                    <div className="space-y-1">
-                      <h3 className="text-base font-bold text-[#0f6b4f] dark:text-[#c9a44c]">
+                {/* Live Preview */}
+                <div className="lg:col-span-5 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold">
+                    <span>{lang === 'ar' ? 'معاينة تجربة التحديث للمستخدم' : 'User Update Preview'}</span>
+                    <span
+                      className={
+                        doesAppRequireUpdate(draftUpdate)
+                          ? 'text-amber-600 dark:text-amber-400'
+                          : 'text-[#0f6b4f] dark:text-[#34d399]'
+                      }
+                    >
+                      {doesAppRequireUpdate(draftUpdate)
+                        ? lang === 'ar'
+                          ? `يحجب حتى v${CURRENT_APP_VERSION}`
+                          : `Blocks v${CURRENT_APP_VERSION}`
+                        : draftUpdate.enabled && draftUpdate.forceUpdate
+                        ? lang === 'ar'
+                          ? `يحجب الأقدم فقط (< v${draftUpdate.minVersion})`
+                          : `Blocks < v${draftUpdate.minVersion}`
+                        : draftUpdate.enabled
+                        ? lang === 'ar'
+                          ? `إشعار اختياري لـ v${draftUpdate.latestVersion}`
+                          : `Optional banner for v${draftUpdate.latestVersion}`
+                        : lang === 'ar'
+                        ? 'متوقف'
+                        : 'Inactive'}
+                    </span>
+                  </div>
+
+                  {/* Optional Banner Preview */}
+                  <div className="rounded-2xl border border-[#c9a44c]/60 bg-gradient-to-r from-[#0f6b4f] to-[#135c45] text-[#f7f3ea] p-4 space-y-2 shadow-md">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-xs font-bold text-[#c9a44c]">
                         {(lang === 'ar' ? draftUpdate.titleAr : draftUpdate.titleEn) ||
                           (lang === 'ar' ? DEFAULT_APP_UPDATE_CONFIG.titleAr : DEFAULT_APP_UPDATE_CONFIG.titleEn)}
-                      </h3>
-                      <p className="text-[11px] font-bold text-[#5c6862] dark:text-[#98a69f] tabular-nums">
-                        {lang === 'ar'
-                          ? `الإصدار الحالي: v${CURRENT_APP_VERSION} ← المطلوب: v${draftUpdate.minVersion}`
-                          : `Current: v${CURRENT_APP_VERSION} → Required: v${draftUpdate.minVersion}`}
                       </p>
+                      <span className="px-2 py-0.5 rounded-full bg-white/15 text-[10px] font-bold tabular-nums">
+                        v{CURRENT_APP_VERSION} → v{draftUpdate.latestVersion}
+                      </span>
                     </div>
-                    <p className="text-xs text-[#17211d] dark:text-[#ede7da] leading-relaxed">
+                    <p className="text-[11px] opacity-90 line-clamp-2">
                       {(lang === 'ar' ? draftUpdate.messageAr : draftUpdate.messageEn) ||
                         (lang === 'ar' ? DEFAULT_APP_UPDATE_CONFIG.messageAr : DEFAULT_APP_UPDATE_CONFIG.messageEn)}
                     </p>
-                    <div className="pt-1">
-                      <span className="w-full min-h-[42px] px-4 rounded-full bg-[#0f6b4f] text-white text-xs font-bold inline-flex items-center justify-center gap-2">
-                        {draftUpdate.updateUrl.trim() ? (
-                          <ExternalLink className="w-3.5 h-3.5" />
-                        ) : (
-                          <RefreshCw className="w-3.5 h-3.5" />
-                        )}
-                        <span>{lang === 'ar' ? 'تحديث التطبيق الآن' : 'Update App Now'}</span>
-                      </span>
+                  </div>
+
+                  {/* Force Blocking Modal Preview */}
+                  <div className="rounded-3xl bg-[#0b1411]/85 p-5 border border-[#c9a44c]/35">
+                    <div className="rounded-2xl bg-[#fdfaf3] dark:bg-[#121f1a] border border-[#c9a44c]/45 p-5 text-center space-y-3.5 shadow-xl">
+                      <div className="w-12 h-12 mx-auto rounded-full bg-[#0f6b4f]/12 border border-[#c9a44c]/50 flex items-center justify-center">
+                        <Rocket className="w-5 h-5 text-[#0f6b4f] dark:text-[#c9a44c]" />
+                      </div>
+                      <div className="space-y-1">
+                        <h3 className="text-base font-bold text-[#0f6b4f] dark:text-[#c9a44c]">
+                          {(lang === 'ar' ? draftUpdate.titleAr : draftUpdate.titleEn) ||
+                            (lang === 'ar' ? DEFAULT_APP_UPDATE_CONFIG.titleAr : DEFAULT_APP_UPDATE_CONFIG.titleEn)}
+                        </h3>
+                        <p className="text-[11px] font-bold text-[#5c6862] dark:text-[#98a69f] tabular-nums">
+                          {lang === 'ar'
+                            ? `الإصدار الحالي: v${CURRENT_APP_VERSION} ← المطلوب: v${draftUpdate.minVersion}`
+                            : `Current: v${CURRENT_APP_VERSION} → Required: v${draftUpdate.minVersion}`}
+                        </p>
+                      </div>
+                      <p className="text-xs text-[#17211d] dark:text-[#ede7da] leading-relaxed">
+                        {(lang === 'ar' ? draftUpdate.messageAr : draftUpdate.messageEn) ||
+                          (lang === 'ar' ? DEFAULT_APP_UPDATE_CONFIG.messageAr : DEFAULT_APP_UPDATE_CONFIG.messageEn)}
+                      </p>
+                      <div className="pt-1">
+                        <span className="w-full min-h-[42px] px-4 rounded-full bg-[#0f6b4f] text-white text-xs font-bold inline-flex items-center justify-center gap-2">
+                          {draftUpdate.updateUrl.trim() ? (
+                            <ExternalLink className="w-3.5 h-3.5" />
+                          ) : (
+                            <RefreshCw className="w-3.5 h-3.5" />
+                          )}
+                          <span>{lang === 'ar' ? 'تحديث التطبيق الآن' : 'Update App Now'}</span>
+                        </span>
+                      </div>
                     </div>
                   </div>
                 </div>
               </div>
+            </div>
+
+            {/* PUBLISHED RELEASES HISTORY REGISTRY (النسخ الصادرة) */}
+            <div className="rounded-3xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-6 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-base font-bold flex items-center gap-2">
+                    <History className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c]" />
+                    <span>{lang === 'ar' ? 'سجل النسخ الصادرة للتطبيق' : 'Published App Releases History'}</span>
+                  </h3>
+                  <p className="text-xs text-[#5c6862] dark:text-[#98a69f]">
+                    {lang === 'ar'
+                      ? 'كل نسخة تصدرها أو ترفعها تُحفظ هنا ويمكنك تفعيل أي نسخة منها أو ترقيتها فوراً.'
+                      : 'Every published build and APK upload is tracked here for one-click promotion or archiving.'}
+                  </p>
+                </div>
+                <span className="text-xs font-bold text-[#0f6b4f] dark:text-[#c9a44c] tabular-nums">
+                  {lang === 'ar'
+                    ? `${formatNumber(appReleases.length, lang)} إصدار مسجل`
+                    : `${appReleases.length} releases`}
+                </span>
+              </div>
+
+              {appReleases.length === 0 ? (
+                <div className="rounded-2xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/15 p-6 text-center text-xs text-[#5c6862] dark:text-[#98a69f]">
+                  {lang === 'ar'
+                    ? 'لا توجد نسخ مسجلة بعد. اضغط «إصدار نسخة جديدة ونشرها في السجل» أعلاه أو ارفع ملف APK لتوثيق النسخ تلقائياً.'
+                    : 'No logged releases yet. Click "Publish & Log Release" above or upload an APK.'}
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {appReleases.map((rel) => {
+                    const isLiveVer =
+                      currentAppUpdate.latestVersion === rel.version &&
+                      rel.status === 'published';
+                    return (
+                      <div
+                        key={rel.releaseId}
+                        className={`rounded-2xl border p-4 space-y-2.5 ${
+                          isLiveVer
+                            ? 'bg-[#0f6b4f]/8 border-[#0f6b4f]/40'
+                            : 'bg-[#f7f3ea]/75 dark:bg-[#0b1411]/75 border-[#0f6b4f]/15'
+                        }`}
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-sm font-extrabold tabular-nums text-[#0f6b4f] dark:text-[#c9a44c]">
+                              v{rel.version}
+                            </span>
+                            <span className="px-2 py-0.5 rounded-full bg-white/80 dark:bg-[#13201b] border border-[#0f6b4f]/15 text-[10px] font-bold tabular-nums">
+                              {lang === 'ar' ? `بناء ${formatNumber(rel.buildNumber, lang)}` : `B${rel.buildNumber}`}
+                            </span>
+                            <span className="px-2 py-0.5 rounded-full bg-[#c9a44c]/18 text-[10px] font-bold uppercase">
+                              {rel.channel}
+                            </span>
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                rel.rolloutMode === 'force'
+                                  ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                                  : rel.rolloutMode === 'optional'
+                                  ? 'bg-sky-500/15 text-sky-700 dark:text-sky-300'
+                                  : 'bg-gray-500/15 text-gray-600 dark:text-gray-300'
+                              }`}
+                            >
+                              {rel.rolloutMode === 'force'
+                                ? lang === 'ar'
+                                  ? 'إجباري'
+                                  : 'Force'
+                                : rel.rolloutMode === 'optional'
+                                ? lang === 'ar'
+                                  ? 'اختياري'
+                                  : 'Optional'
+                                : lang === 'ar'
+                                ? 'صامت'
+                                : 'Silent'}
+                            </span>
+                            {rel.status === 'archived' && (
+                              <span className="px-2 py-0.5 rounded-full bg-red-500/10 text-red-600 dark:text-red-400 text-[10px] font-bold">
+                                {lang === 'ar' ? 'مؤرشفة' : 'Archived'}
+                              </span>
+                            )}
+                          </div>
+                          <span className="text-[10px] text-[#5c6862] dark:text-[#98a69f]">
+                            {new Date(rel.createdAt).toLocaleDateString(lang === 'ar' ? 'ar-SA' : 'en-US')}
+                          </span>
+                        </div>
+
+                        {(rel.fileSizeBytes > 0 || rel.fileName) && (
+                          <p className="text-[11px] font-semibold text-[#5c6862] dark:text-[#98a69f] tabular-nums truncate">
+                            📦 {rel.fileName || 'Nour-Quran.apk'}
+                            {rel.fileSizeBytes > 0 ? ` · ${formatApkSizeMb(rel.fileSizeBytes)}` : ''}
+                          </p>
+                        )}
+
+                        <p className="text-xs text-[#17211d] dark:text-[#ede7da] leading-relaxed line-clamp-2">
+                          {(lang === 'ar' ? rel.notesAr : rel.notesEn) || rel.notesAr || rel.notesEn}
+                        </p>
+
+                        <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                          <button
+                            type="button"
+                            disabled={savingRelease}
+                            onClick={() => void handlePromoteRelease(rel)}
+                            className="px-3 py-1.5 rounded-full bg-[#0f6b4f] text-white text-[11px] font-bold hover:bg-[#0a4e39] disabled:opacity-60"
+                          >
+                            {lang === 'ar' ? 'اعتماد ونشر هذه النسخة' : 'Promote Live'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void updateAppReleaseStatus(
+                                rel.releaseId,
+                                rel.status === 'archived' ? 'published' : 'archived'
+                              )
+                            }
+                            className="px-3 py-1.5 rounded-full border border-[#0f6b4f]/20 text-[11px] font-semibold inline-flex items-center gap-1 hover:bg-[#0f6b4f]/10"
+                          >
+                            <Archive className="w-3 h-3" />
+                            <span>
+                              {rel.status === 'archived'
+                                ? lang === 'ar'
+                                  ? 'إلغاء الأرشفة'
+                                  : 'Restore'
+                                : lang === 'ar'
+                                ? 'أرشفة'
+                                : 'Archive'}
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void deleteAppRelease(rel.releaseId)}
+                            aria-label="Delete release"
+                            className="p-1.5 rounded-full border border-red-500/25 text-red-600 dark:text-red-400 hover:bg-red-500/10"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -3504,7 +4494,54 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   </label>
                 )}
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <label className="rounded-2xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/15 p-4 flex items-center justify-between gap-3 cursor-pointer">
+                  <div className="space-y-0.5">
+                    <p className="text-xs font-bold">
+                      {lang === 'ar'
+                        ? 'مزامنة تلقائية مع التحديثات وسجل النسخ الصادرة'
+                        : 'Auto-Sync with App Updates & Releases'}
+                    </p>
+                    <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f]">
+                      {lang === 'ar'
+                        ? 'عند رفع ملف APK أو حفظ إصدار جديد، يتم تسجيله في سجل النسخ الصادرة وتحديث رقم النسخة تلقائياً.'
+                        : 'Automatically logs the release and updates the app update prompt when publishing.'}
+                    </p>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={autoSyncApkToUpdate}
+                    onChange={(e) => setAutoSyncApkToUpdate(e.target.checked)}
+                    className="w-5 h-5 accent-[#0f6b4f] shrink-0"
+                  />
+                </label>
+
+                <div className="rounded-2xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/15 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="font-semibold text-[#5c6862] dark:text-[#98a69f]" dir="ltr">
+                    https://nouralqran.vercel.app/download
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void navigator.clipboard?.writeText('https://nouralqran.vercel.app/download');
+                      setCopiedDlLink(true);
+                      window.setTimeout(() => setCopiedDlLink(false), 2000);
+                    }}
+                    className="px-3 py-1.5 rounded-full border border-[#0f6b4f]/25 font-bold text-[11px] inline-flex items-center gap-1.5 hover:bg-[#0f6b4f]/10"
+                  >
+                    <Copy className="w-3 h-3" />
+                    <span>
+                      {copiedDlLink
+                        ? lang === 'ar'
+                          ? 'تم النسخ ✓'
+                          : 'Copied ✓'
+                        : lang === 'ar'
+                        ? 'نسخ رابط التحميل العام'
+                        : 'Copy Public URL'}
+                    </span>
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <label className="space-y-1 text-xs">
                     <span className="font-bold block">
                       {lang === 'ar' ? 'رقم الإصدار المعروض' : 'Displayed Version'}
@@ -3518,6 +4555,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       }
                       placeholder={CURRENT_APP_VERSION}
                       dir="ltr"
+                      className="w-full min-h-[40px] px-3.5 rounded-xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/20 text-xs tabular-nums"
+                    />
+                  </label>
+
+                  <label className="space-y-1 text-xs">
+                    <span className="font-bold block">
+                      {lang === 'ar' ? 'رقم البناء (Build #)' : 'Build Number'}
+                    </span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={1000000}
+                      value={apkReleaseBuildNum}
+                      onChange={(e) => setApkReleaseBuildNum(Math.max(1, Number(e.target.value) || 1))}
                       className="w-full min-h-[40px] px-3.5 rounded-xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/20 text-xs tabular-nums"
                     />
                   </label>

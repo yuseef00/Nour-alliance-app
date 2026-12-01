@@ -43,6 +43,9 @@ jobs:
           if [ -f "public/audio/azan_madinah.mp3" ] && [ ! -f "android/app/src/main/res/raw/azan_madinah.mp3" ]; then
             cp public/audio/azan_madinah.mp3 android/app/src/main/res/raw/azan_madinah.mp3
           fi
+          if [ -f "public/audio/prep_prayer.mp3" ] && [ ! -f "android/app/src/main/res/raw/prep_prayer.mp3" ]; then
+            cp public/audio/prep_prayer.mp3 android/app/src/main/res/raw/prep_prayer.mp3
+          fi
           if [ -f "public/pwa-192x192.png" ] && [ ! -f "android/app/src/main/res/drawable/ic_stat_nour.png" ]; then
             cp public/pwa-192x192.png android/app/src/main/res/drawable/ic_stat_nour.png
           fi

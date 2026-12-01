@@ -14,13 +14,15 @@ import {
   Square,
   Volume2,
 } from 'lucide-react';
-import { CustomIconRecord, Language, NavIconsConfig } from '../types/nour';
+import { CustomIconRecord, Language, NavIconsConfig, PrayerRemoteConfig } from '../types/nour';
 import { formatNumber, t } from '../i18n/translations';
 import { resolveAppIconSlot } from '../services/firebase';
 import {
   clearPrayerBoardNotification,
   enableOsPrayerBoard,
   formatFullCountdown,
+  getActivePrayerRemoteConfig,
+  getActivePrepOffsets,
   getCurrentPrePrayerReadiness,
   getPrayerBackgroundSupportInfo,
   getPrayerLabel,
@@ -28,13 +30,17 @@ import {
   isOsPrayerBoardEnabled,
   isPrayerAudioPlaying,
   isPrePrayerReminderEnabled,
+  isPrePrayerVoiceEnabled,
+  playPrePrayerVoiceAlert,
   PRAYER_AUDIO_EVENT,
   PRAYER_BG_STATUS_EVENT,
   PRAYER_PREP_SETTING_CHANGED_EVENT,
+  PRAYER_REMOTE_CONFIG_EVENT,
   PrePrayerReminderDetail,
   setBackgroundKeepAliveEnabled,
   setOsPrayerBoardEnabled,
   setPrePrayerReminderEnabled,
+  setPrePrayerVoiceEnabled,
   stopPrayerAlertSound,
   syncPrayerNotificationsSchedule,
   testPrayerNotificationSound,
@@ -126,6 +132,10 @@ export const WorshipView: React.FC<WorshipViewProps> = ({
 
   const [osNotifEnabled, setOsNotifEnabled] = useState(() => isOsPrayerBoardEnabled());
   const [prepReminderOn, setPrepReminderOn] = useState(() => isPrePrayerReminderEnabled());
+  const [prepVoiceOn, setPrepVoiceOn] = useState(() => isPrePrayerVoiceEnabled());
+  const [remotePrayerCfg, setRemotePrayerCfg] = useState<PrayerRemoteConfig | null>(() =>
+    getActivePrayerRemoteConfig()
+  );
   const [prepPreview, setPrepPreview] = useState<PrePrayerReminderDetail | null>(null);
   const [notifFeedback, setNotifFeedback] = useState<string | null>(null);
   const [audioPlaying, setAudioPlaying] = useState(() => isPrayerAudioPlaying());
@@ -208,14 +218,23 @@ export const WorshipView: React.FC<WorshipViewProps> = ({
     };
     const onPrepSettingChanged = () => {
       setPrepReminderOn(isPrePrayerReminderEnabled());
+      setPrepVoiceOn(isPrePrayerVoiceEnabled());
+    };
+    const onRemoteConfigSynced = (e: Event) => {
+      const cfg = (e as CustomEvent<PrayerRemoteConfig>).detail || getActivePrayerRemoteConfig();
+      setRemotePrayerCfg(cfg);
+      setPrepReminderOn(isPrePrayerReminderEnabled());
+      setPrepVoiceOn(isPrePrayerVoiceEnabled());
     };
     window.addEventListener(PRAYER_AUDIO_EVENT, onAudioState);
     window.addEventListener(PRAYER_BG_STATUS_EVENT, onBgStatus);
     window.addEventListener(PRAYER_PREP_SETTING_CHANGED_EVENT, onPrepSettingChanged);
+    window.addEventListener(PRAYER_REMOTE_CONFIG_EVENT, onRemoteConfigSynced);
     return () => {
       window.removeEventListener(PRAYER_AUDIO_EVENT, onAudioState);
       window.removeEventListener(PRAYER_BG_STATUS_EVENT, onBgStatus);
       window.removeEventListener(PRAYER_PREP_SETTING_CHANGED_EVENT, onPrepSettingChanged);
+      window.removeEventListener(PRAYER_REMOTE_CONFIG_EVENT, onRemoteConfigSynced);
     };
   }, []);
 
@@ -653,69 +672,132 @@ export const WorshipView: React.FC<WorshipViewProps> = ({
               </div>
             )}
 
+            {remotePrayerCfg?.enabled &&
+              remotePrayerCfg.announcementEnabled &&
+              (remotePrayerCfg.announcementAr.trim() || remotePrayerCfg.announcementEn.trim()) && (
+                <div className="rounded-2xl border border-[#c9a44c]/55 bg-[#c9a44c]/12 px-4 py-3 flex items-start gap-2.5 text-xs">
+                  <Sparkles className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c] shrink-0 mt-0.5" />
+                  <div className="space-y-0.5">
+                    <p className="font-bold text-[#0f6b4f] dark:text-[#c9a44c]">
+                      {lang === 'ar' ? 'توجيه وتنبيه الصلاة' : 'Prayer Readiness Notice'}
+                    </p>
+                    <p className="text-[#17211d] dark:text-[#ede7da] leading-relaxed">
+                      {lang === 'ar'
+                        ? remotePrayerCfg.announcementAr.trim() || remotePrayerCfg.announcementEn.trim()
+                        : remotePrayerCfg.announcementEn.trim() || remotePrayerCfg.announcementAr.trim()}
+                    </p>
+                  </div>
+                </div>
+              )}
+
             {/* Organized Prayer Readiness & Sound Controls */}
             <div className="rounded-2xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/15 px-3.5 py-3.5 space-y-3.5">
               {/* Pre-Prayer Readiness Reminders (30m & 19m before Prayer) */}
               <div className="space-y-2.5 pb-3 border-b border-[#0f6b4f]/10">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="space-y-0.5">
-                    <p className="text-xs font-bold text-[#0f6b4f] dark:text-[#c9a44c]">
-                      {lang === 'ar'
-                        ? 'تذكير الاستعداد للصلاة (قبل ٣٠ و١٩ دقيقة)'
-                        : 'Pre-Prayer Readiness Alerts (30 & 19 min before)'}
-                    </p>
-                    <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f]">
-                      {lang === 'ar'
-                        ? 'ينبّهك بعبارة «اقتربت الصلاة» مع اسم الصلاة والدعاء المأثور للاستعداد والوضوء.'
-                        : 'Notifies you with the prayer name and authentic dua before prayer time.'}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const next = !prepReminderOn;
-                      setPrePrayerReminderEnabled(next);
-                      setPrepReminderOn(next);
-                      void syncPrayerNotificationsSchedule(lang);
-                    }}
-                    className={`min-h-[34px] px-3.5 rounded-full text-xs font-bold border transition-colors whitespace-nowrap ${
-                      prepReminderOn
-                        ? 'bg-[#0f6b4f] border-[#0f6b4f] text-white'
-                        : 'bg-white/90 dark:bg-[#13201b] border-[#0f6b4f]/25 text-[#5c6862] dark:text-[#98a69f]'
-                    }`}
-                  >
-                    {prepReminderOn
-                      ? lang === 'ar'
-                        ? 'مفعّل'
-                        : 'Enabled'
-                      : lang === 'ar'
-                      ? 'متوقف'
-                      : 'Paused'}
-                  </button>
-                </div>
+                {(() => {
+                  const offsets = getActivePrepOffsets();
+                  const firstOffset = offsets[0] ?? 30;
+                  const secondOffset = offsets[1] ?? offsets[0] ?? 19;
+                  return (
+                    <>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="space-y-0.5">
+                          <p className="text-xs font-bold text-[#0f6b4f] dark:text-[#c9a44c]">
+                            {lang === 'ar'
+                              ? `تذكير الاستعداد للصلاة (قبل ${formatNumber(firstOffset, lang)} و${formatNumber(secondOffset, lang)} دقيقة)`
+                              : `Pre-Prayer Readiness Alerts (${firstOffset} & ${secondOffset} min before)`}
+                          </p>
+                          <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f]">
+                            {lang === 'ar'
+                              ? 'ينبّهك بصوت «تجهزوا للصلاة يا عباد الله» وعبارة «اقتربت الصلاة» مع الدعاء المأثور.'
+                              : 'Speaks "Prepare for prayer" and notifies you with the prayer name and dua.'}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const next = !prepVoiceOn;
+                              setPrePrayerVoiceEnabled(next);
+                              setPrepVoiceOn(next);
+                              void syncPrayerNotificationsSchedule(lang);
+                            }}
+                            className={`min-h-[34px] px-3 rounded-full text-[11px] font-bold border transition-colors whitespace-nowrap ${
+                              prepVoiceOn
+                                ? 'bg-[#c9a44c]/20 border-[#c9a44c]/60 text-[#0f6b4f] dark:text-[#e6c773]'
+                                : 'bg-white/90 dark:bg-[#13201b] border-[#0f6b4f]/20 text-[#5c6862] dark:text-[#98a69f]'
+                            }`}
+                          >
+                            {prepVoiceOn
+                              ? lang === 'ar'
+                                ? 'صوت المنبه البشري ✓'
+                                : 'Spoken Alert ✓'
+                              : lang === 'ar'
+                              ? 'بلا صوت بشري'
+                              : 'Voice Off'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const next = !prepReminderOn;
+                              setPrePrayerReminderEnabled(next);
+                              setPrepReminderOn(next);
+                              void syncPrayerNotificationsSchedule(lang);
+                            }}
+                            className={`min-h-[34px] px-3.5 rounded-full text-xs font-bold border transition-colors whitespace-nowrap ${
+                              prepReminderOn
+                                ? 'bg-[#0f6b4f] border-[#0f6b4f] text-white'
+                                : 'bg-white/90 dark:bg-[#13201b] border-[#0f6b4f]/25 text-[#5c6862] dark:text-[#98a69f]'
+                            }`}
+                          >
+                            {prepReminderOn
+                              ? lang === 'ar'
+                                ? 'مفعّل'
+                                : 'Enabled'
+                              : lang === 'ar'
+                              ? 'متوقف'
+                              : 'Paused'}
+                          </button>
+                        </div>
+                      </div>
 
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      const detail = await testPrePrayerReminder(lang, 30);
-                      setPrepPreview(detail);
-                    }}
-                    className="min-h-[32px] px-3 rounded-full border border-[#0f6b4f]/25 bg-white/90 dark:bg-[#13201b] text-[11px] font-bold text-[#0f6b4f] dark:text-[#c9a44c] hover:border-[#0f6b4f] transition-colors"
-                  >
-                    {lang === 'ar' ? 'تجربة تنبيه ٣٠ دقيقة' : 'Preview 30m Alert'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      const detail = await testPrePrayerReminder(lang, 19);
-                      setPrepPreview(detail);
-                    }}
-                    className="min-h-[32px] px-3 rounded-full border border-[#c9a44c]/45 bg-[#c9a44c]/12 text-[11px] font-bold text-[#0f6b4f] dark:text-[#e6c773] hover:bg-[#c9a44c]/22 transition-colors"
-                  >
-                    {lang === 'ar' ? 'تجربة تنبيه ١٩ دقيقة' : 'Preview 19m Alert'}
-                  </button>
-                </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const detail = await testPrePrayerReminder(lang, firstOffset);
+                            setPrepPreview(detail);
+                          }}
+                          className="min-h-[32px] px-3 rounded-full border border-[#0f6b4f]/25 bg-white/90 dark:bg-[#13201b] text-[11px] font-bold text-[#0f6b4f] dark:text-[#c9a44c] hover:border-[#0f6b4f] transition-colors"
+                        >
+                          {lang === 'ar'
+                            ? `تجربة تنبيه ${formatNumber(firstOffset, lang)} دقيقة`
+                            : `Preview ${firstOffset}m Alert`}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const detail = await testPrePrayerReminder(lang, secondOffset);
+                            setPrepPreview(detail);
+                          }}
+                          className="min-h-[32px] px-3 rounded-full border border-[#c9a44c]/45 bg-[#c9a44c]/12 text-[11px] font-bold text-[#0f6b4f] dark:text-[#e6c773] hover:bg-[#c9a44c]/22 transition-colors"
+                        >
+                          {lang === 'ar'
+                            ? `تجربة تنبيه ${formatNumber(secondOffset, lang)} دقيقة`
+                            : `Preview ${secondOffset}m Alert`}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void playPrePrayerVoiceAlert(lang)}
+                          className="min-h-[32px] px-3 rounded-full bg-[#0f6b4f]/10 border border-[#0f6b4f]/25 text-[11px] font-bold text-[#0f6b4f] dark:text-[#34d399] inline-flex items-center gap-1.5 hover:bg-[#0f6b4f]/18 transition-colors"
+                        >
+                          <Volume2 className="w-3.5 h-3.5" />
+                          <span>{lang === 'ar' ? 'سماع: تجهزوا للصلاة' : 'Hear Readiness Voice'}</span>
+                        </button>
+                      </div>
+                    </>
+                  );
+                })()}
 
                 {activePrepPreview && (
                   <div className="rounded-xl border border-[#c9a44c]/45 bg-white/90 dark:bg-[#13201b] px-3.5 py-2.5 space-y-1">

@@ -295,6 +295,59 @@ export interface AppDownloadConfig {
   updatedAt?: string;
 }
 
+export type AppReleaseChannel = 'stable' | 'beta' | 'hotfix';
+export type AppReleaseRolloutMode = 'optional' | 'force' | 'silent';
+export type AppReleaseSourceType = 'file' | 'link' | 'web';
+export type AppReleaseStatus = 'published' | 'archived';
+
+export interface AppReleaseRecord {
+  releaseId: string;
+  version: string;
+  buildNumber: number;
+  channel: AppReleaseChannel;
+  rolloutMode: AppReleaseRolloutMode;
+  sourceType: AppReleaseSourceType;
+  downloadUrl: string;
+  packageId: string;
+  fileName: string;
+  fileSizeBytes: number;
+  notesAr: string;
+  notesEn: string;
+  status: AppReleaseStatus;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type RemotePrayerSoundMode =
+  | 'athan_makkah'
+  | 'athan_madinah'
+  | 'athan_aqsa'
+  | 'athan_egypt'
+  | 'athan_fajr'
+  | 'chime'
+  | 'silent';
+
+export interface PrayerRemoteConfig {
+  enabled: boolean;
+  autoSyncEnabled: boolean;
+  prepRemindersEnabled: boolean;
+  prepMinutesFirst: number;
+  prepMinutesSecond: number;
+  prepVoiceEnabled: boolean;
+  prepVoiceUrl: string;
+  prepVoicePhraseAr: string;
+  defaultSoundMode: RemotePrayerSoundMode;
+  announcementEnabled: boolean;
+  announcementAr: string;
+  announcementEn: string;
+  customPrePrayerDuaAr: string;
+  customPrePrayerDuaEn: string;
+  configRevision: number;
+  updatedBy?: string;
+  updatedAt?: string;
+}
+
 export type AiAssistantMode = 'dream' | 'religious' | 'general';
 
 export interface AiQuotaStatus {
