@@ -604,9 +604,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
           onClick={() =>
             onOpenWorshipSection ? onOpenWorshipSection('prayer') : onNavigateTab('worship', '/prayer-times')
           }
-          className="flex items-center gap-2.5 text-start min-w-0 flex-1 hover:opacity-85 transition-opacity"
+          className="flex items-center gap-2.5 text-start min-w-0 flex-1 hover:opacity-85 transition-opacity min-h-[38px]"
         >
-          <Clock className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c] shrink-0" />
+          <span className="w-7 h-7 rounded-xl bg-[#0f6b4f]/10 dark:bg-[#c9a44c]/15 flex items-center justify-center shrink-0">
+            <Clock className="w-3.5 h-3.5 text-[#0f6b4f] dark:text-[#c9a44c]" />
+          </span>
           <span className="text-xs sm:text-sm font-bold truncate">
             {lang === 'ar'
               ? `صلاة ${prayerLabelMap[prayerInfo.nextPrayerName]} ${nextPrayerTimeLabel}`
@@ -621,16 +623,20 @@ export const HomeView: React.FC<HomeViewProps> = ({
           type="button"
           onClick={() => void handleQuickDetectLocation()}
           disabled={locatingHome}
-          className="min-h-[34px] px-2.5 rounded-xl text-[11px] font-semibold text-[#5c6862] dark:text-[#98a69f] hover:text-[#0f6b4f] dark:hover:text-[#c9a44c] flex items-center gap-1 shrink-0"
+          title={lang === 'ar' ? 'تحديث الموقع بدقة GPS' : 'Update location via GPS'}
+          className="min-h-[38px] px-2.5 rounded-xl text-[11px] font-semibold text-[#5c6862] dark:text-[#98a69f] hover:bg-[#0f6b4f]/8 hover:text-[#0f6b4f] dark:hover:text-[#c9a44c] flex items-center gap-1.5 shrink-0 transition-colors"
         >
           {locatingHome ? (
             <Loader2 className="w-3.5 h-3.5 animate-spin text-[#0f6b4f]" />
           ) : (
             <MapPin className="w-3.5 h-3.5 text-[#0f6b4f] dark:text-[#c9a44c]" />
           )}
-          <span className="max-w-[130px] truncate">
+          <span className="max-w-[140px] truncate">
             {lang === 'ar' ? savedLocation.labelAr : savedLocation.labelEn}
           </span>
+          {savedLocation.source === 'gps' && (
+            <span className="w-1.5 h-1.5 rounded-full bg-[#0f6b4f] dark:bg-[#34d399] shrink-0" aria-hidden="true" />
+          )}
         </button>
       </section>
 
@@ -816,9 +822,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
         </div>
 
         {/* Paired Secondary Card: Last Listened + Verse of the Day */}
-        <div className="lg:col-span-5 rounded-3xl crystal-card card-lift border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-5 flex flex-col justify-between gap-4">
+        <div className="lg:col-span-5 rounded-3xl crystal-card card-lift border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-5 sm:p-6 flex flex-col justify-between gap-4">
           {lastListened && (
-            <div className="flex items-center justify-between gap-3 pb-3.5 border-b border-[#0f6b4f]/10 dark:border-[#c9a44c]/15">
+            <div className="flex items-center justify-between gap-3 pb-4 border-b border-[#0f6b4f]/10 dark:border-[#c9a44c]/15">
               <div className="flex items-center gap-3 min-w-0">
                 <ReciterAvatar
                   name={lastListened.reciterName || lastListened.subtitle}
@@ -840,20 +846,20 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 type="button"
                 onClick={() => onResumeLastListened(lastListened)}
                 aria-label={lang === 'ar' ? 'متابعة الاستماع' : 'Resume'}
-                className="w-11 h-11 rounded-full bg-[#0f6b4f] text-white flex items-center justify-center shrink-0 hover:bg-[#0a4e39]"
+                className="w-11 h-11 rounded-full bg-[#0f6b4f] text-white flex items-center justify-center shrink-0 hover:bg-[#0a4e39] transition-colors"
               >
                 <Play className="w-4 h-4 fill-current" />
               </button>
             </div>
           )}
 
-          <div className="space-y-2 flex-1 flex flex-col justify-center rounded-2xl bg-[#f7f3ea]/75 dark:bg-[#0b1411]/65 border border-[#c9a44c]/25 p-4">
+          <div className="space-y-2 flex-1 flex flex-col justify-center">
             <p className="text-xs font-bold text-[#0f6b4f] dark:text-[#c9a44c]">{copy.verseOfTheDay}</p>
             {votd ? (
               <button
                 type="button"
                 onClick={() => onOpenMushafPage(votd.pageNumber)}
-                className="text-start space-y-1.5 group w-full"
+                className="text-start space-y-2 group w-full"
               >
                 <p className="font-quran text-xl leading-[2.05] group-hover:text-[#0f6b4f] dark:group-hover:text-[#c9a44c] transition-colors">
                   {votd.text}
@@ -1019,12 +1025,12 @@ export const HomeView: React.FC<HomeViewProps> = ({
               <div className="h-full rounded-full bg-[#0f6b4f] dark:bg-[#c9a44c] transition-all" style={{ width: `${khatmaPct}%` }} />
             </div>
 
-            <div className="grid grid-cols-3 gap-3 text-center">
-              <div>
+            <div className="grid grid-cols-3 divide-x rtl:divide-x-reverse divide-[#0f6b4f]/12 dark:divide-[#c9a44c]/15 py-1 text-center">
+              <div className="px-2">
                 <p className="text-lg font-bold tabular-nums">{formatNumber(dailyPortion, lang)}</p>
                 <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f]">{copy.pagesPerDay}</p>
               </div>
-              <div className="flex flex-col items-center">
+              <div className="flex flex-col items-center px-2">
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
@@ -1048,7 +1054,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 </div>
                 <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f]">{copy.page}</p>
               </div>
-              <div>
+              <div className="px-2">
                 <p className="text-lg font-bold tabular-nums">{formatNumber(daysRemaining, lang)}</p>
                 <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f]">{copy.daysRemaining}</p>
               </div>
@@ -1263,7 +1269,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                         style={{ height: `${hPct}%` }}
                       />
                     </div>
-                    <span className="w-6 h-6 rounded-full bg-[#f7f3ea] dark:bg-[#0b1411] border border-[#0f6b4f]/15 flex items-center justify-center text-[10px] font-bold text-[#5c6862] dark:text-[#98a69f]">
+                    <span className="text-[11px] font-bold text-[#5c6862] dark:text-[#98a69f]">
                       {dayShort}
                     </span>
                   </div>

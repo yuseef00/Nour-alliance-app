@@ -484,7 +484,7 @@ export function extractGoogleOAuthRedirectUrl(cred: UserCredential | null): stri
   if (oauthCred.idToken) params.set('idToken', oauthCred.idToken);
   if (oauthCred.accessToken) params.set('accessToken', oauthCred.accessToken);
   if (!oauthCred.idToken && !oauthCred.accessToken) return null;
-  return `nourapp://auth#${params.toString()}`;
+  return `nourapp://auth?${params.toString()}`;
 }
 
 export async function signInWithGoogleNativeCallbackUrl(
@@ -587,7 +587,8 @@ export async function signInGoogle(lang: Language = 'ar') {
   }
 }
 
-export async function signInEmail(email: string, password: string) {
+export async function signInEmail(email: string, password: string, lang: Language = 'ar') {
+  auth.languageCode = lang === 'en' ? 'en' : 'ar';
   return signInWithEmailAndPassword(auth, email.trim(), password);
 }
 
@@ -603,6 +604,7 @@ export async function signUpEmail(
   password: string,
   lang: Language = 'ar'
 ): Promise<SignUpResult> {
+  auth.languageCode = lang === 'en' ? 'en' : 'ar';
   let resolveSignUpLock!: () => void;
   pendingSignUpPromise = new Promise<void>((resolve) => {
     resolveSignUpLock = resolve;
@@ -744,13 +746,28 @@ export function mapFirebaseAuthError(err: unknown, lang: Language): string {
   }
   if (
     code === 'auth/invalid-credential' ||
+    code === 'auth/invalid-login-credentials' ||
     code === 'auth/wrong-password' ||
     code === 'auth/user-not-found' ||
-    msg.includes('invalid-credential')
+    msg.includes('invalid-credential') ||
+    msg.includes('INVALID_LOGIN_CREDENTIALS')
   ) {
     return lang === 'ar'
       ? 'البريد الإلكتروني أو كلمة المرور غير صحيحة.'
       : 'Incorrect email or password.';
+  }
+  if (code === 'auth/missing-password') {
+    return lang === 'ar' ? 'يرجى إدخال كلمة المرور.' : 'Please enter your password.';
+  }
+  if (code === 'auth/user-token-expired') {
+    return lang === 'ar'
+      ? 'انتهت صلاحية الجلسة، يرجى تسجيل الدخول مجدداً.'
+      : 'Your session expired. Please sign in again.';
+  }
+  if (code === 'auth/multi-factor-auth-required') {
+    return lang === 'ar'
+      ? 'هذا الحساب يتطلب تحققاً إضافياً لتسجيل الدخول.'
+      : 'This account requires multi-factor verification to sign in.';
   }
   if (code === 'auth/expired-action-code' || msg.includes('expired-action-code')) {
     return lang === 'ar'

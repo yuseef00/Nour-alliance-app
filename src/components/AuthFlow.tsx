@@ -101,9 +101,14 @@ export const AuthFlow: React.FC<AuthFlowProps> = ({
     const minDelay = new Promise<void>((resolve) => window.setTimeout(resolve, 1100));
     Promise.all([minDelay, waitForAuthReady()]).then(() => {
       if (cancelled) return;
-      if (auth.currentUser || localStorage.getItem('nour_active_uid_v1')) {
+      if (auth.currentUser) {
         onChangeStage('app');
         return;
+      }
+      try {
+        localStorage.removeItem('nour_active_uid_v1');
+      } catch {
+        // ignore storage errors
       }
       const hasOnboarded = localStorage.getItem('nour_onboarded') === '1';
       onChangeStage(hasOnboarded ? 'auth' : 'onboarding');
@@ -211,7 +216,7 @@ export const AuthFlow: React.FC<AuthFlowProps> = ({
           });
         }
       } else {
-        await signInEmail(cleanEmail, password);
+        await signInEmail(cleanEmail, password, lang);
       }
     } catch (err) {
       setFeedback({ type: 'error', text: mapFirebaseAuthError(err, lang) });
@@ -247,14 +252,12 @@ export const AuthFlow: React.FC<AuthFlowProps> = ({
           className="flex flex-col items-center text-center gap-5"
         >
           {!logoSlot.hidden && (
-            <div className="w-36 h-36 rounded-full overflow-hidden border-2 border-[#c9a44c]/80 shadow-2xl bg-[#fdfaf3] p-2.5 flex items-center justify-center">
-              <img
-                src={logoSlot.src || SPLASH_EMBLEM}
-                alt="شعار نور للقرآن الكريم"
-                referrerPolicy="no-referrer"
-                className="w-full h-full object-contain"
-              />
-            </div>
+            <img
+              src={logoSlot.src || SPLASH_EMBLEM}
+              alt="شعار نور للقرآن الكريم"
+              referrerPolicy="no-referrer"
+              className="w-36 h-36 object-contain drop-shadow-[0_0_20px_rgba(253,250,243,0.35)]"
+            />
           )}
           <h2 className="font-quran text-5xl font-bold tracking-tight text-[#f7f3ea]">{copy.appName}</h2>
           <p className="text-sm text-[#f7f3ea]/80 max-w-xs">{copy.appTagline}</p>
@@ -269,9 +272,12 @@ export const AuthFlow: React.FC<AuthFlowProps> = ({
       <header className="w-full max-w-6xl mx-auto px-5 py-4 flex items-center justify-between gap-4">
         <div className="flex items-center gap-3">
           {!logoSlot.hidden && (
-            <div className="w-11 h-11 rounded-full overflow-hidden border border-[#c9a44c]/60 bg-[#fdfaf3] p-1 shrink-0 flex items-center justify-center shadow-sm">
-              <img src={logoSlot.src || SPLASH_EMBLEM} alt="شعار نور للقرآن الكريم" referrerPolicy="no-referrer" className="w-full h-full object-contain" />
-            </div>
+            <img
+              src={logoSlot.src || SPLASH_EMBLEM}
+              alt="شعار نور للقرآن الكريم"
+              referrerPolicy="no-referrer"
+              className="w-11 h-11 object-contain shrink-0"
+            />
           )}
           <span className="font-quran text-2xl font-bold text-[#0f6b4f] dark:text-[#c9a44c]">{copy.appName}</span>
         </div>
@@ -428,14 +434,40 @@ export const AuthFlow: React.FC<AuthFlowProps> = ({
 
               {feedback && (
                 <div
-                  className={`rounded-xl px-4 py-3 text-xs font-medium border flex items-start gap-2.5 ${
+                  className={`rounded-xl px-4 py-3 text-xs font-medium border space-y-2 ${
                     feedback.type === 'error'
                       ? 'bg-red-500/10 border-red-500/30 text-red-700 dark:text-red-300'
                       : 'bg-[#0f6b4f]/10 border-[#0f6b4f]/30 text-[#0f6b4f] dark:text-[#34d399]'
                   }`}
                 >
-                  {feedback.type === 'info' && <MailCheck className="w-4 h-4 shrink-0 mt-0.5" />}
-                  <span>{feedback.text}</span>
+                  <div className="flex items-start gap-2.5">
+                    {feedback.type === 'info' && <MailCheck className="w-4 h-4 shrink-0 mt-0.5" />}
+                    <span>{feedback.text}</span>
+                  </div>
+                  {feedback.type === 'error' && mode === 'signup' && (feedback.text.includes('مسجل مسبقاً') || feedback.text.includes('already registered')) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMode('login');
+                        setFeedback(null);
+                      }}
+                      className="text-xs font-bold underline text-[#0f6b4f] dark:text-[#c9a44c]"
+                    >
+                      {lang === 'ar' ? 'تسجيل الدخول بهذا البريد الآن' : 'Sign in with this email instead'}
+                    </button>
+                  )}
+                  {feedback.type === 'error' && mode === 'login' && (feedback.text.includes('غير صحيحة') || feedback.text.includes('Incorrect')) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMode('forgot');
+                        setFeedback(null);
+                      }}
+                      className="text-xs font-bold underline text-[#0f6b4f] dark:text-[#c9a44c]"
+                    >
+                      {lang === 'ar' ? 'استعادة كلمة المرور عبر البريد' : 'Reset password via email'}
+                    </button>
+                  )}
                 </div>
               )}
 

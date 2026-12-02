@@ -327,14 +327,12 @@ export const AuthActionPage: React.FC<AuthActionPageProps> = ({
             <div className="relative z-10 space-y-4">
               <div className="flex items-center gap-3">
                 {!logoSlot.hidden && (
-                  <div className="w-12 h-12 rounded-full overflow-hidden border border-[#c9a44c]/75 bg-[#fdfaf3] p-1.5 shrink-0 flex items-center justify-center shadow-sm">
-                    <img
-                      src={logoSlot.src || SPLASH_EMBLEM}
-                      alt={lang === 'ar' ? 'شعار نور' : 'Nour logo'}
-                      referrerPolicy="no-referrer"
-                      className="w-full h-full object-contain"
-                    />
-                  </div>
+                  <img
+                    src={logoSlot.src || SPLASH_EMBLEM}
+                    alt={lang === 'ar' ? 'شعار نور' : 'Nour logo'}
+                    referrerPolicy="no-referrer"
+                    className="w-12 h-12 object-contain shrink-0 drop-shadow-[0_0_14px_rgba(253,250,243,0.35)]"
+                  />
                 )}
                 <div>
                   <span className="font-quran text-2xl font-bold text-[#f7f3ea] block leading-none">

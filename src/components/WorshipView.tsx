@@ -442,18 +442,18 @@ export const WorshipView: React.FC<WorshipViewProps> = ({
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="space-y-1">
                 <h2 className="text-lg font-bold">{copy.prayerTimes}</h2>
-                <p className="text-[11px] text-[#0f6b4f] dark:text-[#c9a44c] font-semibold flex flex-wrap items-center gap-1.5 tabular-nums">
+                <p className="text-xs text-[#0f6b4f] dark:text-[#c9a44c] font-semibold flex flex-wrap items-center gap-1.5 tabular-nums">
                   <MapPin className="w-3.5 h-3.5 shrink-0" />
                   <span>{lang === 'ar' ? location.labelAr : location.labelEn}</span>
-                  {typeof location.accuracyMeters === 'number' && location.source === 'gps' && (
-                    <>
-                      <span aria-hidden="true">·</span>
-                      <span className="text-[#5c6862] dark:text-[#98a69f]">
-                        {lang === 'ar'
-                          ? `دقة ±${formatNumber(location.accuracyMeters, lang)} م`
-                          : `±${location.accuracyMeters}m`}
-                      </span>
-                    </>
+                  {location.source === 'gps' && typeof location.accuracyMeters === 'number' && (
+                    <span className="text-[#5c6862] dark:text-[#98a69f]">
+                      · {lang === 'ar' ? `GPS ±${formatNumber(location.accuracyMeters, lang)} م` : `GPS ±${location.accuracyMeters}m`}
+                    </span>
+                  )}
+                  {location.source === 'auto_ip' && (
+                    <span className="text-[#5c6862] dark:text-[#98a69f]">
+                      · {lang === 'ar' ? 'تحديد تلقائي' : 'Auto-detected'}
+                    </span>
                   )}
                 </p>
               </div>
@@ -609,8 +609,8 @@ export const WorshipView: React.FC<WorshipViewProps> = ({
               </div>
             )}
 
-            <div className="rounded-2xl hero-emerald-surface text-[#f7f3ea] px-4 py-3.5 flex flex-wrap items-center justify-between gap-2">
-              <div>
+            <div className="rounded-2xl hero-emerald-surface text-[#f7f3ea] px-5 py-4 flex flex-wrap items-center justify-between gap-3 border border-[#c9a44c]/35">
+              <div className="space-y-0.5">
                 <p className="text-[11px] text-[#c9a44c] font-semibold">
                   {schedule.activePrayerNowName
                     ? lang === 'ar'
@@ -618,7 +618,7 @@ export const WorshipView: React.FC<WorshipViewProps> = ({
                       : 'Prayer Time Now'
                     : copy.nextPrayer}
                 </p>
-                <p className="text-lg font-bold">
+                <p className="text-xl font-bold">
                   {schedule.activePrayerNowName
                     ? getPrayerLabel(schedule.activePrayerNowName, lang)
                     : prayerRows.find((r) => r.key === schedule.nextPrayerName)?.label}
@@ -908,22 +908,25 @@ export const WorshipView: React.FC<WorshipViewProps> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 pt-1">
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 pt-1">
             {prayerRows.map((p) => {
               const isNext = schedule.nextPrayerName === p.key;
               return (
                 <div
                   key={p.key}
-                  className={`rounded-2xl card-lift border p-3 transition-colors ${
+                  className={`rounded-2xl border p-3.5 transition-colors relative ${
                     isNext
                       ? 'bg-[#0f6b4f] border-[#0f6b4f] text-white shadow-sm'
-                      : 'bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border-[#0f6b4f]/12'
+                      : 'bg-[#f7f3ea]/75 dark:bg-[#0b1411]/75 border-[#0f6b4f]/12 dark:border-[#c9a44c]/15'
                   }`}
                 >
-                  <p className={`text-xs font-bold ${isNext ? 'text-[#c9a44c]' : 'text-[#5c6862] dark:text-[#98a69f]'}`}>
-                    {p.label}
-                  </p>
-                  <p className="font-mono text-base font-bold tabular-nums mt-1">{formatTime(p.time)}</p>
+                  <div className="flex items-center justify-between gap-2">
+                    <p className={`text-xs font-bold ${isNext ? 'text-[#f4e6c2]' : 'text-[#5c6862] dark:text-[#98a69f]'}`}>
+                      {p.label}
+                    </p>
+                    {isNext && <span className="w-2 h-2 rounded-full bg-[#c9a44c] shrink-0" aria-hidden="true" />}
+                  </div>
+                  <p className="font-mono text-lg font-bold tabular-nums mt-1.5">{formatTime(p.time)}</p>
                 </div>
               );
             })}

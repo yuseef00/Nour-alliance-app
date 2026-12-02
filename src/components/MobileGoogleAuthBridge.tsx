@@ -13,7 +13,7 @@ import { GoogleBrandIcon } from './GoogleBrandIcon';
 const SPLASH_EMBLEM = '/src/assets/images/nour_logo.png';
 
 function buildAndroidIntentUrl(deepLink: string): string {
-  const withoutScheme = deepLink.replace(/^nourapp:\/\//i, '');
+  const withoutScheme = deepLink.replace(/^nourapp:\/\//i, '').replace('#', '?');
   return `intent://${withoutScheme}#Intent;scheme=nourapp;package=com.nourquran.app;end`;
 }
 
@@ -107,13 +107,11 @@ export const MobileGoogleAuthBridge: React.FC = () => {
   return (
     <div className="min-h-screen bg-[#f7f3ea] dark:bg-[#0b1411] text-[#17211d] dark:text-[#ede7da] geometric-pattern flex items-center justify-center p-4">
       <div className="w-full max-w-md rounded-3xl mushaf-frame crystal-card border border-[#c9a44c]/55 p-6 sm:p-8 text-center space-y-5 shadow-2xl">
-        <div className="w-20 h-20 mx-auto rounded-full bg-[#fdfaf3] border-2 border-[#c9a44c]/70 p-2 flex items-center justify-center shadow-md">
-          <img
-            src={SPLASH_EMBLEM}
-            alt={lang === 'ar' ? 'شعار نور' : 'Nour emblem'}
-            className="w-full h-full object-contain"
-          />
-        </div>
+        <img
+          src={SPLASH_EMBLEM}
+          alt={lang === 'ar' ? 'شعار نور' : 'Nour emblem'}
+          className="w-20 h-20 mx-auto object-contain"
+        />
 
         <div className="space-y-2">
           <h1 className="font-quran text-3xl font-bold text-[#0f6b4f] dark:text-[#c9a44c]">

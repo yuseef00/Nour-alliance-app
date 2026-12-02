@@ -32,6 +32,7 @@ import {
 import { t } from './i18n/translations';
 import {
   AUTH_VERIFICATION_STATUS_EVENT,
+  auth,
   checkIsAdmin,
   consumeGoogleRedirectResult,
   DEFAULT_APP_APPEARANCE,
@@ -138,7 +139,7 @@ import {
   RECITER_PORTRAITS_UPDATED_EVENT,
   setCustomReciterPortraitsMap,
 } from './services/reciterPortraits';
-import { LOCATION_UPDATED_EVENT } from './services/worshipService';
+import { autoDetectUserLocationOnStartup, LOCATION_UPDATED_EVENT } from './services/worshipService';
 import {
   applyRouteDocumentMeta,
   getAuthRouteActionKind,
@@ -243,6 +244,14 @@ function NourRoot() {
   const [theme, setTheme] = useState<ThemeMode>(() =>
     localStorage.getItem('nour_theme') === 'dark' ? 'dark' : 'light'
   );
+  const langRef = useRef<Language>(lang);
+  const themeRef = useRef<ThemeMode>(theme);
+  useEffect(() => {
+    langRef.current = lang;
+  }, [lang]);
+  useEffect(() => {
+    themeRef.current = theme;
+  }, [theme]);
   const [stage, setStage] = useState<AuthStage>('app');
   const [showLaunchSplash, setShowLaunchSplash] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
@@ -644,40 +653,60 @@ function NourRoot() {
     };
   }, [lang]);
 
-  // Subscribe to Firebase Authentication (never auto-logout; strict per-UID account isolation)
+  // Subscribe to Firebase Authentication (clean stale ghost sessions + strict per-UID isolation)
   useEffect(() => {
     const unsub = subscribeToAuth(async (user) => {
-      if (!user) {
+      await waitForPendingSignUp();
+      const curLang = langRef.current;
+      const curTheme = themeRef.current;
+
+      if (!user && !auth.currentUser) {
         setIsAdminUser(false);
+        let hadStaleUid = false;
+        try {
+          hadStaleUid = Boolean(localStorage.getItem(ACTIVE_UID_KEY));
+          if (hadStaleUid) {
+            localStorage.removeItem(ACTIVE_UID_KEY);
+          }
+        } catch {
+          // ignore storage errors
+        }
+        if (hadStaleUid) {
+          setAccountBundle(loadAccountBundleFromLocal('guest', curLang, curTheme, true));
+          setLastListened(readUserScoped<LastListenedInfo | null>('guest', 'last_listened', null));
+        }
         return;
       }
+
+      const activeUser = user || auth.currentUser;
+      if (!activeUser) return;
+
       setGoogleRedirectError(null);
-      void checkIsAdmin(user).then(setIsAdminUser).catch(() => setIsAdminUser(false));
-      await waitForPendingSignUp();
+      void checkIsAdmin(activeUser).then(setIsAdminUser).catch(() => setIsAdminUser(false));
       try {
-        localStorage.setItem(ACTIVE_UID_KEY, user.uid);
+        localStorage.setItem(ACTIVE_UID_KEY, activeUser.uid);
         localStorage.setItem('nour_onboarded', '1');
       } catch {
         // ignore storage restrictions
       }
 
       // Immediately isolate local bundle & lastListened strictly to this user.uid
-      const localCached = loadAccountBundleFromLocal(user.uid, lang, theme, false);
+      const localCached = loadAccountBundleFromLocal(activeUser.uid, curLang, curTheme, false);
       setAccountBundle(localCached);
-      setLastListened(readUserScoped<LastListenedInfo | null>(user.uid, 'last_listened', null));
+      setLastListened(readUserScoped<LastListenedInfo | null>(activeUser.uid, 'last_listened', null));
 
       try {
-        const cleanDefaults = createCleanAccountDefaults(lang, theme);
-        const loaded = await loadOrCreateUserProfile(user, cleanDefaults);
+        const cleanDefaults = createCleanAccountDefaults(curLang, curTheme);
+        const loaded = await loadOrCreateUserProfile(activeUser, cleanDefaults);
         let bms = localCached.bookmarks;
         let mems = localCached.memorization;
         let favs = localCached.favoriteRadios;
 
-        if (user.emailVerified) {
+        if (activeUser.emailVerified) {
           const [remoteBms, remoteMems, remoteFavs] = await Promise.all([
-            fetchUserBookmarks(user.uid),
-            fetchMemorizationItems(user.uid),
-            fetchFavoriteRadios(user.uid),
+            fetchUserBookmarks(activeUser.uid),
+            fetchMemorizationItems(activeUser.uid),
+            fetchFavoriteRadios(activeUser.uid),
           ]);
           bms = remoteBms;
           mems = remoteMems;
@@ -699,13 +728,13 @@ function NourRoot() {
           ...prev,
           profile: {
             ...prev.profile,
-            uid: user.uid,
+            uid: activeUser.uid,
             displayName:
-              prev.profile.uid === user.uid && prev.profile.displayName
+              prev.profile.uid === activeUser.uid && prev.profile.displayName
                 ? prev.profile.displayName
-                : user.displayName || (lang === 'ar' ? 'قارئ نور' : 'Nour Reader'),
-            email: user.email || prev.profile.email,
-            emailVerified: user.emailVerified,
+                : activeUser.displayName || (curLang === 'ar' ? 'قارئ نور' : 'Nour Reader'),
+            email: activeUser.email || prev.profile.email,
+            emailVerified: activeUser.emailVerified,
             isGuest: false,
           },
         }));
@@ -714,6 +743,20 @@ function NourRoot() {
     });
     return unsub;
   }, []);
+
+  // Automatically detect user location on startup for accurate local prayer times & Qibla
+  useEffect(() => {
+    if (stage !== 'app') return;
+    let cancelled = false;
+    void autoDetectUserLocationOnStartup(lang).then((detected) => {
+      if (!cancelled && detected) {
+        void syncPrayerNotificationsSchedule(lang);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [stage, lang]);
 
   // Listen for email verification status right after signup
   useEffect(() => {
@@ -2108,16 +2151,11 @@ function NourRoot() {
     >
       <div className="w-full max-w-md rounded-3xl mushaf-frame bg-[#fdfaf3] dark:bg-[#121f1a] border border-[#c9a44c]/60 p-6 sm:p-7 text-center space-y-5 shadow-2xl">
         {!appLogoSlot.hidden && (
-          <div className="relative w-16 h-16 mx-auto rounded-full bg-[#fdfaf3] border-2 border-[#c9a44c]/65 p-2 flex items-center justify-center shadow-md">
-            <img
-              src={appLogoSlot.src || SPLASH_EMBLEM}
-              alt={lang === 'ar' ? 'شعار نور' : 'Nour emblem'}
-              className="w-full h-full object-contain"
-            />
-            <span className="absolute -bottom-1 -end-1 w-7 h-7 rounded-full bg-[#0f6b4f] text-[#c9a44c] border border-[#c9a44c]/70 flex items-center justify-center shadow-xs">
-              <Rocket className="w-3.5 h-3.5" />
-            </span>
-          </div>
+          <img
+            src={appLogoSlot.src || SPLASH_EMBLEM}
+            alt={lang === 'ar' ? 'شعار نور' : 'Nour emblem'}
+            className="w-16 h-16 mx-auto object-contain"
+          />
         )}
 
         <div className="space-y-2">
@@ -2293,14 +2331,12 @@ function NourRoot() {
             className="flex items-center gap-3 px-2 rounded-2xl focus:outline-none"
           >
             {!appLogoSlot.hidden && (
-              <div className="w-12 h-12 rounded-full overflow-hidden border border-[#c9a44c]/65 bg-[#fdfaf3] p-1 shadow-sm shrink-0 flex items-center justify-center">
-                <img
-                  src={appLogoSlot.src || SPLASH_EMBLEM}
-                  alt="شعار نور للقرآن الكريم"
-                  referrerPolicy="no-referrer"
-                  className="w-full h-full object-contain"
-                />
-              </div>
+              <img
+                src={appLogoSlot.src || SPLASH_EMBLEM}
+                alt="شعار نور للقرآن الكريم"
+                referrerPolicy="no-referrer"
+                className="w-11 h-11 object-contain shrink-0"
+              />
             )}
             <div>
               <span className="font-quran text-2xl font-bold text-[#0f6b4f] dark:text-[#c9a44c] block leading-none">
@@ -2482,14 +2518,12 @@ function NourRoot() {
           className="flex items-center gap-2 min-w-0"
         >
           {!appLogoSlot.hidden && (
-            <div className="w-9 h-9 rounded-full overflow-hidden border border-[#c9a44c]/60 bg-[#fdfaf3] p-0.5 shrink-0 flex items-center justify-center shadow-sm">
-              <img
-                src={appLogoSlot.src || SPLASH_EMBLEM}
-                alt="شعار نور للقرآن الكريم"
-                referrerPolicy="no-referrer"
-                className="w-full h-full object-contain"
-              />
-            </div>
+            <img
+              src={appLogoSlot.src || SPLASH_EMBLEM}
+              alt="شعار نور للقرآن الكريم"
+              referrerPolicy="no-referrer"
+              className="w-9 h-9 object-contain shrink-0"
+            />
           )}
           <span className="font-quran text-xl font-bold text-[#0f6b4f] dark:text-[#c9a44c] truncate">{copy.appName}</span>
         </a>
@@ -2554,14 +2588,12 @@ function NourRoot() {
             <div className="rounded-2xl hero-emerald-surface text-[#f7f3ea] p-3.5 flex items-center justify-between gap-3">
               <div className="flex items-center gap-3 min-w-0">
                 {!appLogoSlot.hidden && (
-                  <div className="w-11 h-11 rounded-2xl bg-[#fdfaf3] p-1 border border-[#c9a44c]/70 shrink-0 shadow-sm flex items-center justify-center">
-                    <img
-                      src={appLogoSlot.src || SPLASH_EMBLEM}
-                      alt={copy.appName}
-                      referrerPolicy="no-referrer"
-                      className="w-full h-full object-contain rounded-xl"
-                    />
-                  </div>
+                  <img
+                    src={appLogoSlot.src || SPLASH_EMBLEM}
+                    alt={copy.appName}
+                    referrerPolicy="no-referrer"
+                    className="w-11 h-11 object-contain shrink-0 drop-shadow-[0_0_12px_rgba(253,250,243,0.35)]"
+                  />
                 )}
                 <div className="min-w-0">
                   <h2 className="font-quran text-xl font-bold text-[#f7f3ea] leading-tight truncate">
@@ -3076,13 +3108,11 @@ function NourRoot() {
           ) : isNotFoundRoute ? (
             <section className="crystal-card rounded-3xl border border-[#0f6b4f]/15 dark:border-[#c9a44c]/25 p-8 sm:p-12 text-center space-y-5 max-w-2xl mx-auto my-8">
               {!appLogoSlot.hidden && (
-                <div className="w-20 h-20 mx-auto rounded-full bg-[#fdfaf3] border border-[#c9a44c]/60 p-3 flex items-center justify-center shadow-sm">
-                  <img
-                    src={appLogoSlot.src || SPLASH_EMBLEM}
-                    alt="شعار نور للقرآن الكريم"
-                    className="w-full h-full object-contain"
-                  />
-                </div>
+                <img
+                  src={appLogoSlot.src || SPLASH_EMBLEM}
+                  alt="شعار نور للقرآن الكريم"
+                  className="w-20 h-20 mx-auto object-contain"
+                />
               )}
               <p className="text-4xl font-extrabold text-[#c9a44c]">404</p>
               <h1 className="text-2xl font-bold text-[#0f6b4f] dark:text-[#c9a44c]">

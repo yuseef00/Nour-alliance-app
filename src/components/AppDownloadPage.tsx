@@ -50,14 +50,12 @@ export const AppDownloadPage: React.FC<AppDownloadPageProps> = ({
       <main className="relative z-10 flex-1 flex items-center justify-center px-4 py-8">
         <div className="w-full max-w-xl crystal-card mushaf-frame rounded-3xl border border-[#0f6b4f]/20 dark:border-[#c9a44c]/30 p-6 sm:p-8 space-y-6 shadow-xl text-center">
           {!logoSlot.hidden && (
-            <div className="w-24 h-24 mx-auto rounded-full overflow-hidden border-2 border-[#c9a44c]/75 bg-[#fdfaf3] p-2 shadow-md flex items-center justify-center">
-              <img
-                src={logoSlot.src || SPLASH_EMBLEM}
-                alt={lang === 'ar' ? 'شعار تطبيق نور' : 'Nour App Logo'}
-                referrerPolicy="no-referrer"
-                className="w-full h-full object-contain"
-              />
-            </div>
+            <img
+              src={logoSlot.src || SPLASH_EMBLEM}
+              alt={lang === 'ar' ? 'شعار تطبيق نور' : 'Nour App Logo'}
+              referrerPolicy="no-referrer"
+              className="w-24 h-24 mx-auto object-contain"
+            />
           )}
 
           <div className="space-y-2">

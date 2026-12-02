@@ -16,6 +16,7 @@ import {
   Info,
   KeyRound,
   Loader2,
+  LogIn,
   LogOut,
   MailCheck,
   Moon,
@@ -422,7 +423,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           });
         }
       } else {
-        await signInEmail(cleanEmail, password);
+        await signInEmail(cleanEmail, password, lang);
       }
       setShowAuthModal(false);
     } catch (err) {
@@ -704,14 +705,26 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  setAuthMode('signup');
-                  setShowAuthModal((v) => !v);
+                  setAuthMode('login');
+                  setShowAuthModal((v) => (authMode === 'login' ? !v : true));
                   setAuthNotice(null);
                 }}
-                className="min-h-[44px] px-5 rounded-full bg-[#0f6b4f] text-white text-xs font-semibold flex items-center gap-2 hover:bg-[#0a4e39] transition-colors shadow-sm"
+                className="min-h-[44px] px-4 rounded-full border border-[#0f6b4f]/30 bg-[#f7f3ea]/85 dark:bg-[#0b1411]/85 text-[#0f6b4f] dark:text-[#c9a44c] text-xs font-bold flex items-center gap-2 hover:bg-[#0f6b4f]/10 transition-colors"
+              >
+                <LogIn className="w-4 h-4" />
+                <span>{copy.signIn}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthMode('signup');
+                  setShowAuthModal((v) => (authMode === 'signup' ? !v : true));
+                  setAuthNotice(null);
+                }}
+                className="min-h-[44px] px-5 rounded-full bg-[#0f6b4f] text-white text-xs font-bold flex items-center gap-2 hover:bg-[#0a4e39] transition-colors shadow-sm"
               >
                 <UserPlus className="w-4 h-4" />
-                <span>{lang === 'ar' ? 'إنشاء حساب' : 'Create Account'}</span>
+                <span>{copy.createAccount}</span>
               </button>
               <button
                 type="button"
@@ -730,14 +743,14 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           )}
         </div>
 
-        {/* Compact Profile Sub-Tabs */}
-        <div className="pt-3 border-t border-[#0f6b4f]/10 flex flex-wrap items-center gap-2">
-          <div className="w-full sm:w-auto flex flex-wrap p-1 rounded-2xl bg-[#f7f3ea] dark:bg-[#0b1411] border border-[#0f6b4f]/15 gap-1">
+        {/* Clean Profile Sub-Tabs */}
+        <div className="pt-3 border-t border-[#0f6b4f]/10 dark:border-[#c9a44c]/15 flex flex-wrap items-center justify-between gap-2">
+          <div className="w-full sm:w-auto flex flex-wrap p-1 rounded-2xl bg-[#f7f3ea] dark:bg-[#0b1411] border border-[#0f6b4f]/12 gap-1">
             {(
               [
                 {
                   id: 'overview',
-                  label: lang === 'ar' ? 'الحساب والمزامنة' : 'Account & Sync',
+                  label: lang === 'ar' ? 'نظرة عامة' : 'Overview',
                 },
                 {
                   id: 'settings',
@@ -745,11 +758,11 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 },
                 {
                   id: 'offline',
-                  label: lang === 'ar' ? 'التخزين دون اتصال' : 'Offline Storage',
+                  label: lang === 'ar' ? 'دون اتصال' : 'Offline',
                 },
                 {
                   id: 'support',
-                  label: lang === 'ar' ? 'الدعم المباشر' : 'Live Support',
+                  label: lang === 'ar' ? 'الدعم' : 'Support',
                 },
               ] as const
             ).map((tabItem) => (
@@ -757,9 +770,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 key={tabItem.id}
                 type="button"
                 onClick={() => setProfileTab(tabItem.id)}
-                className={`flex-1 sm:flex-initial min-h-[38px] px-3.5 rounded-xl text-xs font-bold transition-colors whitespace-nowrap ${
+                className={`flex-1 sm:flex-initial min-h-[40px] px-3.5 rounded-xl text-xs font-bold transition-colors whitespace-nowrap ${
                   profileTab === tabItem.id
-                    ? 'bg-[#0f6b4f] text-white shadow-sm'
+                    ? 'bg-[#0f6b4f] text-white shadow-xs'
                     : 'text-[#5c6862] dark:text-[#98a69f] hover:text-[#17211d] dark:hover:text-[#ede7da]'
                 }`}
               >
@@ -781,43 +794,125 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         </div>
       </div>
 
+      {/* Auth / Reset / Verification Notice when inline modal is closed */}
+      {authNotice && !showAuthModal && (
+        <div
+          className={`rounded-2xl border px-4 py-3 text-xs font-medium flex items-start justify-between gap-2.5 ${
+            authNotice.type === 'error'
+              ? 'border-red-500/30 bg-red-500/10 text-red-700 dark:text-red-300'
+              : 'border-[#0f6b4f]/30 bg-[#0f6b4f]/10 text-[#0f6b4f] dark:text-[#34d399]'
+          }`}
+        >
+          <div className="flex items-start gap-2.5">
+            {authNotice.type === 'info' && <MailCheck className="w-4 h-4 shrink-0 mt-0.5" />}
+            <span>{authNotice.text}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setAuthNotice(null)}
+            aria-label={lang === 'ar' ? 'إغلاق التنبيه' : 'Dismiss'}
+            className="w-7 h-7 rounded-full flex items-center justify-center hover:bg-black/5 shrink-0"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Email Verification Prompt right at the top when signed in unverified */}
+      {!profile.isGuest && profile.emailVerified === false && (
+        <div className="rounded-3xl border border-[#c9a44c]/55 bg-[#c9a44c]/14 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 text-xs">
+          <div className="space-y-1">
+            <p className="font-bold text-sm text-[#17211d] dark:text-[#ede7da]">{copy.emailNotVerified}</p>
+            <p className="text-xs text-[#5c6862] dark:text-[#98a69f] leading-relaxed">
+              {lang === 'ar'
+                ? `افتح الرسالة المرسلة باسم «نور» على ${profile.email || 'بريدك'} (وتحقق من مجلد Spam)، ثم اضغط «لقد أكدت بريدي».`
+                : `Open the Nour verification email sent to ${profile.email || 'your inbox'} (check Spam), then tap "I've Verified".`}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {onOpenAuthActionPage && (
+              <button
+                type="button"
+                onClick={() => onOpenAuthActionPage({ kind: 'verifyEmail', email: profile.email })}
+                className="min-h-[40px] px-4 py-2 rounded-full bg-[#0f6b4f] text-white font-semibold flex items-center gap-1.5 hover:bg-[#0a4e39]"
+              >
+                <MailCheck className="w-3.5 h-3.5" />
+                <span>{lang === 'ar' ? 'صفحة تأكيد البريد' : 'Verification Page'}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={handleRefreshVerify}
+              disabled={checkingVerify}
+              className="min-h-[40px] px-4 py-2 rounded-full border border-[#0f6b4f]/35 bg-white/80 dark:bg-[#0b1411]/80 font-semibold flex items-center gap-1.5 hover:bg-[#0f6b4f]/10 disabled:opacity-60"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${checkingVerify ? 'animate-spin' : ''}`} />
+              <span>{lang === 'ar' ? 'لقد أكدت بريدي' : "I've Verified"}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleResendVerify()}
+              disabled={resendingVerify || verifyCooldown > 0}
+              className="min-h-[40px] px-3.5 py-2 rounded-full border border-[#0f6b4f]/30 font-semibold flex items-center gap-1.5 hover:bg-[#0f6b4f]/10 disabled:opacity-60"
+            >
+              {resendingVerify && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+              <span>
+                {verifyCooldown > 0
+                  ? lang === 'ar'
+                    ? `أُرسل (${verifyCooldown}ث)`
+                    : `Sent (${verifyCooldown}s)`
+                  : copy.resendVerification}
+              </span>
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Account Isolated Metrics + Interactive Khatma + Instant Cloud Sync (Overview Tab) */}
       {profileTab === 'overview' && (
         <>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <div className="crystal-card card-lift rounded-2xl border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-3.5 text-center space-y-1">
-              <span className="w-7 h-7 mx-auto rounded-full bg-[#c9a44c]/18 flex items-center justify-center">
-                <Flame className="w-3.5 h-3.5 text-[#c9a44c]" />
+          <div className="crystal-card rounded-3xl border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x rtl:sm:divide-x-reverse divide-[#0f6b4f]/10 dark:divide-[#c9a44c]/12 overflow-hidden">
+            <div className="p-4 flex items-center gap-3">
+              <span className="w-9 h-9 rounded-2xl bg-[#c9a44c]/18 flex items-center justify-center shrink-0">
+                <Flame className="w-4 h-4 text-[#c9a44c]" />
               </span>
-              <p className="text-lg font-bold text-[#0f6b4f] dark:text-[#c9a44c] tabular-nums">
-                {formatNumber(profile.streakDays, lang)}
-              </p>
-              <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f]">{copy.streakDays}</p>
+              <div className="min-w-0">
+                <p className="text-lg font-bold text-[#0f6b4f] dark:text-[#c9a44c] tabular-nums leading-tight">
+                  {formatNumber(profile.streakDays, lang)}
+                </p>
+                <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f] truncate">{copy.streakDays}</p>
+              </div>
             </div>
-            <div className="crystal-card card-lift rounded-2xl border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-3.5 text-center space-y-1">
-              <span className="w-7 h-7 mx-auto rounded-full bg-[#0f6b4f]/12 flex items-center justify-center">
-                <BookOpen className="w-3.5 h-3.5 text-[#0f6b4f] dark:text-[#c9a44c]" />
+            <div className="p-4 flex items-center gap-3">
+              <span className="w-9 h-9 rounded-2xl bg-[#0f6b4f]/12 flex items-center justify-center shrink-0">
+                <BookOpen className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c]" />
               </span>
-              <p className="text-lg font-bold tabular-nums">{formatNumber(totalPagesRead, lang)}</p>
-              <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f]">
-                {lang === 'ar' ? 'صفحات الأسبوع' : 'Weekly Pages'}
-              </p>
+              <div className="min-w-0">
+                <p className="text-lg font-bold tabular-nums leading-tight">{formatNumber(totalPagesRead, lang)}</p>
+                <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f] truncate">
+                  {lang === 'ar' ? 'صفحات الأسبوع' : 'Weekly Pages'}
+                </p>
+              </div>
             </div>
-            <div className="crystal-card card-lift rounded-2xl border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-3.5 text-center space-y-1">
-              <span className="w-7 h-7 mx-auto rounded-full bg-[#c9a44c]/18 flex items-center justify-center">
-                <Target className="w-3.5 h-3.5 text-[#c9a44c]" />
+            <div className="p-4 flex items-center gap-3">
+              <span className="w-9 h-9 rounded-2xl bg-[#c9a44c]/18 flex items-center justify-center shrink-0">
+                <Target className="w-4 h-4 text-[#c9a44c]" />
               </span>
-              <p className="text-lg font-bold tabular-nums">{formatNumber(khatmaPage, lang)}</p>
-              <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f]">
-                {lang === 'ar' ? 'صفحة الختمة' : 'Khatma Page'}
-              </p>
+              <div className="min-w-0">
+                <p className="text-lg font-bold tabular-nums leading-tight">{formatNumber(khatmaPage, lang)}</p>
+                <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f] truncate">
+                  {lang === 'ar' ? 'صفحة الختمة' : 'Khatma Page'}
+                </p>
+              </div>
             </div>
-            <div className="crystal-card card-lift rounded-2xl border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-3.5 text-center space-y-1">
-              <span className="w-7 h-7 mx-auto rounded-full bg-[#0f6b4f]/12 flex items-center justify-center">
-                <Bookmark className="w-3.5 h-3.5 text-[#0f6b4f] dark:text-[#c9a44c]" />
+            <div className="p-4 flex items-center gap-3">
+              <span className="w-9 h-9 rounded-2xl bg-[#0f6b4f]/12 flex items-center justify-center shrink-0">
+                <Bookmark className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c]" />
               </span>
-              <p className="text-lg font-bold tabular-nums">{formatNumber(bookmarks.length, lang)}</p>
-              <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f]">{copy.savedBookmarks}</p>
+              <div className="min-w-0">
+                <p className="text-lg font-bold tabular-nums leading-tight">{formatNumber(bookmarks.length, lang)}</p>
+                <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f] truncate">{copy.savedBookmarks}</p>
+              </div>
             </div>
           </div>
 
@@ -1063,6 +1158,45 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             </div>
           </div>
 
+          {authNotice && (
+            <div
+              className={`rounded-2xl border px-4 py-3 text-xs font-medium space-y-2 ${
+                authNotice.type === 'error'
+                  ? 'border-red-500/30 bg-red-500/10 text-red-700 dark:text-red-300'
+                  : 'border-[#0f6b4f]/30 bg-[#0f6b4f]/10 text-[#0f6b4f] dark:text-[#34d399]'
+              }`}
+            >
+              <div className="flex items-start gap-2.5">
+                {authNotice.type === 'info' && <MailCheck className="w-4 h-4 shrink-0 mt-0.5" />}
+                <span>{authNotice.text}</span>
+              </div>
+              {authNotice.type === 'error' && authMode === 'signup' && (authNotice.text.includes('مسجل مسبقاً') || authNotice.text.includes('already registered')) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuthMode('login');
+                    setAuthNotice(null);
+                  }}
+                  className="text-xs font-bold underline text-[#0f6b4f] dark:text-[#c9a44c]"
+                >
+                  {lang === 'ar' ? 'تسجيل الدخول بهذا البريد الآن' : 'Sign in with this email instead'}
+                </button>
+              )}
+              {authNotice.type === 'error' && authMode === 'login' && (authNotice.text.includes('غير صحيحة') || authNotice.text.includes('Incorrect')) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuthMode('forgot');
+                    setAuthNotice(null);
+                  }}
+                  className="text-xs font-bold underline text-[#0f6b4f] dark:text-[#c9a44c]"
+                >
+                  {lang === 'ar' ? 'استعادة كلمة المرور عبر البريد' : 'Reset password via email'}
+                </button>
+              )}
+            </div>
+          )}
+
           <form onSubmit={handleGuestEmailAuth} className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {authMode === 'signup' && (
               <label className="block space-y-1 sm:col-span-2">
@@ -1265,68 +1399,6 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         </div>
       )}
 
-      {authNotice && (
-        <div
-          className={`rounded-2xl border px-4 py-3 text-xs font-medium flex items-start gap-2.5 ${
-            authNotice.type === 'error'
-              ? 'border-red-500/30 bg-red-500/10 text-red-700 dark:text-red-300'
-              : 'border-[#0f6b4f]/30 bg-[#0f6b4f]/10 text-[#0f6b4f] dark:text-[#34d399]'
-          }`}
-        >
-          {authNotice.type === 'info' && <MailCheck className="w-4 h-4 shrink-0 mt-0.5" />}
-          <span>{authNotice.text}</span>
-        </div>
-      )}
-
-      {!profile.isGuest && profile.emailVerified === false && (
-        <div className="rounded-2xl border border-[#c9a44c]/55 bg-[#c9a44c]/15 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
-          <div className="space-y-1">
-            <p className="font-bold text-[#17211d] dark:text-[#ede7da]">{copy.emailNotVerified}</p>
-            <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f]">
-              {lang === 'ar'
-                ? `افتح الرسالة المرسلة باسم «نور» على ${profile.email || 'بريدك'} (وتحقق من مجلد Spam)، ثم اضغط «لقد أكدت بريدي».`
-                : `Open the Nour verification email sent to ${profile.email || 'your inbox'} (check Spam), then tap "I've Verified".`}
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            {onOpenAuthActionPage && (
-              <button
-                type="button"
-                onClick={() => onOpenAuthActionPage({ kind: 'verifyEmail', email: profile.email })}
-                className="min-h-[40px] px-4 py-2 rounded-full bg-[#0f6b4f] text-white font-semibold flex items-center gap-1.5 hover:bg-[#0a4e39]"
-              >
-                <MailCheck className="w-3.5 h-3.5" />
-                <span>{lang === 'ar' ? 'صفحة تأكيد البريد' : 'Verification Page'}</span>
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={handleRefreshVerify}
-              disabled={checkingVerify}
-              className="min-h-[40px] px-4 py-2 rounded-full border border-[#0f6b4f]/35 bg-white/80 dark:bg-[#0b1411]/80 font-semibold flex items-center gap-1.5 hover:bg-[#0f6b4f]/10 disabled:opacity-60"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${checkingVerify ? 'animate-spin' : ''}`} />
-              <span>{lang === 'ar' ? 'لقد أكدت بريدي' : "I've Verified"}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => void handleResendVerify()}
-              disabled={resendingVerify || verifyCooldown > 0}
-              className="min-h-[40px] px-3.5 py-2 rounded-full border border-[#0f6b4f]/30 font-semibold flex items-center gap-1.5 hover:bg-[#0f6b4f]/10 disabled:opacity-60"
-            >
-              {resendingVerify && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-              <span>
-                {verifyCooldown > 0
-                  ? lang === 'ar'
-                    ? `أُرسل (${verifyCooldown}ث)`
-                    : `Sent (${verifyCooldown}s)`
-                  : copy.resendVerification}
-              </span>
-            </button>
-          </div>
-        </div>
-      )}
-
       {/* Streak + Weekly Chart + Achievements + Bookmarks (Overview Tab) */}
       {profileTab === 'overview' && (
         <>
@@ -1483,263 +1555,270 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         </>
       )}
 
-      {/* Categorized Settings Tab */}
+      {/* Categorized Settings Tab — Clean Hairline-Divided Groups */}
       {profileTab === 'settings' && (
         <div className="space-y-4">
-
           {/* Group 1: Appearance & Language */}
-          <div className="crystal-card rounded-3xl border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-5 sm:p-6 space-y-3">
-            <h3 className="text-sm font-bold text-[#0f6b4f] dark:text-[#c9a44c] flex items-center gap-2">
+          <div className="crystal-card rounded-3xl border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-[#0f6b4f]/10 dark:border-[#c9a44c]/12 flex items-center gap-2 text-sm font-bold text-[#0f6b4f] dark:text-[#c9a44c]">
               <Sparkles className="w-4 h-4" />
               <span>{lang === 'ar' ? 'المظهر واللغة' : 'Appearance & Language'}</span>
-            </h3>
-
-            <button
-              type="button"
-              onClick={onToggleLang}
-              className="w-full min-h-[52px] px-4 rounded-2xl bg-[#f7f3ea]/75 dark:bg-[#0b1411]/75 flex items-center justify-between text-xs font-semibold hover:bg-[#0f6b4f]/8 transition-colors"
-            >
-              <span className="flex items-center gap-3">
-                <span className="w-8 h-8 rounded-full bg-[#0f6b4f]/12 flex items-center justify-center">
-                  <Globe className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c]" />
+            </div>
+            <div className="divide-y divide-[#0f6b4f]/10 dark:divide-[#c9a44c]/12">
+              <button
+                type="button"
+                onClick={onToggleLang}
+                className="w-full min-h-[56px] px-5 flex items-center justify-between text-xs font-semibold hover:bg-[#0f6b4f]/6 transition-colors"
+              >
+                <span className="flex items-center gap-3">
+                  <span className="w-8 h-8 rounded-xl bg-[#0f6b4f]/10 flex items-center justify-center shrink-0">
+                    <Globe className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c]" />
+                  </span>
+                  <span>{copy.languageLabel}</span>
                 </span>
-                <span>{copy.languageLabel}</span>
-              </span>
-              <span>{lang === 'ar' ? 'العربية (RTL)' : 'English (LTR)'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={onToggleTheme}
-              className="w-full min-h-[52px] px-4 rounded-2xl bg-[#f7f3ea]/75 dark:bg-[#0b1411]/75 flex items-center justify-between text-xs font-semibold hover:bg-[#0f6b4f]/8 transition-colors"
-            >
-              <span className="flex items-center gap-3">
-                <span className="w-8 h-8 rounded-full bg-[#c9a44c]/18 flex items-center justify-center">
-                  {theme === 'light' ? (
-                    <Sun className="w-4 h-4 text-[#c9a44c]" />
-                  ) : (
-                    <Moon className="w-4 h-4 text-[#c9a44c]" />
-                  )}
+                <span className="text-[#5c6862] dark:text-[#98a69f]">
+                  {lang === 'ar' ? 'العربية (RTL)' : 'English (LTR)'}
                 </span>
-                <span>{copy.themeLabel}</span>
-              </span>
-              <span>{theme === 'light' ? copy.lightMode : copy.darkMode}</span>
-            </button>
+              </button>
+
+              <button
+                type="button"
+                onClick={onToggleTheme}
+                className="w-full min-h-[56px] px-5 flex items-center justify-between text-xs font-semibold hover:bg-[#0f6b4f]/6 transition-colors"
+              >
+                <span className="flex items-center gap-3">
+                  <span className="w-8 h-8 rounded-xl bg-[#c9a44c]/15 flex items-center justify-center shrink-0">
+                    {theme === 'light' ? (
+                      <Sun className="w-4 h-4 text-[#c9a44c]" />
+                    ) : (
+                      <Moon className="w-4 h-4 text-[#c9a44c]" />
+                    )}
+                  </span>
+                  <span>{copy.themeLabel}</span>
+                </span>
+                <span className="text-[#5c6862] dark:text-[#98a69f]">
+                  {theme === 'light' ? copy.lightMode : copy.darkMode}
+                </span>
+              </button>
+            </div>
           </div>
 
           {/* Group 2: Recitation, Audio & Alerts */}
-          <div className="crystal-card rounded-3xl border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-5 sm:p-6 space-y-3">
-            <h3 className="text-sm font-bold text-[#0f6b4f] dark:text-[#c9a44c] flex items-center gap-2">
+          <div className="crystal-card rounded-3xl border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-[#0f6b4f]/10 dark:border-[#c9a44c]/12 flex items-center gap-2 text-sm font-bold text-[#0f6b4f] dark:text-[#c9a44c]">
               <Bell className="w-4 h-4" />
               <span>{lang === 'ar' ? 'التلاوة والصوت والتنبيهات' : 'Recitation, Audio & Alerts'}</span>
-            </h3>
+            </div>
+            <div className="divide-y divide-[#0f6b4f]/10 dark:divide-[#c9a44c]/12">
+              {onSelectDefaultReciter && (() => {
+                const selectedDefReciterId = profile.defaultReciterId || 7;
+                const selectedDefReciter = recitersCatalog.find((r) => r.id === selectedDefReciterId);
+                return (
+                  <div className="w-full min-h-[60px] px-5 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs font-semibold">
+                    <span className="flex items-center gap-3">
+                      <ReciterAvatar
+                        name={selectedDefReciter?.name || ''}
+                        reciterId={selectedDefReciterId}
+                        size="sm"
+                      />
+                      <span>{lang === 'ar' ? 'القارئ الافتراضي للتشغيل' : 'Default Preferred Reciter'}</span>
+                    </span>
+                    <select
+                      value={selectedDefReciterId}
+                      onChange={(e) => onSelectDefaultReciter(Number(e.target.value))}
+                      aria-label={lang === 'ar' ? 'اختيار القارئ الافتراضي' : 'Select default reciter'}
+                      className="min-h-[38px] max-w-[215px] px-3 rounded-xl bg-[#f7f3ea] dark:bg-[#0b1411] border border-[#0f6b4f]/20 text-xs font-bold"
+                    >
+                      {recitersCatalog.length > 0 ? (
+                        recitersCatalog.slice(0, 60).map((r) => (
+                          <option key={r.id} value={r.id}>
+                            {r.name}
+                          </option>
+                        ))
+                      ) : (
+                        <option value={selectedDefReciterId}>
+                          {lang === 'ar' ? `قارئ رقم ${formatNumber(selectedDefReciterId, lang)}` : `Reciter #${selectedDefReciterId}`}
+                        </option>
+                      )}
+                    </select>
+                  </div>
+                );
+              })()}
 
-            {onSelectDefaultReciter && (() => {
-              const selectedDefReciterId = profile.defaultReciterId || 7;
-              const selectedDefReciter = recitersCatalog.find((r) => r.id === selectedDefReciterId);
-              return (
-              <div className="w-full min-h-[56px] px-4 py-2.5 rounded-2xl bg-[#f7f3ea]/75 dark:bg-[#0b1411]/75 flex flex-wrap items-center justify-between gap-3 text-xs font-semibold">
-                <span className="flex items-center gap-3">
-                  <ReciterAvatar
-                    name={selectedDefReciter?.name || ''}
-                    reciterId={selectedDefReciterId}
-                    size="sm"
-                  />
-                  <span>{lang === 'ar' ? 'القارئ الافتراضي للتشغيل' : 'Default Preferred Reciter'}</span>
-                </span>
-                <select
-                  value={selectedDefReciterId}
-                  onChange={(e) => onSelectDefaultReciter(Number(e.target.value))}
-                  aria-label={lang === 'ar' ? 'اختيار القارئ الافتراضي' : 'Select default reciter'}
-                  className="min-h-[38px] max-w-[210px] px-3 rounded-xl bg-white dark:bg-[#13201b] border border-[#0f6b4f]/20 text-xs font-bold"
-                >
-                  {recitersCatalog.length > 0 ? (
-                    recitersCatalog.slice(0, 60).map((r) => (
-                      <option key={r.id} value={r.id}>
-                        {r.name}
-                      </option>
-                    ))
-                  ) : (
-                    <option value={selectedDefReciterId}>
-                      {lang === 'ar' ? `قارئ رقم ${formatNumber(selectedDefReciterId, lang)}` : `Reciter #${selectedDefReciterId}`}
-                    </option>
-                  )}
-                </select>
-              </div>
-              );
-            })()}
-
-            <button
-              type="button"
-              onClick={handleToggleNotif}
-              className="w-full min-h-[52px] px-4 rounded-2xl bg-[#f7f3ea]/75 dark:bg-[#0b1411]/75 flex items-center justify-between text-xs font-semibold hover:bg-[#0f6b4f]/8 transition-colors"
-            >
-              <span className="flex items-center gap-3">
-                <span className="w-8 h-8 rounded-full bg-[#0f6b4f]/12 flex items-center justify-center">
-                  <Bell className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c]" />
-                </span>
-                <span>{copy.notificationsLabel}</span>
-              </span>
-              <span className={notificationsOn ? 'text-[#0f6b4f] dark:text-[#34d399] font-bold' : ''}>
-                {notificationsOn ? (lang === 'ar' ? 'مفعّل' : 'On') : lang === 'ar' ? 'متوقف' : 'Off'}
-              </span>
-            </button>
-
-            {onToggleFlipToSilence && (
               <button
                 type="button"
-                onClick={onToggleFlipToSilence}
-                className="w-full min-h-[52px] px-4 rounded-2xl bg-[#f7f3ea]/75 dark:bg-[#0b1411]/75 flex items-center justify-between text-xs font-semibold hover:bg-[#0f6b4f]/8 transition-colors"
+                onClick={handleToggleNotif}
+                className="w-full min-h-[56px] px-5 flex items-center justify-between text-xs font-semibold hover:bg-[#0f6b4f]/6 transition-colors"
               >
-                <span className="flex items-center gap-3 text-start">
-                  <span className="w-8 h-8 rounded-full bg-[#c9a44c]/18 flex items-center justify-center shrink-0">
-                    <Smartphone className="w-4 h-4 text-[#c9a44c]" />
+                <span className="flex items-center gap-3">
+                  <span className="w-8 h-8 rounded-xl bg-[#0f6b4f]/10 flex items-center justify-center shrink-0">
+                    <Bell className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c]" />
                   </span>
-                  <span>
-                    {lang === 'ar'
-                      ? 'كتم الأذان عند قلب الهاتف'
-                      : 'Flip Phone to Silence Athan'}
-                  </span>
+                  <span>{copy.notificationsLabel}</span>
                 </span>
-                <span className={flipToSilenceOn ? 'text-[#0f6b4f] dark:text-[#34d399] font-bold' : ''}>
-                  {flipToSilenceOn ? (lang === 'ar' ? 'مفعّل' : 'On') : lang === 'ar' ? 'متوقف' : 'Off'}
+                <span className={notificationsOn ? 'text-[#0f6b4f] dark:text-[#34d399] font-bold' : 'text-[#5c6862] dark:text-[#98a69f]'}>
+                  {notificationsOn ? (lang === 'ar' ? 'مفعّل' : 'On') : lang === 'ar' ? 'متوقف' : 'Off'}
                 </span>
               </button>
-            )}
+
+              {onToggleFlipToSilence && (
+                <button
+                  type="button"
+                  onClick={onToggleFlipToSilence}
+                  className="w-full min-h-[56px] px-5 flex items-center justify-between text-xs font-semibold hover:bg-[#0f6b4f]/6 transition-colors"
+                >
+                  <span className="flex items-center gap-3 text-start">
+                    <span className="w-8 h-8 rounded-xl bg-[#c9a44c]/15 flex items-center justify-center shrink-0">
+                      <Smartphone className="w-4 h-4 text-[#c9a44c]" />
+                    </span>
+                    <span>
+                      {lang === 'ar'
+                        ? 'كتم الأذان عند قلب الهاتف'
+                        : 'Flip Phone to Silence Athan'}
+                    </span>
+                  </span>
+                  <span className={flipToSilenceOn ? 'text-[#0f6b4f] dark:text-[#34d399] font-bold' : 'text-[#5c6862] dark:text-[#98a69f]'}>
+                    {flipToSilenceOn ? (lang === 'ar' ? 'مفعّل' : 'On') : lang === 'ar' ? 'متوقف' : 'Off'}
+                  </span>
+                </button>
+              )}
+            </div>
           </div>
 
           {/* Group 3: App Share, Security & Account */}
-          <div className="crystal-card rounded-3xl border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-5 sm:p-6 space-y-3">
-            <h3 className="text-sm font-bold text-[#0f6b4f] dark:text-[#c9a44c] flex items-center gap-2">
+          <div className="crystal-card rounded-3xl border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-[#0f6b4f]/10 dark:border-[#c9a44c]/12 flex items-center gap-2 text-sm font-bold text-[#0f6b4f] dark:text-[#c9a44c]">
               <KeyRound className="w-4 h-4" />
               <span>{lang === 'ar' ? 'مشاركة التطبيق والأمان والحساب' : 'Share App, Security & Account'}</span>
-            </h3>
-
-            {!Capacitor.isNativePlatform() &&
-              appDownloadConfig &&
-              isAppDownloadAvailable(appDownloadConfig) &&
-              onDownloadApp && (
-                <div className="space-y-1.5">
-                  <button
-                    type="button"
-                    disabled={downloadingApp}
-                    onClick={onDownloadApp}
-                    className="w-full min-h-[54px] px-4 rounded-2xl bg-[#0f6b4f] text-white flex items-center justify-between text-xs font-bold hover:bg-[#0a4e39] transition-colors disabled:opacity-70"
-                  >
-                    <span className="flex items-center gap-3">
-                      {(() => {
-                        const dlIcon = resolveAppIconSlot(navIcons, customIcons, 'appDownload', '');
-                        if (dlIcon.hidden) return null;
-                        return (
-                          <span className="w-8 h-8 rounded-full bg-white/15 flex items-center justify-center overflow-hidden p-1">
-                            {downloadingApp ? (
-                              <Loader2 className="w-4 h-4 text-[#c9a44c] animate-spin" />
-                            ) : dlIcon.src ? (
-                              <img src={dlIcon.src} alt="" referrerPolicy="no-referrer" className="w-full h-full object-contain" />
-                            ) : (
-                              <Smartphone className="w-4 h-4 text-[#c9a44c]" />
-                            )}
-                          </span>
-                        );
-                      })()}
-                      <span>
-                        {downloadingApp
-                          ? lang === 'ar'
-                            ? `جاري التحميل (${downloadAppProgress}%)`
-                            : `Downloading (${downloadAppProgress}%)`
-                          : lang === 'ar'
-                          ? 'تحميل تطبيق الأندرويد (APK)'
-                          : 'Download Android App (APK)'}
-                      </span>
-                    </span>
-                    <span className="text-[#c9a44c] tabular-nums">
-                      v{appDownloadConfig.versionLabel}
-                      {appDownloadConfig.sourceType === 'file' && appDownloadConfig.fileSizeBytes > 0
-                        ? ` · ${formatApkSizeMb(appDownloadConfig.fileSizeBytes)}`
-                        : ''}
-                    </span>
-                  </button>
-                  {downloadAppError && (
-                    <p className="text-[11px] text-red-600 dark:text-red-400 px-2">{downloadAppError}</p>
-                  )}
-                </div>
-              )}
-
-            <button
-              type="button"
-              onClick={() => void shareNourApp(lang, appDownloadConfig)}
-              className="w-full min-h-[52px] px-4 rounded-2xl bg-[#f7f3ea]/75 dark:bg-[#0b1411]/75 flex items-center justify-between text-xs font-semibold hover:bg-[#0f6b4f]/8 transition-colors"
-            >
-              <span className="flex items-center gap-3">
-                <span className="w-8 h-8 rounded-full bg-[#0f6b4f]/12 flex items-center justify-center">
-                  <Share2 className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c]" />
-                </span>
-                <span>{lang === 'ar' ? 'مشاركة تطبيق نور (ملف الموقع)' : 'Share Nour App (Website File)'}</span>
-              </span>
-              <span className="text-[#0f6b4f] dark:text-[#c9a44c]">
-                {lang === 'ar' ? 'مشاركة' : 'Share'}
-              </span>
-            </button>
-
-            <div className="w-full min-h-[56px] px-4 py-2.5 rounded-2xl bg-[#f7f3ea]/75 dark:bg-[#0b1411]/75 flex items-center justify-between gap-3 text-xs font-semibold">
-              <span className="flex items-center gap-3">
-                <span className="w-8 h-8 rounded-full bg-[#c9a44c]/18 flex items-center justify-center shrink-0">
-                  <Info className="w-4 h-4 text-[#c9a44c]" />
-                </span>
-                <span className="flex flex-col text-start">
-                  <span>{lang === 'ar' ? 'عن تطبيق نور' : 'About Nour'}</span>
-                  <span className="text-[10px] font-normal text-[#5c6862] dark:text-[#98a69f]" dir="ltr">
-                    yuseef.tel · com.nourquran.app
-                  </span>
-                </span>
-              </span>
-              <span className="text-[#5c6862] dark:text-[#98a69f] shrink-0">
-                {lang === 'ar' ? 'الإصدار ١.١ · عالمي' : 'v1.1 · Global'}
-              </span>
             </div>
 
-            {!profile.isGuest && profile.email && (
+            <div className="divide-y divide-[#0f6b4f]/10 dark:divide-[#c9a44c]/12">
+              {!Capacitor.isNativePlatform() &&
+                appDownloadConfig &&
+                isAppDownloadAvailable(appDownloadConfig) &&
+                onDownloadApp && (
+                  <div className="p-4 bg-[#0f6b4f]/6 space-y-1.5">
+                    <button
+                      type="button"
+                      disabled={downloadingApp}
+                      onClick={onDownloadApp}
+                      className="w-full min-h-[50px] px-4 rounded-2xl bg-[#0f6b4f] text-white flex items-center justify-between text-xs font-bold hover:bg-[#0a4e39] transition-colors disabled:opacity-70"
+                    >
+                      <span className="flex items-center gap-3">
+                        {(() => {
+                          const dlIcon = resolveAppIconSlot(navIcons, customIcons, 'appDownload', '');
+                          if (dlIcon.hidden) return null;
+                          return (
+                            <span className="w-8 h-8 rounded-xl bg-white/15 flex items-center justify-center overflow-hidden p-1">
+                              {downloadingApp ? (
+                                <Loader2 className="w-4 h-4 text-[#c9a44c] animate-spin" />
+                              ) : dlIcon.src ? (
+                                <img src={dlIcon.src} alt="" referrerPolicy="no-referrer" className="w-full h-full object-contain" />
+                              ) : (
+                                <Smartphone className="w-4 h-4 text-[#c9a44c]" />
+                              )}
+                            </span>
+                          );
+                        })()}
+                        <span>
+                          {downloadingApp
+                            ? lang === 'ar'
+                              ? `جاري التحميل (${downloadAppProgress}%)`
+                              : `Downloading (${downloadAppProgress}%)`
+                            : lang === 'ar'
+                            ? 'تحميل تطبيق الأندرويد (APK)'
+                            : 'Download Android App (APK)'}
+                        </span>
+                      </span>
+                      <span className="text-[#c9a44c] tabular-nums">
+                        v{appDownloadConfig.versionLabel}
+                        {appDownloadConfig.sourceType === 'file' && appDownloadConfig.fileSizeBytes > 0
+                          ? ` · ${formatApkSizeMb(appDownloadConfig.fileSizeBytes)}`
+                          : ''}
+                      </span>
+                    </button>
+                    {downloadAppError && (
+                      <p className="text-[11px] text-red-600 dark:text-red-400 px-2">{downloadAppError}</p>
+                    )}
+                  </div>
+                )}
+
               <button
                 type="button"
-                disabled={!onOpenAuthActionPage && (sendingReset || resetCooldown > 0)}
-                onClick={() => {
-                  if (onOpenAuthActionPage) {
-                    onOpenAuthActionPage({ kind: 'resetPassword', email: profile.email });
-                  } else {
-                    void handleSendProfilePasswordReset();
-                  }
-                }}
-                className="w-full min-h-[52px] px-4 rounded-2xl bg-[#f7f3ea]/75 dark:bg-[#0b1411]/75 flex items-center justify-between text-xs font-semibold hover:bg-[#0f6b4f]/8 disabled:opacity-60 transition-colors"
+                onClick={() => void shareNourApp(lang, appDownloadConfig)}
+                className="w-full min-h-[56px] px-5 flex items-center justify-between text-xs font-semibold hover:bg-[#0f6b4f]/6 transition-colors"
               >
                 <span className="flex items-center gap-3">
-                  <span className="w-8 h-8 rounded-full bg-[#0f6b4f]/12 flex items-center justify-center">
-                    {sendingReset ? (
-                      <Loader2 className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c] animate-spin" />
-                    ) : (
-                      <KeyRound className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c]" />
-                    )}
+                  <span className="w-8 h-8 rounded-xl bg-[#0f6b4f]/10 flex items-center justify-center shrink-0">
+                    <Share2 className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c]" />
                   </span>
-                  <span>
-                    {lang === 'ar' ? 'استعادة أو تغيير كلمة المرور' : 'Reset / Change Password'}
-                  </span>
+                  <span>{lang === 'ar' ? 'مشاركة تطبيق نور' : 'Share Nour App'}</span>
                 </span>
                 <span className="text-[#0f6b4f] dark:text-[#c9a44c]">
-                  {onOpenAuthActionPage
-                    ? lang === 'ar'
-                      ? 'فتح الصفحة'
-                      : 'Open Page'
-                    : resetCooldown > 0
-                    ? lang === 'ar'
-                      ? `أُرسل (${resetCooldown}ث)`
-                      : `Sent (${resetCooldown}s)`
-                    : lang === 'ar'
-                    ? 'إرسال رابط'
-                    : 'Send Link'}
+                  {lang === 'ar' ? 'مشاركة' : 'Share'}
                 </span>
               </button>
-            )}
 
-            <div className="pt-2 flex flex-wrap gap-2">
+              {!profile.isGuest && profile.email && (
+                <button
+                  type="button"
+                  disabled={!onOpenAuthActionPage && (sendingReset || resetCooldown > 0)}
+                  onClick={() => {
+                    if (onOpenAuthActionPage) {
+                      onOpenAuthActionPage({ kind: 'resetPassword', email: profile.email });
+                    } else {
+                      void handleSendProfilePasswordReset();
+                    }
+                  }}
+                  className="w-full min-h-[56px] px-5 flex items-center justify-between text-xs font-semibold hover:bg-[#0f6b4f]/6 disabled:opacity-60 transition-colors"
+                >
+                  <span className="flex items-center gap-3">
+                    <span className="w-8 h-8 rounded-xl bg-[#0f6b4f]/10 flex items-center justify-center shrink-0">
+                      {sendingReset ? (
+                        <Loader2 className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c] animate-spin" />
+                      ) : (
+                        <KeyRound className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c]" />
+                      )}
+                    </span>
+                    <span>
+                      {lang === 'ar' ? 'استعادة أو تغيير كلمة المرور' : 'Reset / Change Password'}
+                    </span>
+                  </span>
+                  <span className="text-[#0f6b4f] dark:text-[#c9a44c]">
+                    {onOpenAuthActionPage
+                      ? lang === 'ar'
+                        ? 'فتح الصفحة'
+                        : 'Open Page'
+                      : resetCooldown > 0
+                      ? lang === 'ar'
+                        ? `أُرسل (${resetCooldown}ث)`
+                        : `Sent (${resetCooldown}s)`
+                      : lang === 'ar'
+                      ? 'إرسال رابط'
+                      : 'Send Link'}
+                  </span>
+                </button>
+              )}
+
+              <div className="w-full min-h-[56px] px-5 py-2.5 flex items-center justify-between gap-3 text-xs font-semibold">
+                <span className="flex items-center gap-3">
+                  <span className="w-8 h-8 rounded-xl bg-[#c9a44c]/15 flex items-center justify-center shrink-0">
+                    <Info className="w-4 h-4 text-[#c9a44c]" />
+                  </span>
+                  <span className="flex flex-col text-start">
+                    <span>{lang === 'ar' ? 'عن تطبيق نور' : 'About Nour'}</span>
+                    <span className="text-[10px] font-normal text-[#5c6862] dark:text-[#98a69f]" dir="ltr">
+                      yuseef.tel · com.nourquran.app
+                    </span>
+                  </span>
+                </span>
+                <span className="text-[#5c6862] dark:text-[#98a69f] shrink-0">
+                  {lang === 'ar' ? 'الإصدار ١.١ · عالمي' : 'v1.1 · Global'}
+                </span>
+              </div>
+            </div>
+
+            <div className="p-4 border-t border-[#0f6b4f]/10 dark:border-[#c9a44c]/12 flex flex-wrap gap-2">
               <button
                 type="button"
                 onClick={onLogout}

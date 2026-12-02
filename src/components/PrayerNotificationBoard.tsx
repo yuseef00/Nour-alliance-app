@@ -186,20 +186,20 @@ export const PrayerNotificationBoard: React.FC<PrayerNotificationBoardProps> = (
   return (
     <section
       aria-label={lang === 'ar' ? 'لوحة إشعارات أوقات الصلاة' : 'Prayer Times Notification Board'}
-      className="rounded-2xl crystal-card border border-[#0f6b4f]/25 dark:border-[#c9a44c]/30 shadow-sm overflow-hidden"
+      className="rounded-3xl crystal-card border border-[#0f6b4f]/20 dark:border-[#c9a44c]/25 overflow-hidden"
     >
       {/* Notification Header Bar */}
-      <div className="px-4 py-2.5 bg-[#0f6b4f]/10 dark:bg-[#0f6b4f]/25 flex flex-wrap items-center justify-between gap-2">
+      <div className="px-4 py-3 bg-gradient-to-l from-[#0f6b4f]/10 via-[#0f6b4f]/6 to-transparent dark:from-[#0f6b4f]/28 dark:via-[#0f6b4f]/14 dark:to-transparent flex flex-wrap items-center justify-between gap-2.5 border-b border-[#0f6b4f]/10 dark:border-[#c9a44c]/15">
         <button
           type="button"
           onClick={onOpenWorship}
-          className="flex items-center gap-2.5 min-w-0 text-start group"
+          className="flex items-center gap-3 min-w-0 text-start group"
         >
-          <span className="w-8 h-8 rounded-full bg-[#0f6b4f] text-[#c9a44c] flex items-center justify-center shrink-0 shadow-xs">
+          <span className="w-9 h-9 rounded-2xl bg-[#0f6b4f] text-[#c9a44c] flex items-center justify-center shrink-0">
             <BellRing className="w-4 h-4" />
           </span>
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2 text-xs">
+          <div className="min-w-0 space-y-0.5">
+            <div className="flex flex-wrap items-center gap-2 text-xs sm:text-sm">
               <span className="font-bold text-[#0f6b4f] dark:text-[#c9a44c]">
                 {activeNowLabel
                   ? lang === 'ar'
@@ -210,16 +210,21 @@ export const PrayerNotificationBoard: React.FC<PrayerNotificationBoardProps> = (
                   : `Next: ${nextLabel}`}
               </span>
               {!activeNowLabel && (
-                <span className="font-mono font-bold tabular-nums">{fmt(schedule.nextPrayerTime)}</span>
+                <span className="font-mono text-xs font-bold tabular-nums">{fmt(schedule.nextPrayerTime)}</span>
               )}
               <span className="text-[#5c6862] dark:text-[#98a69f]" aria-hidden="true">·</span>
-              <span className="font-mono font-bold text-[#0f6b4f] dark:text-[#34d399] tabular-nums">
+              <span className="font-mono text-xs font-bold text-[#0f6b4f] dark:text-[#34d399] tabular-nums">
                 {remaining}
               </span>
             </div>
-            <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f] flex items-center gap-1 truncate">
-              <MapPin className="w-3 h-3 shrink-0" />
+            <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f] flex items-center gap-1.5 truncate">
+              <MapPin className="w-3 h-3 text-[#0f6b4f] dark:text-[#c9a44c] shrink-0" />
               <span className="truncate">{lang === 'ar' ? location.labelAr : location.labelEn}</span>
+              {(location.source === 'gps' || location.source === 'auto_ip') && (
+                <span className="text-[10px] text-[#0f6b4f] dark:text-[#c9a44c] font-semibold shrink-0">
+                  · {location.source === 'gps' ? 'GPS' : lang === 'ar' ? 'تلقائي' : 'Auto'}
+                </span>
+              )}
             </p>
           </div>
         </button>
@@ -238,11 +243,11 @@ export const PrayerNotificationBoard: React.FC<PrayerNotificationBoardProps> = (
                 ? 'تجربة صوت الإشعار والأذان'
                 : 'Test prayer alert sound'
             }
-            className={`min-h-[34px] px-3 rounded-full text-[11px] font-bold flex items-center gap-1.5 transition-colors border ${
+            className={`min-h-[38px] px-3 rounded-xl text-[11px] font-bold flex items-center gap-1.5 transition-colors border ${
               audioPlaying
                 ? 'bg-red-600 border-red-600 text-white'
                 : soundMode !== 'silent'
-                ? 'bg-[#c9a44c]/18 border-[#c9a44c]/60 text-[#7c5c16] dark:text-[#e5c16a] hover:bg-[#c9a44c]/30'
+                ? 'bg-[#c9a44c]/16 border-[#c9a44c]/50 text-[#7c5c16] dark:text-[#e5c16a] hover:bg-[#c9a44c]/26'
                 : 'bg-[#f7f3ea]/90 dark:bg-[#0b1411]/90 border-[#0f6b4f]/20 text-[#5c6862] dark:text-[#98a69f]'
             }`}
           >
@@ -267,21 +272,21 @@ export const PrayerNotificationBoard: React.FC<PrayerNotificationBoardProps> = (
           <button
             type="button"
             onClick={() => void handleToggleOsBoard()}
-            className={`min-h-[34px] px-3 rounded-full text-[11px] font-bold flex items-center gap-1.5 transition-colors border ${
+            className={`min-h-[38px] px-3 rounded-xl text-[11px] font-bold flex items-center gap-1.5 transition-colors border ${
               osEnabled
                 ? 'bg-[#0f6b4f] border-[#0f6b4f] text-white'
-                : 'bg-[#f7f3ea]/90 dark:bg-[#0b1411]/90 border-[#0f6b4f]/25 text-[#0f6b4f] dark:text-[#c9a44c] hover:border-[#0f6b4f]'
+                : 'bg-[#f7f3ea]/90 dark:bg-[#0b1411]/90 border-[#0f6b4f]/20 text-[#0f6b4f] dark:text-[#c9a44c] hover:border-[#0f6b4f]'
             }`}
           >
             {osEnabled ? <Bell className="w-3.5 h-3.5" /> : <BellOff className="w-3.5 h-3.5" />}
             <span>
               {osEnabled
                 ? lang === 'ar'
-                  ? 'مُثبّت بإشعارات الجهاز'
-                  : 'Pinned to OS'
+                  ? 'مُثبّت بالإشعارات'
+                  : 'Pinned'
                 : lang === 'ar'
                 ? 'تثبيت بالإشعارات'
-                : 'Pin Notification'}
+                : 'Pin Alert'}
             </span>
           </button>
 
@@ -289,7 +294,7 @@ export const PrayerNotificationBoard: React.FC<PrayerNotificationBoardProps> = (
             type="button"
             onClick={() => setExpanded((e) => !e)}
             aria-label={expanded ? 'Collapse' : 'Expand'}
-            className="w-8 h-8 rounded-full border border-[#0f6b4f]/20 flex items-center justify-center hover:bg-[#0f6b4f]/10"
+            className="w-9 h-9 rounded-xl border border-[#0f6b4f]/15 flex items-center justify-center hover:bg-[#0f6b4f]/10"
           >
             {expanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
           </button>
@@ -298,7 +303,7 @@ export const PrayerNotificationBoard: React.FC<PrayerNotificationBoardProps> = (
             type="button"
             onClick={onHide}
             aria-label={lang === 'ar' ? 'إخفاء اللوحة' : 'Hide board'}
-            className="w-8 h-8 rounded-full border border-[#0f6b4f]/20 flex items-center justify-center hover:bg-red-500/10 hover:text-red-600"
+            className="w-9 h-9 rounded-xl border border-[#0f6b4f]/15 flex items-center justify-center hover:bg-red-500/10 hover:text-red-600"
           >
             <X className="w-4 h-4" />
           </button>
@@ -307,20 +312,26 @@ export const PrayerNotificationBoard: React.FC<PrayerNotificationBoardProps> = (
 
       {/* 5 Prayers Strip + Sound Selector */}
       {expanded && (
-        <div className="px-3 py-2.5 space-y-2">
-          <div className="grid grid-cols-5 gap-1.5 text-center">
+        <div className="p-3.5 space-y-3">
+          <div className="grid grid-cols-5 rounded-2xl overflow-hidden border border-[#0f6b4f]/12 dark:border-[#c9a44c]/18 bg-[#f7f3ea]/65 dark:bg-[#0b1411]/65 divide-x rtl:divide-x-reverse divide-[#0f6b4f]/10 dark:divide-[#c9a44c]/12 text-center">
             {items.map((p) => {
               const isNext = schedule.nextPrayerName === p.key;
               return (
                 <div
                   key={p.key}
-                  className={`rounded-xl py-1.5 px-1 transition-colors ${
+                  className={`py-2.5 px-1 transition-colors relative ${
                     isNext
-                      ? 'bg-[#0f6b4f] text-white shadow-xs'
-                      : 'bg-[#f7f3ea]/70 dark:bg-[#0b1411]/70 text-[#17211d] dark:text-[#ede7da]'
+                      ? 'bg-[#0f6b4f] text-white'
+                      : 'text-[#17211d] dark:text-[#ede7da]'
                   }`}
                 >
-                  <p className={`text-[10px] font-bold truncate ${isNext ? 'text-[#f7f3ea]' : 'text-[#5c6862] dark:text-[#98a69f]'}`}>
+                  {isNext && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute top-1.5 end-1.5 w-1.5 h-1.5 rounded-full bg-[#c9a44c]"
+                    />
+                  )}
+                  <p className={`text-[10px] font-bold truncate ${isNext ? 'text-[#f4e6c2]' : 'text-[#5c6862] dark:text-[#98a69f]'}`}>
                     {p.label}
                   </p>
                   <p className="font-mono text-[11px] sm:text-xs font-bold tabular-nums mt-0.5">
@@ -331,12 +342,12 @@ export const PrayerNotificationBoard: React.FC<PrayerNotificationBoardProps> = (
             })}
           </div>
 
-          <div className="pt-2 border-t border-[#0f6b4f]/10">
+          <div className="pt-2.5 border-t border-[#0f6b4f]/10 dark:border-[#c9a44c]/15">
             <AthanSoundManager lang={lang} compact />
           </div>
 
           {/* Compact Background Scheduling & Keep-Alive Strip */}
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-[#0f6b4f]/10 text-[11px]">
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#0f6b4f]/10 dark:border-[#c9a44c]/15 text-[11px]">
             <span className="text-[#5c6862] dark:text-[#98a69f]">
               {bgInfo.isNative
                 ? lang === 'ar'
@@ -344,7 +355,7 @@ export const PrayerNotificationBoard: React.FC<PrayerNotificationBoardProps> = (
                   : `Native Android Alarms: ${bgInfo.scheduledCount} scheduled`
                 : bgInfo.scheduledCount > 0
                 ? lang === 'ar'
-                  ? `مجدول بالخلفية (${bgInfo.scheduledCount}) · اضغط للإبقاء نشطاً وقت القفل`
+                  ? `مجدول بالخلفية (${bgInfo.scheduledCount}) · فعّل البقاء نشطاً وقت قفل الشاشة`
                   : `Background synced (${bgInfo.scheduledCount}) · Keep alive on lockscreen`
                 : lang === 'ar'
                 ? 'فعّل الإشعارات أو الصوت لجدولة الأذان تلقائياً'
@@ -354,7 +365,7 @@ export const PrayerNotificationBoard: React.FC<PrayerNotificationBoardProps> = (
               <button
                 type="button"
                 onClick={() => void handleToggleKeepAlive()}
-                className={`px-2.5 py-1 rounded-full font-bold transition-colors border ${
+                className={`min-h-[32px] px-3 rounded-xl font-bold transition-colors border ${
                   keepAliveOn
                     ? 'bg-[#0f6b4f] border-[#0f6b4f] text-white'
                     : 'bg-[#f7f3ea] dark:bg-[#0b1411] border-[#0f6b4f]/20 text-[#0f6b4f] dark:text-[#c9a44c]'
@@ -374,7 +385,7 @@ export const PrayerNotificationBoard: React.FC<PrayerNotificationBoardProps> = (
       )}
 
       {permNotice && (
-        <div className="px-4 py-2 bg-amber-500/12 border-t border-amber-500/25 text-[11px] text-amber-800 dark:text-amber-300">
+        <div className="px-4 py-2.5 bg-amber-500/12 border-t border-amber-500/25 text-[11px] text-amber-800 dark:text-amber-300">
           {permNotice}
         </div>
       )}

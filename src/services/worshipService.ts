@@ -1,3 +1,4 @@
+import { Capacitor } from '@capacitor/core';
 import { CalculationMethod, Coordinates, PrayerTimes, Qibla } from 'adhan';
 import { AdhkarItem, Language } from '../types/nour';
 
@@ -33,7 +34,7 @@ export interface SavedLocation {
   lat: number;
   lng: number;
   method: PrayerMethodKey;
-  source: 'preset' | 'gps' | 'search';
+  source: 'preset' | 'gps' | 'search' | 'auto_ip';
   accuracyMeters?: number;
   updatedAt: string;
 }
@@ -158,6 +159,14 @@ export function loadSavedLocation(): SavedLocation {
     source: 'preset',
     updatedAt: new Date().toISOString(),
   };
+}
+
+export function hasSavedUserLocation(): boolean {
+  try {
+    return Boolean(localStorage.getItem(LOCATION_STORAGE_KEY));
+  } catch {
+    return false;
+  }
 }
 
 export function saveUserLocation(loc: SavedLocation): void {
@@ -321,6 +330,213 @@ export function detectHighAccuracyGps(): Promise<{
       }
     );
   });
+}
+
+async function fetchJsonWithTimeout<T>(url: string, timeoutMs = 4500): Promise<T | null> {
+  if (typeof fetch !== 'function') return null;
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = controller && typeof window !== 'undefined' ? window.setTimeout(() => controller.abort(), timeoutMs) : null;
+  try {
+    const res = await fetch(url, {
+      headers: { Accept: 'application/json' },
+      signal: controller ? controller.signal : undefined,
+    });
+    if (!res.ok) return null;
+    return (await res.json()) as T;
+  } catch {
+    return null;
+  } finally {
+    if (timer !== null && typeof window !== 'undefined') {
+      window.clearTimeout(timer);
+    }
+  }
+}
+
+export async function detectLocationViaIp(lang: Language): Promise<SavedLocation | null> {
+  interface GeoJsRes {
+    latitude?: string | number;
+    longitude?: string | number;
+    city?: string;
+    country?: string;
+    country_code?: string;
+  }
+  interface IpApiRes {
+    latitude?: number;
+    longitude?: number;
+    city?: string;
+    country_name?: string;
+    country_code?: string;
+  }
+
+  let lat = NaN;
+  let lng = NaN;
+  let city = '';
+  let country = '';
+  let countryCode = '';
+
+  const geojs = await fetchJsonWithTimeout<GeoJsRes>('https://get.geojs.io/v1/ip/geo.json', 4500);
+  if (geojs) {
+    lat = Number(geojs.latitude);
+    lng = Number(geojs.longitude);
+    city = (geojs.city || '').trim();
+    country = (geojs.country || '').trim();
+    countryCode = (geojs.country_code || '').trim();
+  }
+
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+    const ipapi = await fetchJsonWithTimeout<IpApiRes>('https://ipapi.co/json/', 4500);
+    if (ipapi) {
+      lat = Number(ipapi.latitude);
+      lng = Number(ipapi.longitude);
+      city = (ipapi.city || '').trim();
+      country = (ipapi.country_name || '').trim();
+      countryCode = (ipapi.country_code || '').trim();
+    }
+  }
+
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+    return null;
+  }
+
+  // Try localized place name via reverse geocoding when language is Arabic (or if city was empty)
+  let labelAr = [city, country].filter(Boolean).join('، ') || `${lat.toFixed(2)}°, ${lng.toFixed(2)}°`;
+  let labelEn = [city, country].filter(Boolean).join(', ') || `${lat.toFixed(2)}°, ${lng.toFixed(2)}°`;
+  let method = inferMethodFromCountryCode(countryCode);
+
+  if (lang === 'ar' || !city) {
+    try {
+      const geo = await reverseGeocodeCoords(lat, lng, lang);
+      if (geo.labelAr) labelAr = geo.labelAr;
+      if (geo.labelEn) labelEn = geo.labelEn;
+      if (geo.method) method = geo.method;
+    } catch {
+      // Keep IP-derived place label & method
+    }
+  }
+
+  return {
+    labelAr,
+    labelEn,
+    lat,
+    lng,
+    method,
+    source: 'auto_ip',
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+let activeAutoDetectPromise: Promise<SavedLocation | null> | null = null;
+const AUTO_LOC_REFRESH_MS = 6 * 60 * 60 * 1000;
+const AUTO_GPS_PROMPTED_SESSION_KEY = 'nour_auto_gps_attempted_v1';
+
+/**
+ * Automatically detects the user's location at startup without overriding explicit manual choices.
+ * Strategy:
+ * 1. Respect manual 'preset' or 'search' selections untouched.
+ * 2. Use high-accuracy GPS automatically when permission is already granted (or on native APK).
+ * 3. Provide instant silent IP-based geolocation on first launch or stale auto locations.
+ */
+export async function autoDetectUserLocationOnStartup(lang: Language): Promise<SavedLocation | null> {
+  if (typeof window === 'undefined') return null;
+  if (activeAutoDetectPromise) return activeAutoDetectPromise;
+
+  activeAutoDetectPromise = (async () => {
+    try {
+      let existing: SavedLocation | null = null;
+      try {
+        const raw = localStorage.getItem(LOCATION_STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw) as SavedLocation;
+          if (Number.isFinite(parsed?.lat) && Number.isFinite(parsed?.lng)) {
+            existing = parsed;
+          }
+        }
+      } catch {
+        existing = null;
+      }
+
+      // Never overwrite an explicit city preset or manual search chosen by the user
+      if (existing && (existing.source === 'preset' || existing.source === 'search')) {
+        return null;
+      }
+
+      const ageMs = existing?.updatedAt ? Date.now() - Date.parse(existing.updatedAt) : Infinity;
+      const isFreshGps = existing?.source === 'gps' && Number.isFinite(ageMs) && ageMs < AUTO_LOC_REFRESH_MS;
+      if (isFreshGps) {
+        return null;
+      }
+
+      let permState: PermissionState | 'unknown' = 'unknown';
+      if (navigator.permissions?.query) {
+        try {
+          const status = await navigator.permissions.query({ name: 'geolocation' });
+          permState = status.state;
+        } catch {
+          permState = 'unknown';
+        }
+      }
+
+      const tryGpsAndSave = async (): Promise<SavedLocation | null> => {
+        try {
+          const fix = await detectHighAccuracyGps();
+          const geo = await reverseGeocodeCoords(fix.lat, fix.lng, lang);
+          const loc: SavedLocation = {
+            labelAr: geo.labelAr,
+            labelEn: geo.labelEn,
+            lat: fix.lat,
+            lng: fix.lng,
+            method: geo.method,
+            source: 'gps',
+            accuracyMeters: fix.accuracy,
+            updatedAt: new Date().toISOString(),
+          };
+          saveUserLocation(loc);
+          return loc;
+        } catch {
+          return null;
+        }
+      };
+
+      // If GPS permission is already granted (or running on native Android), refresh silently via GPS first
+      if (permState === 'granted' || Capacitor.isNativePlatform()) {
+        const gpsLoc = await tryGpsAndSave();
+        if (gpsLoc) return gpsLoc;
+      }
+
+      // Fast IP-based geolocation fallback when no fresh location is saved
+      let autoResult: SavedLocation | null = null;
+      if (!existing || !Number.isFinite(ageMs) || ageMs >= AUTO_LOC_REFRESH_MS) {
+        const ipLoc = await detectLocationViaIp(lang);
+        if (ipLoc) {
+          saveUserLocation(ipLoc);
+          autoResult = ipLoc;
+        }
+      }
+
+      // On very first launch when browser hasn't been asked yet, request GPS once cleanly in background
+      if (!existing && permState === 'prompt' && typeof navigator !== 'undefined' && navigator.geolocation) {
+        let alreadyAttempted = false;
+        try {
+          alreadyAttempted = sessionStorage.getItem(AUTO_GPS_PROMPTED_SESSION_KEY) === '1';
+          if (!alreadyAttempted) {
+            sessionStorage.setItem(AUTO_GPS_PROMPTED_SESSION_KEY, '1');
+          }
+        } catch {
+          // ignore sessionStorage failure
+        }
+        if (!alreadyAttempted) {
+          const gpsLoc = await tryGpsAndSave();
+          if (gpsLoc) return gpsLoc;
+        }
+      }
+
+      return autoResult;
+    } finally {
+      activeAutoDetectPromise = null;
+    }
+  })();
+
+  return activeAutoDetectPromise;
 }
 
 export interface CalculatedPrayers {

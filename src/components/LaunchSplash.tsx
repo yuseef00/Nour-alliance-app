@@ -87,24 +87,17 @@ export const LaunchSplash: React.FC<LaunchSplashProps> = ({ lang, navIcons, cust
             transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
             className="relative mb-6 flex items-center justify-center"
           >
-            {/* Outer delicate gold ring */}
-            <div
-              aria-hidden="true"
-              className="absolute -inset-3 rounded-full border border-[#c9a44c]/40"
-            />
-            <div className="w-32 h-32 sm:w-36 sm:h-36 rounded-full overflow-hidden border-2 border-[#c9a44c]/85 bg-[#fdfaf3] p-2.5 shadow-[0_24px_60px_-14px_rgba(0,0,0,0.55)] flex items-center justify-center">
-              {!logoFailed && logoSlot.src ? (
-                <img
-                  src={logoSlot.src}
-                  alt={isAr ? 'شعار نور للقرآن الكريم' : 'Nour Quran Companion Logo'}
-                  referrerPolicy="no-referrer"
-                  onError={() => setLogoFailed(true)}
-                  className="w-full h-full object-contain"
-                />
-              ) : (
-                <span className="font-quran text-4xl font-bold text-[#0f6b4f]">نور</span>
-              )}
-            </div>
+            {!logoFailed && logoSlot.src ? (
+              <img
+                src={logoSlot.src}
+                alt={isAr ? 'شعار نور للقرآن الكريم' : 'Nour Quran Companion Logo'}
+                referrerPolicy="no-referrer"
+                onError={() => setLogoFailed(true)}
+                className="w-36 h-36 sm:w-40 sm:h-40 object-contain drop-shadow-[0_0_24px_rgba(253,250,243,0.4)]"
+              />
+            ) : (
+              <span className="font-quran text-5xl font-bold text-[#f7f3ea]">نور</span>
+            )}
           </motion.div>
         )}
 
