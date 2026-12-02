@@ -246,3 +246,52 @@
   background: rgba(216, 181, 95, 0.24);
 }
 
+/* Official Nour A4 Stationery Print Rules (Admin Dashboard Studio Only) */
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 0;
+  }
+
+  html,
+  body {
+    background: #ffffff !important;
+    color: #17211d !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    width: 210mm !important;
+    height: auto !important;
+    overflow: visible !important;
+    color-scheme: light !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  .nour-no-print {
+    display: none !important;
+  }
+
+  .nour-admin-shell,
+  .nour-admin-main,
+  .nour-print-container {
+    background: transparent !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    max-width: none !important;
+    width: 100% !important;
+    min-height: 0 !important;
+    display: block !important;
+    box-shadow: none !important;
+  }
+
+  .nour-a4-sheet {
+    width: 210mm !important;
+    min-height: 297mm !important;
+    max-width: none !important;
+    margin: 0 !important;
+    box-shadow: none !important;
+    border-radius: 0 !important;
+    transform: none !important;
+    page-break-after: auto;
+  }
+}

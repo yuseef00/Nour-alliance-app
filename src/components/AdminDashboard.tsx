@@ -123,6 +123,7 @@ import { ReciterAvatar } from './ReciterAvatar';
 import { getTicketCategoryLabel, getTicketStatusMeta } from './SupportTicketsPanel';
 import { formatNumber } from '../i18n/translations';
 import { GoogleBrandIcon } from './GoogleBrandIcon';
+import { AdminStationeryStudio } from './AdminStationeryStudio';
 
 interface AdminDashboardProps {
   lang: Language;
@@ -142,6 +143,7 @@ type AdminTab =
   | 'reciters'
   | 'appearance'
   | 'navIcons'
+  | 'stationery'
   | 'support'
   | 'admins';
 type TimeframeFilter = 'today' | '7d' | 'all';
@@ -1718,6 +1720,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     { id: 'reciters', labelAr: 'صور القراء', labelEn: 'Reciter Photos' },
     { id: 'appearance', labelAr: 'خلفية التطبيق', labelEn: 'Appearance' },
     { id: 'navIcons', labelAr: 'أيقونات شريط التنقل', labelEn: 'Nav Icons' },
+    { id: 'stationery', labelAr: 'قالب الورقة والطباعة', labelEn: 'Official Stationery' },
     {
       id: 'support',
       labelAr: openSupportCount > 0 ? `تذاكر الدعم (${openSupportCount})` : 'تذاكر الدعم',
@@ -1727,8 +1730,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   ];
 
   return (
-    <div className="min-h-screen bg-[#f7f3ea] dark:bg-[#0b1411] text-[#17211d] dark:text-[#ede7da] geometric-pattern relative">
-      <header className="sticky top-0 z-30 crystal-nav border-b border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 px-4 sm:px-6 lg:px-8 py-3.5">
+    <div className="min-h-screen bg-[#f7f3ea] dark:bg-[#0b1411] text-[#17211d] dark:text-[#ede7da] geometric-pattern relative nour-admin-shell">
+      <header className="sticky top-0 z-30 crystal-nav border-b border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 px-4 sm:px-6 lg:px-8 py-3.5 nour-no-print">
         <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-full bg-[#0f6b4f] text-[#c9a44c] border border-[#c9a44c]/50 flex items-center justify-center">
@@ -1776,15 +1779,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         </div>
       </header>
 
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6 relative z-10">
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6 relative z-10 nour-admin-main">
         {statsError && (
-          <div className="rounded-2xl bg-red-500/10 border border-red-500/30 p-4 text-xs text-red-600 dark:text-red-300">
+          <div className="rounded-2xl bg-red-500/10 border border-red-500/30 p-4 text-xs text-red-600 dark:text-red-300 nour-no-print">
             {statsError}
           </div>
         )}
 
         {/* KPI Summary Cards */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 nour-no-print">
           <div className="rounded-2xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-5 space-y-1">
             <p className="text-xs text-[#5c6862] dark:text-[#98a69f] flex items-center gap-1.5">
               <BarChart3 className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c]" />
@@ -1819,7 +1822,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         </div>
 
         {/* Live Operations Status Strip */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 nour-no-print">
           <button
             type="button"
             onClick={() => setActiveTab('prayerSync')}
@@ -1931,7 +1934,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         </div>
 
         {/* Navigation Tabs */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3 nour-no-print">
           <div className="flex flex-wrap gap-1.5 p-1 rounded-full crystal-card border border-[#0f6b4f]/15">
             {tabs.map((tab) => {
               const active = activeTab === tab.id;
@@ -5054,6 +5057,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </div>
           </div>
         )}
+        {/* TAB: OFFICIAL STATIONERY & CALLIGRAPHY PRINT STUDIO */}
+        {activeTab === 'stationery' && <AdminStationeryStudio lang={lang} />}
       </main>
     </div>
   );
