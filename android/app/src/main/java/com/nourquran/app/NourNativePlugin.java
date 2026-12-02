@@ -7,6 +7,8 @@ import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.hardware.Sensor;
@@ -26,6 +28,7 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
 import java.io.InputStream;
+import java.util.List;
 
 @CapacitorPlugin(name = "NourNative")
 public class NourNativePlugin extends Plugin implements SensorEventListener {
@@ -479,6 +482,46 @@ public class NourNativePlugin extends Plugin implements SensorEventListener {
             if (ctx == null) {
                 call.reject("Android context unavailable");
                 return;
+            }
+            // Bypass Android App Links for our own domain by explicitly targeting an external browser
+            PackageManager pm = ctx.getPackageManager();
+            String myPkg = ctx.getPackageName();
+            if (pm != null) {
+                Intent probe = new Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com"));
+                probe.addCategory(Intent.CATEGORY_BROWSABLE);
+                List<ResolveInfo> browsers = pm.queryIntentActivities(probe, PackageManager.MATCH_ALL);
+                String chosenPkg = null;
+                String[] preferredBrowsers = new String[] {
+                    "com.android.chrome",
+                    "com.chrome.beta",
+                    "com.sec.android.app.sbrowser",
+                    "com.microsoft.emmx",
+                    "org.mozilla.firefox",
+                    "com.opera.browser",
+                    "com.brave.browser"
+                };
+                if (browsers != null) {
+                    for (String pref : preferredBrowsers) {
+                        for (ResolveInfo info : browsers) {
+                            if (info.activityInfo != null && pref.equals(info.activityInfo.packageName) && !myPkg.equals(pref)) {
+                                chosenPkg = pref;
+                                break;
+                            }
+                        }
+                        if (chosenPkg != null) break;
+                    }
+                    if (chosenPkg == null) {
+                        for (ResolveInfo info : browsers) {
+                            if (info.activityInfo != null && !myPkg.equals(info.activityInfo.packageName)) {
+                                chosenPkg = info.activityInfo.packageName;
+                                break;
+                            }
+                        }
+                    }
+                }
+                if (chosenPkg != null) {
+                    viewIntent.setPackage(chosenPkg);
+                }
             }
             ctx.startActivity(viewIntent);
             call.resolve();

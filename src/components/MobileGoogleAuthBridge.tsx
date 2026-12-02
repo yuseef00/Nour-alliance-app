@@ -45,7 +45,7 @@ export const MobileGoogleAuthBridge: React.FC = () => {
           const link = extractGoogleOAuthRedirectUrl(res);
           if (link) {
             setDeepLinkUrl(link);
-            window.location.href = link;
+            window.location.href = buildAndroidIntentUrl(link);
             return;
           }
         }
@@ -82,7 +82,7 @@ export const MobileGoogleAuthBridge: React.FC = () => {
         return;
       }
       setDeepLinkUrl(link);
-      window.location.href = link;
+      window.location.href = buildAndroidIntentUrl(link);
     } catch (err: unknown) {
       const code = (err as { code?: string })?.code || '';
       const msg = err instanceof Error ? err.message : String(err);

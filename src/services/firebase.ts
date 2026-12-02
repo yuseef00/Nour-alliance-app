@@ -725,8 +725,8 @@ export function mapFirebaseAuthError(err: unknown, lang: Language): string {
   }
   if (code === 'auth/operation-not-allowed' || msg.includes('operation-not-allowed')) {
     return lang === 'ar'
-      ? 'تسجيل الحساب بالبريد غير مفعّل بعد في Firebase Console (Authentication ← Sign-in method ← Email/Password). يمكنك المتابعة عبر Google أو كضيف الآن.'
-      : 'Email/Password sign-up is not enabled yet in Firebase Console (Authentication -> Sign-in method -> Email/Password). You can use Google or Continue as Guest.';
+      ? 'طريقة تسجيل الدخول هذه غير مفعّلة بعد في Firebase Console (Authentication ← Sign-in method ← تفعيل Google والبريد الإلكتروني).'
+      : 'This sign-in provider is not enabled yet in Firebase Console (Authentication -> Sign-in method -> Enable Google & Email/Password).';
   }
   if (code === 'auth/email-already-in-use' || msg.includes('email-already-in-use')) {
     return lang === 'ar'

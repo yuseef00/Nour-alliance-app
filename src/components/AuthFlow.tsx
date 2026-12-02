@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { Capacitor } from '@capacitor/core';
 import { motion, AnimatePresence } from 'motion/react';
 import { ArrowLeft, ArrowRight, Check, Eye, EyeOff, Globe, Loader2, MailCheck, Moon, ShieldCheck, Sun } from 'lucide-react';
 import { AuthStage, CustomIconRecord, Language, NavIconsConfig, ThemeMode } from '../types/nour';
@@ -229,7 +230,16 @@ export const AuthFlow: React.FC<AuthFlowProps> = ({
     setFeedback(null);
     setGoogleBusy(true);
     try {
-      await signInGoogle(lang);
+      const cred = await signInGoogle(lang);
+      if (Capacitor.isNativePlatform() && !cred) {
+        setFeedback({
+          type: 'info',
+          text:
+            lang === 'ar'
+              ? 'تم فتح المتصفح لإكمال تسجيل الدخول بحساب Google، ثم العودة للتطبيق.'
+              : 'Your browser opened to complete Google Sign-In and return to the app.',
+        });
+      }
     } catch (err: unknown) {
       const code = (err as { code?: string })?.code || '';
       const msg = err instanceof Error ? err.message : String(err);

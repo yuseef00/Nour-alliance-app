@@ -324,8 +324,18 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     setAuthNotice(null);
     setGoogleBusy(true);
     try {
-      await signInGoogle(lang);
-      setShowAuthModal(false);
+      const cred = await signInGoogle(lang);
+      if (Capacitor.isNativePlatform() && !cred) {
+        setAuthNotice({
+          type: 'info',
+          text:
+            lang === 'ar'
+              ? 'تم فتح المتصفح لإكمال تسجيل الدخول بحساب Google، ثم ستعود تلقائياً إلى تطبيق نور.'
+              : 'Your browser has opened for Google Sign-In. Complete it there to return automatically to Nour.',
+        });
+      } else {
+        setShowAuthModal(false);
+      }
     } catch (err: unknown) {
       const code = (err as { code?: string })?.code || '';
       const msg = err instanceof Error ? err.message : String(err);
