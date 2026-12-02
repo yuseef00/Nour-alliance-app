@@ -13,15 +13,15 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v5
+        uses: actions/checkout@v4
 
       - name: Setup Node.js
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@v4
         with:
           node-version: '22'
 
       - name: Setup Java 21
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
           java-version: '21'
@@ -37,45 +37,22 @@ jobs:
             npx cap add android
           fi
           mkdir -p android/app/src/main/res/raw android/app/src/main/res/drawable android/app/src/main/res/values
-          if [ -f "public/audio/azan_makkah.mp3" ] && [ ! -f "android/app/src/main/res/raw/azan_makkah.mp3" ]; then
-            cp public/audio/azan_makkah.mp3 android/app/src/main/res/raw/azan_makkah.mp3
-          fi
-          if [ -f "public/audio/azan_madinah.mp3" ] && [ ! -f "android/app/src/main/res/raw/azan_madinah.mp3" ]; then
-            cp public/audio/azan_madinah.mp3 android/app/src/main/res/raw/azan_madinah.mp3
-          fi
-          if [ -f "public/audio/prep_prayer.mp3" ] && [ ! -f "android/app/src/main/res/raw/prep_prayer.mp3" ]; then
-            cp public/audio/prep_prayer.mp3 android/app/src/main/res/raw/prep_prayer.mp3
-          fi
-          if [ -f "public/pwa-192x192.png" ] && [ ! -f "android/app/src/main/res/drawable/ic_stat_nour.png" ]; then
-            cp public/pwa-192x192.png android/app/src/main/res/drawable/ic_stat_nour.png
-          fi
-          if [ -f "android/app/src/main/res/drawable-v24/ic_launcher_foreground.xml" ] && [ -f "src/assets/images/nour_logo.png" ]; then
-            rm -f android/app/src/main/res/drawable-v24/ic_launcher_foreground.xml android/app/src/main/res/drawable/ic_launcher_background.xml
-            rmdir android/app/src/main/res/drawable-v24 2>/dev/null || true
-            printf '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#FDFAF3</color>\n</resources>\n' > android/app/src/main/res/values/ic_launcher_background.xml
-            if ! command -v convert >/dev/null 2>&1; then
-              sudo apt-get update -qq && sudo apt-get install -y -qq imagemagick
+          for audio_file in azan_makkah.mp3 azan_madinah.mp3 prep_prayer.mp3; do
+            if [ -f "public/audio/${audio_file}" ]; then
+              cp "public/audio/${audio_file}" "android/app/src/main/res/raw/${audio_file}"
             fi
-            SRC="src/assets/images/nour_logo.png"
-            BG="#FDFAF3"
-            for spec in "mdpi:108" "hdpi:162" "xhdpi:216" "xxhdpi:324" "xxxhdpi:432"; do
-              dir="${spec%%:*}"; size="${spec##*:}"; logo_size=$((size * 58 / 100))
-              convert "$SRC" -resize "${logo_size}x${logo_size}" -background none -gravity center -extent "${size}x${size}" "android/app/src/main/res/mipmap-${dir}/ic_launcher_foreground.png"
-            done
-            for spec in "mdpi:48" "hdpi:72" "xhdpi:96" "xxhdpi:144" "xxxhdpi:192"; do
-              dir="${spec%%:*}"; size="${spec##*:}"
-              sq_logo=$((size * 86 / 100)); rnd_logo=$((size * 72 / 100)); radius=$((size * 20 / 100))
-              half=$(awk "BEGIN {printf \"%.2f\", ($size - 1) / 2.0}")
-              convert -size "${size}x${size}" xc:none -fill "$BG" -draw "roundrectangle 0,0,$((size-1)),$((size-1)),${radius},${radius}" \( "$SRC" -resize "${sq_logo}x${sq_logo}" \) -gravity center -composite "android/app/src/main/res/mipmap-${dir}/ic_launcher.png"
-              convert -size "${size}x${size}" xc:none -fill "$BG" -draw "circle ${half},${half} ${half},0" \( "$SRC" -resize "${rnd_logo}x${rnd_logo}" \) -gravity center -composite "android/app/src/main/res/mipmap-${dir}/ic_launcher_round.png"
-            done
-            for spec in "drawable:480:320" "drawable-port-mdpi:320:480" "drawable-port-hdpi:480:800" "drawable-port-xhdpi:720:1280" "drawable-port-xxhdpi:960:1600" "drawable-port-xxxhdpi:1280:1920" "drawable-land-mdpi:480:320" "drawable-land-hdpi:800:480" "drawable-land-xhdpi:1280:720" "drawable-land-xxhdpi:1600:960" "drawable-land-xxxhdpi:1920:1280"; do
-              IFS=":" read -r dir w h <<< "$spec"
-              min_dim=$(( w < h ? w : h )); logo_size=$(( min_dim * 48 / 100 ))
-              convert -size "${w}x${h}" "xc:${BG}" \( "$SRC" -resize "${logo_size}x${logo_size}" \) -gravity center -composite "android/app/src/main/res/${dir}/splash.png"
-            done
+          done
+          CI=true npx cap sync android
+
+      - name: Accept Android SDK Licenses & Ensure API 36
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          mkdir -p "${SDK_ROOT}/licenses"
+          SDK_MGR=$(find "${SDK_ROOT}" -name sdkmanager -type f 2>/dev/null | head -n1 || true)
+          if [ -n "$SDK_MGR" ]; then
+            yes | "$SDK_MGR" --licenses >/dev/null 2>&1 || true
+            "$SDK_MGR" --install "platforms;android-36" "build-tools;36.0.0" >/dev/null 2>&1 || true
           fi
-          npx cap sync android
 
       - name: Configure Android Release Signing Keystore
         env:
@@ -85,10 +62,22 @@ jobs:
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           KS_PATH="${{ runner.temp }}/nour-release.jks"
-          if [ -n "$KEYSTORE_BASE64" ]; then
-            echo "$KEYSTORE_BASE64" | base64 -d > "$KS_PATH"
+          if [ -n "${KEYSTORE_BASE64}" ]; then
+            printf '%s' "${KEYSTORE_BASE64}" | tr -d '[:space:]' | base64 -d > "$KS_PATH"
+            if [ ! -s "$KS_PATH" ]; then
+              echo "::error::Decoded ANDROID_KEYSTORE_BASE64 is empty or invalid."
+              exit 1
+            fi
             PASS="${KEYSTORE_PASSWORD}"
-            ALIAS="${KEY_ALIAS:-nour}"
+            if [ -z "$PASS" ]; then
+              echo "::error::ANDROID_KEYSTORE_PASSWORD secret is required when ANDROID_KEYSTORE_BASE64 is set."
+              exit 1
+            fi
+            ALIAS="${KEY_ALIAS:-}"
+            if [ -z "$ALIAS" ]; then
+              ALIAS=$(keytool -list -keystore "$KS_PATH" -storepass "$PASS" 2>/dev/null | awk -F',' '/PrivateKeyEntry/{print $1; exit}' | xargs || true)
+              ALIAS="${ALIAS:-nour}"
+            fi
             KPASS="${KEY_PASSWORD:-$PASS}"
             SIGN_SOURCE="GitHub Secret Keystore"
           else
@@ -105,10 +94,15 @@ jobs:
               -storepass "$PASS" \
               -keypass "$KPASS" \
               -dname "CN=yuseef.tel, OU=Nour Quran, O=Nour, L=Makkah, C=SA"
-            SIGN_SOURCE="Auto-generated Signing Key (Add ANDROID_KEYSTORE_BASE64 secret for consistent store updates)"
+            SIGN_SOURCE="Auto-generated Signing Key (Add ANDROID_KEYSTORE_BASE64 secret for consistent updates)"
           fi
 
-          SHA256_CERT=$(keytool -list -v -keystore "$KS_PATH" -storepass "$PASS" -alias "$ALIAS" | grep -i "SHA256:" | head -n1 | sed 's/.*SHA256: *//')
+          SHA256_CERT=$(keytool -list -v -keystore "$KS_PATH" -storepass "$PASS" -alias "$ALIAS" 2>/dev/null | grep -i "SHA256:" | head -n1 | sed 's/.*SHA256: *//' || true)
+          if [ -z "$SHA256_CERT" ]; then
+            echo "::error::Could not read certificate alias '${ALIAS}' from keystore. Check ANDROID_KEYSTORE_PASSWORD and ANDROID_KEY_ALIAS secrets."
+            exit 1
+          fi
+
           echo "NOUR_KEYSTORE_PATH=$KS_PATH" >> "$GITHUB_ENV"
           echo "NOUR_KEYSTORE_PASSWORD=$PASS" >> "$GITHUB_ENV"
           echo "NOUR_KEY_ALIAS=$ALIAS" >> "$GITHUB_ENV"
@@ -121,11 +115,12 @@ jobs:
         run: |
           cd android
           chmod +x gradlew
-          ./gradlew assembleRelease --no-daemon
+          ./gradlew assembleRelease --no-daemon --stacktrace
 
           RELEASE_DIR="app/build/outputs/apk/release"
           if [ ! -f "$RELEASE_DIR/app-release.apk" ] && [ -f "$RELEASE_DIR/app-release-unsigned.apk" ]; then
-            BUILD_TOOLS=$(ls -d "${ANDROID_HOME}/build-tools/"* | sort -V | tail -n1)
+            SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+            BUILD_TOOLS=$(ls -d "${SDK_ROOT}/build-tools/"* | sort -V | tail -n1)
             "$BUILD_TOOLS/zipalign" -f -p 4 "$RELEASE_DIR/app-release-unsigned.apk" "$RELEASE_DIR/app-release-aligned.apk"
             "$BUILD_TOOLS/apksigner" sign \
               --ks "$NOUR_KEYSTORE_PATH" \
@@ -136,6 +131,7 @@ jobs:
               "$RELEASE_DIR/app-release-aligned.apk"
             rm -f "$RELEASE_DIR/app-release-aligned.apk"
           fi
+          ls -lh "$RELEASE_DIR/app-release.apk"
 
       - name: Write Build Summary
         run: |
@@ -155,4 +151,5 @@ jobs:
         with:
           name: nour-android-release-apk
           path: android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
           retention-days: 30
