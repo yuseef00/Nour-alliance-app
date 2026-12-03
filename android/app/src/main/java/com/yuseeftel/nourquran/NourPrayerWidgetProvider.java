@@ -1,4 +1,4 @@
-package com.nourquran.app;
+package com.yuseeftel.nourquran;
 
 import android.app.PendingIntent;
 import android.appwidget.AppWidgetManager;

@@ -139,7 +139,7 @@ jobs:
           APK_SIZE=$(du -h "$APK_PATH" | cut -f1)
           {
             echo "### تطبيق نور — حزمة أندرويد الرسمية (Signed Release APK)"
-            echo "- **اسم الحزمة:** \`com.nourquran.app\`"
+            echo "- **اسم الحزمة:** \`com.yuseeftel.nourquran\`"
             echo "- **رقم الإصدار (versionCode):** \`${NOUR_VERSION_CODE}\`"
             echo "- **حجم الملف:** \`${APK_SIZE}\`"
             echo "- **مصدر التوقيع:** ${SIGN_SOURCE}"

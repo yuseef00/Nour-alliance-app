@@ -14,7 +14,7 @@ const SPLASH_EMBLEM = '/src/assets/images/nour_logo.png';
 
 function buildAndroidIntentUrl(deepLink: string): string {
   const withoutScheme = deepLink.replace(/^nourapp:\/\//i, '').replace('#', '?');
-  return `intent://${withoutScheme}#Intent;scheme=nourapp;package=com.nourquran.app;end`;
+  return `intent://${withoutScheme}#Intent;scheme=nourapp;package=com.yuseeftel.nourquran;end`;
 }
 
 export const MobileGoogleAuthBridge: React.FC = () => {

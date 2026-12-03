@@ -1818,7 +1818,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   <span className="flex flex-col text-start">
                     <span>{lang === 'ar' ? 'عن تطبيق نور' : 'About Nour'}</span>
                     <span className="text-[10px] font-normal text-[#5c6862] dark:text-[#98a69f]" dir="ltr">
-                      yuseef.tel · com.nourquran.app
+                      yuseef.tel · com.yuseeftel.nourquran
                     </span>
                   </span>
                 </span>

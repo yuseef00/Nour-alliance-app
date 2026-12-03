@@ -143,7 +143,7 @@ export const PrivacyPolicyView: React.FC<PrivacyPolicyViewProps> = ({ lang, onNa
               <span className="font-bold text-[#0f6b4f] dark:text-[#c9a44c]">
                 {lang === 'ar' ? 'معرّف الحزمة (Package ID): ' : 'Android Package ID: '}
               </span>
-              <span dir="ltr" className="font-mono">com.nourquran.app</span>
+              <span dir="ltr" className="font-mono">com.yuseeftel.nourquran</span>
             </p>
             <p>
               <span className="font-bold text-[#0f6b4f] dark:text-[#c9a44c]">

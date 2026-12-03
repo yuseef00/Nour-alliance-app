@@ -3636,7 +3636,7 @@ function NourRoot() {
               </p>
               <p className="text-[11px] opacity-85" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
                 {lang === 'ar' ? 'المطور الرسمي: ' : 'Developer: '}
-                <bdi dir="ltr">yuseef.tel · com.nourquran.app · ywsfkrt300@gmail.com</bdi>
+                <bdi dir="ltr">yuseef.tel · com.yuseeftel.nourquran · ywsfkrt300@gmail.com</bdi>
               </p>
             </div>
             <nav aria-label={lang === 'ar' ? 'روابط سريعة' : 'Quick Links'} className="flex flex-wrap items-center gap-3">

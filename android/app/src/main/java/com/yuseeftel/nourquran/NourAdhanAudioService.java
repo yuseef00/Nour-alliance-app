@@ -1,4 +1,4 @@
-package com.nourquran.app;
+package com.yuseeftel.nourquran;
 
 import android.app.Notification;
 import android.app.NotificationChannel;
@@ -26,8 +26,8 @@ public class NourAdhanAudioService extends Service implements SensorEventListene
     public static final String CHANNEL_ID = "nour_adhan_overlay_alarm";
     public static final int NOTIFICATION_ID = 995;
 
-    public static final String ACTION_START = "com.nourquran.app.ADHAN_OVERLAY_START";
-    public static final String ACTION_STOP = "com.nourquran.app.ADHAN_OVERLAY_STOP";
+    public static final String ACTION_START = "com.yuseeftel.nourquran.ADHAN_OVERLAY_START";
+    public static final String ACTION_STOP = "com.yuseeftel.nourquran.ADHAN_OVERLAY_STOP";
     public static final String EXTRA_SOUND_KEY = "extra_sound_key";
 
     private MediaPlayer mediaPlayer;

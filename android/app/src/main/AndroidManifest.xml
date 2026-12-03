@@ -68,7 +68,7 @@
             android:name=".NourAdhanAlarmReceiver"
             android:exported="true">
             <intent-filter>
-                <action android:name="com.nourquran.app.ACTION_FIRE_ADHAN_OVERLAY" />
+                <action android:name="com.yuseeftel.nourquran.ACTION_FIRE_ADHAN_OVERLAY" />
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.TIME_SET" />
                 <action android:name="android.intent.action.TIMEZONE_CHANGED" />
@@ -90,13 +90,13 @@
         </receiver>
 
         <meta-data
-            android:name="com.nourquran.app.developer"
+            android:name="com.yuseeftel.nourquran.developer"
             android:value="@string/developer_name" />
         <meta-data
-            android:name="com.nourquran.app.developer_email"
+            android:name="com.yuseeftel.nourquran.developer_email"
             android:value="@string/developer_email" />
         <meta-data
-            android:name="com.nourquran.app.official_website"
+            android:name="com.yuseeftel.nourquran.official_website"
             android:value="@string/official_website" />
     </application>
 

@@ -79,7 +79,7 @@ export const AppDownloadPage: React.FC<AppDownloadPageProps> = ({
                 {lang === 'ar' ? 'الحزمة' : 'Package'}
               </p>
               <p className="font-mono text-[11px] font-bold truncate" dir="ltr">
-                com.nourquran.app
+                com.yuseeftel.nourquran
               </p>
             </div>
             <div>

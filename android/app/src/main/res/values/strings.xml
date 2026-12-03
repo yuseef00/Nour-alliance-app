@@ -2,8 +2,8 @@
 <resources>
     <string name="app_name">نور</string>
     <string name="title_activity_main">نور</string>
-    <string name="package_name">com.nourquran.app</string>
-    <string name="custom_url_scheme">com.nourquran.app</string>
+    <string name="package_name">com.yuseeftel.nourquran</string>
+    <string name="custom_url_scheme">com.yuseeftel.nourquran</string>
     <string name="prayer_widget_name">مواقيت الصلاة — نور</string>
     <string name="developer_name">yuseef.tel</string>
     <string name="developer_email">ywsfkrt300@gmail.com</string>

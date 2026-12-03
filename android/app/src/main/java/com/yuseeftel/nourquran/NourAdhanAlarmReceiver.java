@@ -1,4 +1,4 @@
-package com.nourquran.app;
+package com.yuseeftel.nourquran;
 
 import android.app.AlarmManager;
 import android.app.PendingIntent;
@@ -15,7 +15,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 public class NourAdhanAlarmReceiver extends BroadcastReceiver {
-    public static final String ACTION_FIRE_ADHAN_OVERLAY = "com.nourquran.app.ACTION_FIRE_ADHAN_OVERLAY";
+    public static final String ACTION_FIRE_ADHAN_OVERLAY = "com.yuseeftel.nourquran.ACTION_FIRE_ADHAN_OVERLAY";
     private static final String PREFS_NAME = "nour_adhan_overlay_prefs";
     private static final String KEY_ALARMS_JSON = "alarms_json";
     private static final String KEY_FLIP_ENABLED = "flip_enabled";
