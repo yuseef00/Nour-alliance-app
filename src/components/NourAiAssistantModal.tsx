@@ -4,8 +4,10 @@ import {
   ArrowLeft,
   ArrowRight,
   BookHeart,
+  Check,
   CheckCircle2,
   Coins,
+  Copy,
   ExternalLink,
   LifeBuoy,
   Loader2,
@@ -32,7 +34,8 @@ import {
 import { createSupportTicket, mapFirebaseAuthError, signInGoogle } from '../services/firebase';
 import { formatNumber } from '../i18n/translations';
 import { GoogleBrandIcon } from './GoogleBrandIcon';
-import { TICKET_CATEGORIES } from './SupportTicketsPanel';
+import { TICKET_CATEGORIES, TicketCategoryIcon } from './SupportTicketsPanel';
+import assistantEmblemUrl from '../assets/images/nour_assistant_emblem_1796313688451.jpg';
 
 interface NourAiAssistantModalProps {
   open: boolean;
@@ -179,6 +182,45 @@ function parseAssistantMessage(rawText: string): {
   };
 }
 
+const AssistantAvatar: React.FC<{
+  size?: 'sm' | 'md' | 'lg';
+  isSupport?: boolean;
+  altText: string;
+}> = ({ size = 'md', isSupport = false, altText }) => {
+  const [imgFailed, setImgFailed] = useState(false);
+  const sizeClass =
+    size === 'lg' ? 'w-16 h-16 rounded-2xl' : size === 'sm' ? 'w-8 h-8 rounded-xl' : 'w-11 h-11 rounded-2xl';
+  const iconClass = size === 'lg' ? 'w-7 h-7' : size === 'sm' ? 'w-4 h-4' : 'w-5 h-5';
+
+  if (isSupport) {
+    return (
+      <div
+        className={`${sizeClass} bg-[#0f6b4f]/25 border border-[#c9a44c]/65 flex items-center justify-center shrink-0 shadow-xs`}
+      >
+        <LifeBuoy className={`${iconClass} text-[#c9a44c]`} />
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className={`${sizeClass} bg-[#0a4431] border border-[#c9a44c]/65 flex items-center justify-center shrink-0 overflow-hidden shadow-xs`}
+    >
+      {!imgFailed ? (
+        <img
+          src={assistantEmblemUrl}
+          alt={altText}
+          referrerPolicy="no-referrer"
+          onError={() => setImgFailed(true)}
+          className="w-full h-full object-cover"
+        />
+      ) : (
+        <Sparkles className={`${iconClass} text-[#c9a44c]`} />
+      )}
+    </div>
+  );
+};
+
 export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
   open,
   lang,
@@ -199,6 +241,7 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
   const [input, setInput] = useState('');
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
   const listEndRef = useRef<HTMLDivElement | null>(null);
 
   // Inline Quick Support Ticket Form (0 AI point cost)
@@ -253,17 +296,18 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
 
   if (!open) return null;
 
+  const isAr = lang === 'ar';
   const activeModeMeta = MODE_OPTIONS.find((m) => m.id === mode) || MODE_OPTIONS[0];
   const hasEnoughPoints = quota.pointsRemaining >= quota.costPerRequest;
-  const pctRemaining = Math.round((quota.pointsRemaining / Math.max(1, quota.dailyLimit)) * 100);
   const cooldownLabel = formatCooldownRemaining(quota.resetAtIso, nowTickMs, lang);
+  const cleanUserName = userName && userName !== 'ضيف نور' && userName !== 'Nour Guest' ? userName.trim() : '';
 
   const handleSubmit = async (overrideQuestion?: string) => {
     const q = (overrideQuestion ?? input).trim();
     if (!q || sending) return;
     if (!hasEnoughPoints) {
       setErrorMsg(
-        lang === 'ar'
+        isAr
           ? 'نفد رصيدك (١٠ نقاط كحد أقصى). لا يتجدد الرصيد بتسجيل الدخول، ويتجدد تلقائياً إلى ١٠ نقاط بعد مرور ١٧ ساعة من آخر استهلاك.'
           : 'Your 10-point balance is exhausted. Points never reset on re-login and reset strictly 17 hours after last consumption.'
       );
@@ -308,10 +352,22 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
       if (typed.quota) setQuota(normalizeQuotaStatus(typed.quota));
       setErrorMsg(
         typed.message ||
-          (lang === 'ar' ? 'حدث خطأ أثناء التواصل مع المساعد.' : 'Error contacting assistant.')
+          (isAr ? 'حدث خطأ أثناء التواصل مع المساعد.' : 'Error contacting assistant.')
       );
     } finally {
       setSending(false);
+    }
+  };
+
+  const handleCopyMessage = async (msgId: string, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedId(msgId);
+      window.setTimeout(() => {
+        setCopiedId((prev) => (prev === msgId ? null : prev));
+      }, 2000);
+    } catch {
+      // Ignore clipboard failure
     }
   };
 
@@ -356,23 +412,18 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
     if (supportTitle.trim().length < 3) {
       setSupportFeedback({
         type: 'err',
-        text:
-          lang === 'ar'
-            ? 'يرجى كتابة عنوان واضح للطلب (٣ أحرف على الأقل).'
-            : 'Please enter a clear title (at least 3 characters).',
+        text: isAr
+          ? 'يرجى كتابة عنوان واضح للطلب (٣ أحرف على الأقل).'
+          : 'Please enter a clear title (at least 3 characters).',
       });
       return;
     }
     if (supportCharCount < 50) {
       setSupportFeedback({
         type: 'err',
-        text:
-          lang === 'ar'
-            ? `وصف المشكلة يجب ألا يقل عن ٥٠ حرفاً (المتبقي: ${formatNumber(
-                supportCharsLeft,
-                lang
-              )} حرف).`
-            : `Description must be at least 50 characters (${supportCharsLeft} left).`,
+        text: isAr
+          ? `وصف المشكلة يجب ألا يقل عن ٥٠ حرفاً (المتبقي: ${formatNumber(supportCharsLeft, lang)} حرف).`
+          : `Description must be at least 50 characters (${supportCharsLeft} left).`,
       });
       return;
     }
@@ -389,10 +440,9 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
       setSupportDescription('');
       setSupportFeedback({
         type: 'ok',
-        text:
-          lang === 'ar'
-            ? 'تم إرسال طلب الدعم المباشر للمشرف بنجاح! يمكنك متابعة الردود مباشرة من قسم الدعم.'
-            : 'Support ticket submitted successfully! You can follow admin replies in Direct Support.',
+        text: isAr
+          ? 'تم إرسال طلب الدعم المباشر للمشرف بنجاح! يمكنك متابعة الردود مباشرة من قسم الدعم.'
+          : 'Support ticket submitted successfully! You can follow admin replies in Direct Support.',
       });
     } catch (err) {
       setSupportFeedback({
@@ -427,47 +477,46 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4"
+      className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
-      aria-label={lang === 'ar' ? 'المساعد الذكي العام' : 'Nour General AI Assistant'}
+      aria-label={isAr ? 'رفيق نور الذكي' : 'Nour Smart Companion'}
     >
       <div
-        className="w-full max-w-2xl h-[90dvh] sm:h-[82dvh] max-h-[760px] rounded-t-3xl sm:rounded-3xl bg-[#fdfaf3] dark:bg-[#0f1d17] border border-[#c9a44c]/45 shadow-2xl flex flex-col overflow-hidden"
+        className="w-full max-w-3xl h-[92dvh] sm:h-[85dvh] max-h-[820px] rounded-t-3xl sm:rounded-3xl bg-[#fdfaf3] dark:bg-[#0d1914] border border-[#c9a44c]/45 shadow-2xl flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Header */}
-        <div className="hero-emerald-surface text-[#f7f3ea] px-4 sm:px-5 py-3.5 border-b border-[#c9a44c]/35 flex items-center justify-between gap-3 shrink-0">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-2xl bg-[#fdfaf3]/15 border border-[#c9a44c]/60 flex items-center justify-center shrink-0">
-              {viewMode === 'support' ? (
-                <LifeBuoy className="w-5 h-5 text-[#c9a44c]" />
-              ) : (
-                <Sparkles className="w-5 h-5 text-[#c9a44c]" />
-              )}
-            </div>
-            <div className="min-w-0">
-              <h2 className="text-sm sm:text-base font-bold truncate">
+        {/* Architectural Emerald Sanctuary Header */}
+        <div className="relative hero-emerald-surface text-[#f7f3ea] px-4 sm:px-6 py-3.5 sm:py-4 border-b border-[#c9a44c]/40 flex items-center justify-between gap-3 shrink-0 overflow-hidden">
+          <div className="flex items-center gap-3.5 min-w-0">
+            <AssistantAvatar
+              size="md"
+              isSupport={viewMode === 'support'}
+              altText={isAr ? 'شعار مساعد نور' : 'Nour Assistant Emblem'}
+            />
+            <div className="min-w-0 space-y-0.5">
+              <h2 className="text-sm sm:text-base font-bold text-[#fdfaf3] truncate">
                 {viewMode === 'support'
-                  ? lang === 'ar'
+                  ? isAr
                     ? 'تقديم طلب دعم مباشر للمشرف'
                     : 'Submit Direct Support Ticket'
-                  : lang === 'ar'
-                  ? 'مساعد نور (دليل التطبيق · حلول · أحلام · دينية)'
-                  : 'Nour Assistant (App Guide · Support · Dreams · Q&A)'}
+                  : isAr
+                  ? 'رفيق نور الذكي'
+                  : 'Nour Smart Companion'}
               </h2>
-              <p className="text-[11px] text-[#e8dcc0] truncate">
+              <p className="text-[11px] sm:text-xs text-[#e8dcc0]/90 truncate">
                 {viewMode === 'support'
-                  ? lang === 'ar'
-                    ? 'مجاناً بدون خصم نقاط — حد أدنى ٥٠ حرفاً للوصف'
-                    : 'Free (0 AI points) — minimum 50 characters description'
-                  : lang === 'ar'
-                  ? 'يعرف جميع أقسام الموقع، يحل المشكلات، ويرشدك في القرآن والأحلام'
-                  : 'Knows all app pages, troubleshooting, Quran, worship & dreams'}
+                  ? isAr
+                    ? 'مجاناً بدون خصم نقاط · حد أدنى ٥٠ حرفاً للوصف'
+                    : 'Free (0 AI points) · minimum 50 characters'
+                  : isAr
+                  ? 'دليل التطبيق · حلول تقنية · تعبير الرؤى · أسئلة دينية'
+                  : 'App Guide · Troubleshooting · Dreams · Islamic Q&A'}
               </p>
             </div>
           </div>
+
           <div className="flex items-center gap-1.5 shrink-0">
             {!isGuest && (
               <button
@@ -478,30 +527,28 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
                 }}
                 title={
                   viewMode === 'chat'
-                    ? lang === 'ar'
+                    ? isAr
                       ? 'تقديم طلب دعم مباشر'
                       : 'Submit Support Ticket'
-                    : lang === 'ar'
+                    : isAr
                     ? 'العودة للمحادثة'
                     : 'Back to Chat'
                 }
-                className="min-h-[34px] px-2.5 rounded-full bg-white/12 hover:bg-white/22 border border-[#c9a44c]/45 flex items-center gap-1.5 text-[11px] font-bold text-[#f7f3ea]"
+                className="min-h-[40px] px-3 rounded-full bg-white/12 hover:bg-white/22 border border-[#c9a44c]/45 flex items-center gap-1.5 text-[11px] sm:text-xs font-bold text-[#f7f3ea] whitespace-nowrap transition-colors"
               >
                 {viewMode === 'chat' ? (
                   <>
-                    <LifeBuoy className="w-3.5 h-3.5 text-[#c9a44c]" />
-                    <span className="hidden sm:inline">
-                      {lang === 'ar' ? 'طلب دعم' : 'Support'}
-                    </span>
+                    <LifeBuoy className="w-3.5 h-3.5 text-[#c9a44c] shrink-0" />
+                    <span className="hidden sm:inline">{isAr ? 'طلب دعم' : 'Support'}</span>
                   </>
                 ) : (
                   <>
-                    {lang === 'ar' ? (
-                      <ArrowRight className="w-3.5 h-3.5 text-[#c9a44c]" />
+                    {isAr ? (
+                      <ArrowRight className="w-3.5 h-3.5 text-[#c9a44c] shrink-0" />
                     ) : (
-                      <ArrowLeft className="w-3.5 h-3.5 text-[#c9a44c]" />
+                      <ArrowLeft className="w-3.5 h-3.5 text-[#c9a44c] shrink-0" />
                     )}
-                    <span>{lang === 'ar' ? 'المحادثة' : 'Chat'}</span>
+                    <span>{isAr ? 'المحادثة' : 'Chat'}</span>
                   </>
                 )}
               </button>
@@ -513,8 +560,8 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
                   setMessages([]);
                   setErrorMsg(null);
                 }}
-                aria-label={lang === 'ar' ? 'مسح المحادثة' : 'Clear chat'}
-                className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white"
+                aria-label={isAr ? 'مسح المحادثة' : 'Clear chat'}
+                className="w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white transition-colors"
               >
                 <Trash2 className="w-4 h-4" />
               </button>
@@ -522,8 +569,8 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              aria-label={lang === 'ar' ? 'إغلاق' : 'Close'}
-              className="w-9 h-9 rounded-full bg-white/12 border border-white/20 hover:bg-white/25 flex items-center justify-center text-white"
+              aria-label={isAr ? 'إغلاق' : 'Close'}
+              className="w-10 h-10 rounded-full bg-white/12 border border-white/20 hover:bg-white/25 flex items-center justify-center text-white transition-colors"
             >
               <X className="w-4 h-4" />
             </button>
@@ -531,20 +578,27 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
         </div>
 
         {isGuest ? (
-          <div className="flex-1 overflow-y-auto px-5 py-7 flex flex-col items-center justify-center text-center space-y-5">
-            <div className="w-16 h-16 rounded-full bg-[#0f6b4f]/12 border border-[#c9a44c]/45 flex items-center justify-center">
-              <Lock className="w-7 h-7 text-[#0f6b4f] dark:text-[#c9a44c]" />
+          <div className="flex-1 overflow-y-auto px-5 py-8 flex flex-col items-center justify-center text-center space-y-5">
+            <div className="relative">
+              <AssistantAvatar
+                size="lg"
+                altText={isAr ? 'شعار مساعد نور' : 'Nour Assistant'}
+              />
+              <span className="w-7 h-7 rounded-full bg-[#fdfaf3] dark:bg-[#0d1914] border border-[#c9a44c] flex items-center justify-center absolute -bottom-1 -end-1 shadow-sm">
+                <Lock className="w-3.5 h-3.5 text-[#0f6b4f] dark:text-[#c9a44c]" />
+              </span>
             </div>
+
             <div className="space-y-2 max-w-md">
-              <h3 className="text-base sm:text-lg font-bold text-[#17211d] dark:text-[#ede7da]">
-                {lang === 'ar'
-                  ? 'مساعد نور متاح لأصحاب الحسابات فقط'
-                  : 'Nour Assistant Requires an Account'}
+              <h3 className="text-lg font-bold text-[#17211d] dark:text-[#ede7da] text-balance">
+                {isAr
+                  ? 'رفيق نور الذكي متاح لأصحاب الحسابات'
+                  : 'Nour Companion Requires an Account'}
               </h3>
               <p className="text-xs sm:text-sm text-[#5c6862] dark:text-[#98a69f] leading-relaxed">
-                {lang === 'ar'
-                  ? 'أنشئ حساباً مجانياً في ثوانٍ أو سجّل الدخول عبر Google لاستخدام مساعد نور والحصول على ١٠ نقاط (تتجدد بعد ١٧ ساعة من الاستهلاك دون زيادة عند إعادة الدخول).'
-                  : 'Create a free account or sign in with Google to unlock Nour Assistant with 10 points (resets strictly 17 hours after consumption).'}
+                {isAr
+                  ? 'أنشئ حساباً مجانياً في ثوانٍ أو سجّل الدخول عبر Google للاستفادة من دليل نور الذكي والحصول على ١٠ نقاط تتجدد كل ١٧ ساعة.'
+                  : 'Create a free account or sign in with Google to unlock Nour Companion with 10 points renewing every 17 hours.'}
               </p>
             </div>
 
@@ -563,7 +617,7 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
                   className="w-full min-h-[46px] px-5 rounded-full bg-[#0f6b4f] text-white text-xs sm:text-sm font-bold flex items-center justify-center gap-2 hover:bg-[#0a4e39] shadow-sm transition-colors"
                 >
                   <UserPlus className="w-4 h-4 text-[#c9a44c]" />
-                  <span>{lang === 'ar' ? 'إنشاء حساب جديد' : 'Create Free Account'}</span>
+                  <span>{isAr ? 'إنشاء حساب جديد' : 'Create Free Account'}</span>
                 </button>
               )}
 
@@ -580,10 +634,10 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
                 )}
                 <span>
                   {googleBusy
-                    ? lang === 'ar'
+                    ? isAr
                       ? 'جاري الاتصال بـ Google...'
                       : 'Connecting to Google...'
-                    : lang === 'ar'
+                    : isAr
                     ? 'المتابعة عبر حساب Google'
                     : 'Continue with Google'}
                 </span>
@@ -593,27 +647,30 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
                 <button
                   type="button"
                   onClick={() => onOpenAuth('login')}
-                  className="w-full min-h-[40px] px-4 rounded-full text-xs font-bold text-[#0f6b4f] dark:text-[#c9a44c] hover:bg-[#0f6b4f]/8 transition-colors"
+                  className="w-full min-h-[42px] px-4 rounded-full text-xs font-bold text-[#0f6b4f] dark:text-[#c9a44c] hover:bg-[#0f6b4f]/8 transition-colors"
                 >
-                  {lang === 'ar' ? 'لدي حساب بالفعل — تسجيل الدخول' : 'Already have an account? Sign In'}
+                  {isAr ? 'لدي حساب بالفعل — تسجيل الدخول' : 'Already have an account? Sign In'}
                 </button>
               )}
             </div>
           </div>
         ) : viewMode === 'support' ? (
-          <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
-            <div className="rounded-2xl border border-[#0f6b4f]/20 bg-[#0f6b4f]/8 p-3.5 text-xs text-[#17211d] dark:text-[#ede7da] flex items-start justify-between gap-3">
-              <div className="space-y-1">
-                <p className="font-bold text-[#0f6b4f] dark:text-[#c9a44c]">
-                  {lang === 'ar'
-                    ? 'رفع تذكرة دعم مباشر للإدارة (مجاناً)'
-                    : 'Direct Support Submission (Free)'}
-                </p>
-                <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f]">
-                  {lang === 'ar'
-                    ? 'أرسل مشكلتك أو اقتراحك بوصف لا يقل عن ٥٠ حرفاً، وسيصلك رد المشرف في تبويب الدعم المباشر.'
-                    : 'Describe your issue or suggestion (minimum 50 characters) and follow admin replies.'}
-                </p>
+          <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4">
+            <div className="rounded-3xl hero-emerald-surface text-[#f7f3ea] border border-[#c9a44c]/45 p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-start gap-3 min-w-0">
+                <div className="w-10 h-10 rounded-xl bg-white/12 border border-[#c9a44c]/55 flex items-center justify-center shrink-0">
+                  <LifeBuoy className="w-5 h-5 text-[#c9a44c]" />
+                </div>
+                <div className="space-y-0.5 min-w-0">
+                  <p className="text-sm font-bold">
+                    {isAr ? 'رفع تذكرة دعم مباشر للإدارة' : 'Direct Support Request'}
+                  </p>
+                  <p className="text-[11px] text-[#f7f3ea]/80">
+                    {isAr
+                      ? 'خدمة مجانية بالكامل — أرسل مشكلتك أو اقتراحك بوصف ٥٠ حرفاً على الأقل.'
+                      : 'Completely free — describe your issue or idea (50+ characters) for direct reply.'}
+                  </p>
+                </div>
               </div>
               {onOpenSupportTab && (
                 <button
@@ -622,9 +679,9 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
                     onClose();
                     onOpenSupportTab();
                   }}
-                  className="shrink-0 min-h-[34px] px-3 rounded-full border border-[#0f6b4f]/30 text-[11px] font-bold text-[#0f6b4f] dark:text-[#c9a44c] hover:bg-[#0f6b4f]/10"
+                  className="shrink-0 min-h-[38px] px-4 rounded-full bg-gradient-to-r from-[#f2dc9b] to-[#c9a44c] text-[#11221b] text-xs font-bold hover:brightness-105 transition-all whitespace-nowrap"
                 >
-                  {lang === 'ar' ? 'سجل التذاكر' : 'My Tickets'}
+                  {isAr ? 'سجل التذاكر' : 'My Tickets'}
                 </button>
               )}
             </div>
@@ -651,36 +708,53 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
                         onClose();
                         onOpenSupportTab();
                       }}
-                      className="min-h-[34px] px-3.5 rounded-full bg-[#0f6b4f] text-white text-[11px] font-bold"
+                      className="min-h-[38px] px-4 rounded-full bg-[#0f6b4f] text-white text-xs font-bold"
                     >
-                      {lang === 'ar' ? 'فتح صفحة الدعم المباشر الآن' : 'Open Direct Support Now'}
+                      {isAr ? 'فتح صفحة الدعم المباشر الآن' : 'Open Direct Support Now'}
                     </button>
                   )}
                 </div>
               </div>
             )}
 
-            <form onSubmit={handleSubmitSupportFromAssistant} className="space-y-3.5">
-              <label className="block space-y-1 text-xs">
-                <span className="font-bold">
-                  {lang === 'ar' ? 'فئة الطلب *' : 'Category *'}
-                </span>
-                <select
-                  value={supportCategory}
-                  onChange={(e) => setSupportCategory(e.target.value as SupportTicketCategory)}
-                  className="w-full min-h-[42px] px-3.5 rounded-2xl bg-white dark:bg-[#13201b] border border-[#0f6b4f]/20 text-xs font-semibold focus:outline-none focus:border-[#0f6b4f]"
-                >
-                  {TICKET_CATEGORIES.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {lang === 'ar' ? c.labelAr : c.labelEn}
-                    </option>
-                  ))}
-                </select>
-              </label>
+            <form onSubmit={handleSubmitSupportFromAssistant} className="space-y-4">
+              <div className="space-y-2">
+                <p className="text-xs font-bold text-[#17211d] dark:text-[#ede7da]">
+                  {isAr ? '١. موضوع الطلب *' : '1. Request Topic *'}
+                </p>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                  {TICKET_CATEGORIES.map((c) => {
+                    const selected = supportCategory === c.id;
+                    return (
+                      <button
+                        key={c.id}
+                        type="button"
+                        onClick={() => setSupportCategory(c.id)}
+                        aria-pressed={selected}
+                        className={`min-h-[68px] rounded-2xl p-2.5 border text-start flex flex-col justify-between gap-1.5 transition-all ${
+                          selected
+                            ? 'bg-[#0f6b4f] border-[#0f6b4f] text-white shadow-xs'
+                            : 'bg-white dark:bg-[#13201b] border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 text-[#17211d] dark:text-[#ede7da] hover:border-[#0f6b4f]/45'
+                        }`}
+                      >
+                        <TicketCategoryIcon
+                          category={c.id}
+                          className={`w-4 h-4 ${
+                            selected ? 'text-[#f2dc9b]' : 'text-[#0f6b4f] dark:text-[#c9a44c]'
+                          }`}
+                        />
+                        <span className="text-xs font-bold leading-tight">
+                          {isAr ? c.labelAr : c.labelEn}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
 
-              <label className="block space-y-1 text-xs">
-                <span className="font-bold">
-                  {lang === 'ar' ? 'عنوان المشكلة *' : 'Ticket Title *'}
+              <label className="block space-y-1.5 text-xs">
+                <span className="font-bold text-[#17211d] dark:text-[#ede7da]">
+                  {isAr ? '٢. عنوان الطلب *' : '2. Ticket Title *'}
                 </span>
                 <input
                   type="text"
@@ -690,114 +764,124 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
                   value={supportTitle}
                   onChange={(e) => setSupportTitle(e.target.value)}
                   placeholder={
-                    lang === 'ar'
+                    isAr
                       ? 'مثال: عدم ظهور تنبيه أذان الفجر أو توقف التلاوة'
                       : 'e.g., Fajr Athan alert not firing or audio pauses'
                   }
-                  className="w-full min-h-[42px] px-3.5 rounded-2xl bg-white dark:bg-[#13201b] border border-[#0f6b4f]/20 text-xs focus:outline-none focus:border-[#0f6b4f]"
+                  className="w-full min-h-[46px] px-4 rounded-2xl bg-white dark:bg-[#13201b] border border-[#0f6b4f]/20 text-xs sm:text-sm focus:outline-none focus:border-[#0f6b4f]"
                 />
               </label>
 
-              <label className="block space-y-1 text-xs">
+              <div className="space-y-2 text-xs">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-bold">
-                    {lang === 'ar'
-                      ? 'وصف المشكلة (٥٠ حرفاً على الأقل) *'
-                      : 'Description (minimum 50 characters) *'}
-                  </span>
+                  <label htmlFor="modal-support-desc" className="font-bold text-[#17211d] dark:text-[#ede7da]">
+                    {isAr
+                      ? '٣. وصف المشكلة (٥٠ حرفاً على الأقل) *'
+                      : '3. Description (minimum 50 characters) *'}
+                  </label>
                   <span
                     className={`font-bold tabular-nums ${
                       supportCharCount >= 50
                         ? 'text-[#0f6b4f] dark:text-[#34d399]'
-                        : 'text-[#c9a44c]'
+                        : 'text-[#9a7622] dark:text-[#e6c773]'
                     }`}
                   >
-                    {lang === 'ar'
+                    {isAr
                       ? `${formatNumber(supportCharCount, lang)} / ٥٠ حرف${
                           supportCharCount >= 50
-                            ? ' ✓'
+                            ? ' · جاهز'
                             : ` (متبقي ${formatNumber(supportCharsLeft, lang)})`
                         }`
                       : `${supportCharCount} / 50 chars${
-                          supportCharCount >= 50 ? ' ✓' : ` (${supportCharsLeft} left)`
+                          supportCharCount >= 50 ? ' · Ready' : ` (${supportCharsLeft} left)`
                         }`}
                   </span>
                 </div>
+                <progress
+                  value={Math.min(50, supportCharCount)}
+                  max={50}
+                  aria-hidden="true"
+                  className="nour-support-meter w-full h-1.5 rounded-full overflow-hidden block"
+                />
                 <textarea
+                  id="modal-support-desc"
                   rows={5}
                   required
                   maxLength={5000}
                   value={supportDescription}
                   onChange={(e) => setSupportDescription(e.target.value)}
                   placeholder={
-                    lang === 'ar'
+                    isAr
                       ? 'اكتب تفاصيل المشكلة أو الاقتراح بوضوح (٥٠ حرفاً على الأقل)...'
                       : 'Describe the issue or suggestion clearly (at least 50 characters)...'
                   }
-                  className="w-full p-3.5 rounded-2xl bg-white dark:bg-[#13201b] border border-[#0f6b4f]/20 text-xs sm:text-sm leading-relaxed focus:outline-none focus:border-[#0f6b4f]"
+                  className="w-full p-4 rounded-2xl bg-white dark:bg-[#13201b] border border-[#0f6b4f]/20 text-xs sm:text-sm leading-relaxed focus:outline-none focus:border-[#0f6b4f]"
                 />
-              </label>
+              </div>
 
               <div className="flex items-center justify-end gap-2 pt-1">
                 <button
                   type="button"
                   onClick={() => setViewMode('chat')}
-                  className="min-h-[42px] px-4 rounded-full border border-[#0f6b4f]/20 text-xs font-semibold hover:bg-[#0f6b4f]/10"
+                  className="min-h-[44px] px-4 rounded-full border border-[#0f6b4f]/20 text-xs font-semibold hover:bg-[#0f6b4f]/10 transition-colors"
                 >
-                  {lang === 'ar' ? 'العودة للمساعد' : 'Back to Chat'}
+                  {isAr ? 'العودة للمساعد' : 'Back to Chat'}
                 </button>
                 <button
                   type="submit"
                   disabled={submittingSupport || supportCharCount < 50 || supportTitle.trim().length < 3}
-                  className="min-h-[44px] px-5 rounded-full bg-[#0f6b4f] text-white text-xs font-bold flex items-center gap-2 hover:bg-[#0a4e39] disabled:opacity-50 shadow-sm"
+                  className="min-h-[44px] px-6 rounded-full bg-[#0f6b4f] text-white text-xs sm:text-sm font-bold flex items-center gap-2 hover:bg-[#0a4e39] disabled:opacity-50 shadow-sm transition-colors"
                 >
                   {submittingSupport ? (
                     <Loader2 className="w-4 h-4 animate-spin" />
                   ) : (
                     <Send className="w-4 h-4" />
                   )}
-                  <span>{lang === 'ar' ? 'إرسال طلب الدعم' : 'Submit Ticket'}</span>
+                  <span>{isAr ? 'إرسال طلب الدعم' : 'Submit Ticket'}</span>
                 </button>
               </div>
             </form>
           </div>
         ) : (
           <>
-            {/* 17-Hour Rolling Points Bar */}
-            <div className="px-4 sm:px-5 py-2.5 bg-[#f7f3ea] dark:bg-[#0b1411] border-b border-[#0f6b4f]/12 flex flex-wrap items-center justify-between gap-2 text-xs shrink-0">
-              <div className="flex items-center gap-2 font-bold">
-                <Coins className="w-4 h-4 text-[#c9a44c] shrink-0" />
-                <span className="tabular-nums">
-                  {loadingQuota
-                    ? lang === 'ar'
-                      ? 'جاري التحقق من الرصيد...'
-                      : 'Checking points...'
-                    : lang === 'ar'
-                    ? `رصيدك: ${formatNumber(quota.pointsRemaining, lang)} / ${formatNumber(
-                        quota.dailyLimit,
-                        lang
-                      )} نقاط · كل سؤال بنقطتين (${formatNumber(quota.costPerRequest, lang)})`
-                    : `Points: ${quota.pointsRemaining}/${quota.dailyLimit} · ${quota.costPerRequest} pts/request`}
-                </span>
-              </div>
-              <div className="flex items-center gap-2">
-                <div className="w-20 sm:w-24 h-2 rounded-full bg-[#0f6b4f]/15 overflow-hidden">
-                  <div
-                    className={`h-full rounded-full transition-all duration-300 ${
-                      hasEnoughPoints ? 'bg-[#0f6b4f] dark:bg-[#c9a44c]' : 'bg-red-500'
-                    }`}
-                    style={{ width: `${pctRemaining}%` }}
-                  />
+            {/* Compact Points & Domain Workspace Bar */}
+            <div className="px-4 sm:px-6 pt-3 pb-2.5 bg-[#f7f3ea] dark:bg-[#0b1411] border-b border-[#0f6b4f]/12 space-y-2.5 shrink-0">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="flex items-center gap-2 font-bold text-[#17211d] dark:text-[#ede7da]">
+                  <Coins className="w-4 h-4 text-[#c9a44c] shrink-0" />
+                  <span className="tabular-nums">
+                    {loadingQuota
+                      ? isAr
+                        ? 'جاري التحقق من الرصيد...'
+                        : 'Checking points...'
+                      : isAr
+                      ? `الرصيد: ${formatNumber(quota.pointsRemaining, lang)} / ${formatNumber(
+                          quota.dailyLimit,
+                          lang
+                        )} نقطة · ${formatNumber(quota.costPerRequest, lang)} نقاط للسؤال`
+                      : `Balance: ${quota.pointsRemaining}/${quota.dailyLimit} pts · ${quota.costPerRequest} pts/query`}
+                  </span>
                 </div>
-                <span className="text-[11px] font-semibold text-[#5c6862] dark:text-[#98a69f]">
-                  {cooldownLabel}
-                </span>
-              </div>
-            </div>
 
-            {/* Mode Selector */}
-            <div className="px-4 sm:px-5 pt-3 pb-2 border-b border-[#0f6b4f]/10 space-y-2 shrink-0">
-              <div className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl bg-[#f7f3ea] dark:bg-[#0b1411] border border-[#0f6b4f]/15">
+                <div className="flex items-center gap-2.5">
+                  <progress
+                    value={quota.pointsRemaining}
+                    max={Math.max(1, quota.dailyLimit)}
+                    aria-label={isAr ? 'رصيد النقاط المتبقي' : 'Remaining points'}
+                    className={`w-20 sm:w-24 h-2 rounded-full overflow-hidden appearance-none [&::-webkit-progress-bar]:bg-[#0f6b4f]/15 [&::-webkit-progress-bar]:rounded-full [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:transition-all ${
+                      hasEnoughPoints
+                        ? '[&::-webkit-progress-value]:bg-[#0f6b4f] dark:[&::-webkit-progress-value]:bg-[#c9a44c] [&::-moz-progress-bar]:bg-[#0f6b4f]'
+                        : '[&::-webkit-progress-value]:bg-red-500 [&::-moz-progress-bar]:bg-red-500'
+                    }`}
+                  />
+                  <span className="text-[11px] font-medium text-[#5c6862] dark:text-[#98a69f]">
+                    {cooldownLabel}
+                  </span>
+                </div>
+              </div>
+
+              {/* 3 Domain Selector Tabs */}
+              <div className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl bg-white/85 dark:bg-[#12201a] border border-[#0f6b4f]/15">
                 {MODE_OPTIONS.map((item) => {
                   const Icon = item.Icon;
                   const active = mode === item.id;
@@ -806,71 +890,95 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
                       key={item.id}
                       type="button"
                       onClick={() => setMode(item.id)}
-                      className={`min-h-[38px] px-2 rounded-xl text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1.5 transition-colors ${
+                      className={`min-h-[40px] px-2.5 rounded-xl text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1.5 transition-all whitespace-nowrap ${
                         active
                           ? 'bg-[#0f6b4f] text-white shadow-xs'
                           : 'text-[#5c6862] dark:text-[#98a69f] hover:text-[#17211d] dark:hover:text-[#ede7da]'
                       }`}
                     >
-                      <Icon className="w-3.5 h-3.5 shrink-0" />
-                      <span className="truncate">{lang === 'ar' ? item.labelAr : item.labelEn}</span>
+                      <Icon className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-[#c9a44c]' : ''}`} />
+                      <span className="truncate">{isAr ? item.labelAr : item.labelEn}</span>
                     </button>
                   );
                 })}
               </div>
+
               <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f] px-1">
-                {lang === 'ar' ? activeModeMeta.hintAr : activeModeMeta.hintEn}
+                {isAr ? activeModeMeta.hintAr : activeModeMeta.hintEn}
               </p>
             </div>
 
-            {/* Conversation Body */}
-            <div className="flex-1 overflow-y-auto px-4 sm:px-5 py-4 space-y-3">
+            {/* Conversation Canvas */}
+            <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-4 space-y-4">
               {messages.length === 0 && (
-                <div className="space-y-4 py-2">
-                  <div className="rounded-2xl border border-[#c9a44c]/35 bg-[#c9a44c]/10 p-3.5 text-xs text-[#17211d] dark:text-[#ede7da] leading-relaxed">
-                    {lang === 'ar'
-                      ? 'الرصيد الأقصى ١٠ نقاط (كل سؤال بنقطتين)، ولا يتجدد بإعادة تسجيل الدخول بل بعد مرور ١٧ ساعة من آخر استهلاك. تنبيه: الإجابات الدينية وتعبير الأحلام استرشادية ولا تغني عن سؤال أهل العلم.'
-                      : 'Max balance is 10 points (2 pts/request). Re-login never resets points; balance resets strictly 17 hours after last consumption. Religious & dream replies are general guidance only.'}
+                <div className="space-y-5 py-2">
+                  {/* Refined Empty-State Sanctuary Intro */}
+                  <div className="rounded-3xl border border-[#c9a44c]/35 bg-gradient-to-br from-[#0f6b4f]/8 via-[#fdfaf3] to-[#c9a44c]/10 dark:from-[#0f6b4f]/22 dark:via-[#12201a] dark:to-[#c9a44c]/10 p-5 flex flex-col sm:flex-row items-center sm:items-start gap-4 text-center sm:text-start">
+                    <AssistantAvatar
+                      size="lg"
+                      altText={isAr ? 'شعار رفيق نور' : 'Nour Companion Emblem'}
+                    />
+                    <div className="space-y-1.5 min-w-0">
+                      <h3 className="text-base sm:text-lg font-bold text-[#0f6b4f] dark:text-[#e8c872]">
+                        {isAr
+                          ? cleanUserName
+                            ? `مرحباً ${cleanUserName} في رفيق نور`
+                            : 'مرحباً بك في رفيق نور الذكي'
+                          : cleanUserName
+                          ? `Welcome ${cleanUserName} to Nour Companion`
+                          : 'Welcome to Nour Smart Companion'}
+                      </h3>
+                      <p className="text-xs sm:text-sm text-[#17211d]/85 dark:text-[#ede7da]/85 leading-relaxed">
+                        {isAr
+                          ? 'اسألني عن أقسام التطبيق والروابط، حل مشاكل الصوت والمواقيت، أو اختر تبويب تعبير الرؤى والأسئلة الدينية. الإجابات استرشادية ولا تغني عن أهل العلم.'
+                          : 'Ask about Nour sections, links, audio/prayer troubleshooting, or switch tabs for Dream guidance and Islamic Q&A (advisory only).'}
+                      </p>
+                    </div>
                   </div>
 
-                  <div className="space-y-2">
-                    <p className="text-xs font-bold text-[#5c6862] dark:text-[#98a69f]">
-                      {lang === 'ar' ? 'أمثلة سريعة (اضغط للتجربة):' : 'Quick examples:'}
+                  {/* Quick Prompt Cards */}
+                  <div className="space-y-2.5">
+                    <p className="text-xs font-bold text-[#5c6862] dark:text-[#98a69f] px-1">
+                      {isAr ? 'ابدأ بسؤال سريع:' : 'Try a quick prompt:'}
                     </p>
-                    <div className="grid grid-cols-1 gap-2">
-                      {(lang === 'ar' ? activeModeMeta.promptsAr : activeModeMeta.promptsEn).map(
-                        (sample) => (
-                          <button
-                            key={sample}
-                            type="button"
-                            disabled={sending || !hasEnoughPoints}
-                            onClick={() => void handleSubmit(sample)}
-                            className="text-start rounded-2xl border border-[#0f6b4f]/15 bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 hover:border-[#0f6b4f]/45 px-3.5 py-2.5 text-xs font-medium transition-colors disabled:opacity-50"
-                          >
-                            {sample}
-                          </button>
-                        )
-                      )}
-                      {mode === 'general' && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      {(isAr ? activeModeMeta.promptsAr : activeModeMeta.promptsEn).map((sample) => (
                         <button
+                          key={sample}
                           type="button"
-                          onClick={() => setViewMode('support')}
-                          className="text-start rounded-2xl border border-[#c9a44c]/45 bg-[#c9a44c]/12 hover:bg-[#c9a44c]/20 px-3.5 py-2.5 text-xs font-bold text-[#0f6b4f] dark:text-[#e6c773] flex items-center justify-between gap-2 transition-colors"
+                          disabled={sending || !hasEnoughPoints}
+                          onClick={() => void handleSubmit(sample)}
+                          className="group text-start rounded-2xl border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 bg-white dark:bg-[#13201b] hover:border-[#0f6b4f] dark:hover:border-[#c9a44c] px-4 py-3 text-xs sm:text-[13px] font-medium leading-relaxed transition-all disabled:opacity-50 flex items-start justify-between gap-2.5 shadow-2xs"
                         >
-                          <span className="flex items-center gap-2">
-                            <LifeBuoy className="w-4 h-4 shrink-0" />
-                            <span>
-                              {lang === 'ar'
-                                ? 'تقديم طلب دعم مباشر للإدارة فوراً (بدون نقاط)'
-                                : 'Submit a Direct Support Ticket Now (Free)'}
-                            </span>
-                          </span>
-                          <span className="text-[11px] opacity-80">
-                            {lang === 'ar' ? '٥٠ حرفاً+' : '50+ chars'}
-                          </span>
+                          <span className="text-[#17211d] dark:text-[#ede7da]">{sample}</span>
+                          {isAr ? (
+                            <ArrowLeft className="w-4 h-4 text-[#c9a44c] shrink-0 mt-0.5 transition-transform group-hover:-translate-x-0.5" />
+                          ) : (
+                            <ArrowRight className="w-4 h-4 text-[#c9a44c] shrink-0 mt-0.5 transition-transform group-hover:translate-x-0.5" />
+                          )}
                         </button>
-                      )}
+                      ))}
                     </div>
+
+                    {mode === 'general' && (
+                      <button
+                        type="button"
+                        onClick={() => setViewMode('support')}
+                        className="w-full text-start rounded-2xl border border-[#c9a44c]/45 bg-[#c9a44c]/12 hover:bg-[#c9a44c]/20 px-4 py-3 text-xs font-bold text-[#0f6b4f] dark:text-[#e6c773] flex items-center justify-between gap-2 transition-colors"
+                      >
+                        <span className="flex items-center gap-2.5">
+                          <LifeBuoy className="w-4 h-4 shrink-0" />
+                          <span>
+                            {isAr
+                              ? 'تقديم طلب دعم مباشر للإدارة فوراً (بدون نقاط)'
+                              : 'Submit a Direct Support Ticket Now (Free)'}
+                          </span>
+                        </span>
+                        <span className="text-[11px] opacity-85 whitespace-nowrap">
+                          {isAr ? '٥٠ حرفاً+' : '50+ chars'}
+                        </span>
+                      </button>
+                    )}
                   </div>
                 </div>
               )}
@@ -879,7 +987,7 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
                 if (msg.role === 'user') {
                   return (
                     <div key={msg.id} className="flex justify-end">
-                      <div className="max-w-[88%] rounded-2xl px-4 py-3 text-xs sm:text-sm leading-relaxed whitespace-pre-wrap bg-[#0f6b4f] text-white rounded-ee-sm">
+                      <div className="max-w-[85%] rounded-2xl rounded-ee-sm px-4 py-3 text-xs sm:text-sm leading-relaxed whitespace-pre-wrap bg-[#0f6b4f] text-white shadow-xs">
                         {msg.text}
                       </div>
                     </div>
@@ -887,56 +995,91 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
                 }
 
                 const parsed = parseAssistantMessage(msg.text);
-                return (
-                  <div key={msg.id} className="flex flex-col items-start gap-2">
-                    <div className="max-w-[92%] rounded-2xl px-4 py-3 text-xs sm:text-sm leading-relaxed whitespace-pre-wrap bg-[#f7f3ea] dark:bg-[#0b1411] border border-[#0f6b4f]/18 text-[#17211d] dark:text-[#ede7da] rounded-es-sm">
-                      {renderMessageTextWithLinks(parsed.cleanText)}
-                    </div>
+                const isCopied = copiedId === msg.id;
 
-                    {(parsed.showSupportAction || parsed.navPaths.length > 0) && (
-                      <div className="flex flex-wrap items-center gap-1.5 ps-1">
-                        {parsed.showSupportAction && (
+                return (
+                  <div key={msg.id} className="flex items-start gap-2.5">
+                    <AssistantAvatar
+                      size="sm"
+                      altText={isAr ? 'مساعد نور' : 'Nour Assistant'}
+                    />
+                    <div className="flex-1 min-w-0 flex flex-col items-start gap-2">
+                      <div className="max-w-[95%] rounded-2xl rounded-ss-sm px-4 py-3.5 text-xs sm:text-sm leading-[1.75] whitespace-pre-wrap bg-white dark:bg-[#13221c] border border-[#0f6b4f]/15 dark:border-[#c9a44c]/25 text-[#17211d] dark:text-[#ede7da] shadow-2xs">
+                        <div>{renderMessageTextWithLinks(parsed.cleanText)}</div>
+
+                        <div className="mt-2.5 pt-2 border-t border-[#0f6b4f]/10 dark:border-[#c9a44c]/15 flex items-center justify-between gap-2">
+                          <span className="text-[10px] font-medium text-[#5c6862] dark:text-[#98a69f]">
+                            {isAr ? 'رفيق نور' : 'Nour Companion'}
+                          </span>
                           <button
                             type="button"
-                            onClick={() => setViewMode('support')}
-                            className="min-h-[34px] px-3 rounded-full bg-[#0f6b4f] text-white text-[11px] font-bold flex items-center gap-1.5 hover:bg-[#0a4e39] shadow-xs"
+                            onClick={() => void handleCopyMessage(msg.id, parsed.cleanText)}
+                            className="inline-flex items-center gap-1 text-[11px] font-bold text-[#0f6b4f] dark:text-[#c9a44c] hover:opacity-80 transition-opacity"
                           >
-                            <LifeBuoy className="w-3.5 h-3.5 text-[#c9a44c]" />
-                            <span>
-                              {lang === 'ar' ? 'تقديم طلب دعم الآن' : 'Submit Support Request'}
-                            </span>
+                            {isCopied ? (
+                              <>
+                                <Check className="w-3.5 h-3.5" />
+                                <span>{isAr ? 'تم النسخ' : 'Copied'}</span>
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="w-3.5 h-3.5" />
+                                <span>{isAr ? 'نسخ' : 'Copy'}</span>
+                              </>
+                            )}
                           </button>
-                        )}
-                        {parsed.navPaths.map((navPath) => {
-                          const labelMeta = NAV_ROUTE_LABELS[navPath];
-                          const label = labelMeta
-                            ? lang === 'ar'
-                              ? labelMeta.ar
-                              : labelMeta.en
-                            : navPath;
-                          return (
-                            <button
-                              key={navPath}
-                              type="button"
-                              onClick={() => handleRouteClick(navPath)}
-                              className="min-h-[34px] px-3 rounded-full border border-[#0f6b4f]/30 bg-[#0f6b4f]/10 text-[#0f6b4f] dark:text-[#c9a44c] text-[11px] font-bold flex items-center gap-1.5 hover:bg-[#0f6b4f]/18"
-                            >
-                              <ExternalLink className="w-3 h-3" />
-                              <span>{label}</span>
-                            </button>
-                          );
-                        })}
+                        </div>
                       </div>
-                    )}
+
+                      {(parsed.showSupportAction || parsed.navPaths.length > 0) && (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {parsed.showSupportAction && (
+                            <button
+                              type="button"
+                              onClick={() => setViewMode('support')}
+                              className="min-h-[38px] px-3.5 rounded-full bg-[#0f6b4f] text-white text-xs font-bold flex items-center gap-1.5 hover:bg-[#0a4e39] shadow-xs whitespace-nowrap"
+                            >
+                              <LifeBuoy className="w-3.5 h-3.5 text-[#c9a44c]" />
+                              <span>{isAr ? 'تقديم طلب دعم الآن' : 'Submit Support Request'}</span>
+                            </button>
+                          )}
+                          {parsed.navPaths.map((navPath) => {
+                            const labelMeta = NAV_ROUTE_LABELS[navPath];
+                            const label = labelMeta
+                              ? isAr
+                                ? labelMeta.ar
+                                : labelMeta.en
+                              : navPath;
+                            return (
+                              <button
+                                key={navPath}
+                                type="button"
+                                onClick={() => handleRouteClick(navPath)}
+                                className="min-h-[38px] px-3.5 rounded-full border border-[#0f6b4f]/30 bg-[#0f6b4f]/10 text-[#0f6b4f] dark:text-[#c9a44c] text-xs font-bold flex items-center gap-1.5 hover:bg-[#0f6b4f]/18 whitespace-nowrap"
+                              >
+                                <ExternalLink className="w-3 h-3 shrink-0" />
+                                <span>{label}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
                   </div>
                 );
               })}
 
               {sending && (
-                <div className="flex justify-start">
-                  <div className="rounded-2xl px-4 py-3 bg-[#f7f3ea] dark:bg-[#0b1411] border border-[#0f6b4f]/18 text-xs flex items-center gap-2 text-[#0f6b4f] dark:text-[#c9a44c]">
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    <span>{lang === 'ar' ? 'جاري صياغة الإجابة...' : 'Generating response...'}</span>
+                <div className="flex items-start gap-2.5">
+                  <AssistantAvatar
+                    size="sm"
+                    altText={isAr ? 'مساعد نور' : 'Nour Assistant'}
+                  />
+                  <div className="rounded-2xl rounded-ss-sm px-4 py-3 bg-white dark:bg-[#13221c] border border-[#0f6b4f]/15 dark:border-[#c9a44c]/25 text-xs flex items-center gap-2.5 text-[#0f6b4f] dark:text-[#c9a44c] shadow-2xs">
+                    <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                    <span className="font-semibold">
+                      {isAr ? 'يصيغ رفيق نور الإجابة...' : 'Nour Companion is composing a reply...'}
+                    </span>
                   </div>
                 </div>
               )}
@@ -951,7 +1094,7 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
               <div ref={listEndRef} />
             </div>
 
-            {/* Input Composer */}
+            {/* Upgraded Composer Bar */}
             <form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -965,13 +1108,19 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
                   maxLength={1200}
                   value={input}
                   onChange={(e) => setInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                      e.preventDefault();
+                      void handleSubmit();
+                    }
+                  }}
                   disabled={sending || !hasEnoughPoints}
                   placeholder={
                     hasEnoughPoints
-                      ? lang === 'ar'
-                        ? 'اسأل مساعد نور عن التطبيق أو الروابط أو حل مشكلة أو القرآن أو حلم أو مسألة دينية...'
-                        : 'Ask Nour Assistant about the app, links, issues, Quran, dreams, or Islamic Q&A...'
-                      : lang === 'ar'
+                      ? isAr
+                        ? 'اكتب سؤالك هنا (Enter للإرسال، Shift+Enter لسطر جديد)...'
+                        : 'Ask Nour Companion (Enter to send, Shift+Enter for newline)...'
+                      : isAr
                       ? `نفد الرصيد — ${cooldownLabel} (١٠ نقاط كحد أقصى)`
                       : `Points exhausted — ${cooldownLabel} (10 pts max)`
                   }
@@ -980,15 +1129,15 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
                 <button
                   type="submit"
                   disabled={sending || !hasEnoughPoints || input.trim().length < 2}
-                  aria-label={lang === 'ar' ? 'إرسال' : 'Send'}
-                  className="min-h-[46px] px-4 rounded-2xl bg-[#0f6b4f] text-white text-xs font-bold flex items-center gap-1.5 hover:bg-[#0a4e39] disabled:opacity-50 shrink-0"
+                  aria-label={isAr ? 'إرسال' : 'Send'}
+                  className="min-h-[46px] px-4 sm:px-5 rounded-2xl bg-[#0f6b4f] text-white text-xs font-bold flex items-center gap-1.5 hover:bg-[#0a4e39] disabled:opacity-50 shrink-0 shadow-xs whitespace-nowrap transition-colors"
                 >
                   {sending ? (
                     <Loader2 className="w-4 h-4 animate-spin" />
                   ) : (
-                    <Send className="w-4 h-4" />
+                    <Send className="w-4 h-4 text-[#c9a44c]" />
                   )}
-                  <span>{lang === 'ar' ? 'إرسال (-٢)' : 'Send (-2)'}</span>
+                  <span>{isAr ? 'إرسال (-٢)' : 'Send (-2)'}</span>
                 </button>
               </div>
             </form>

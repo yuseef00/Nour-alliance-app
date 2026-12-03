@@ -5,6 +5,7 @@ import {
   BellRing,
   ChevronDown,
   ChevronUp,
+  Layers,
   MapPin,
   Square,
   Volume2,
@@ -19,6 +20,7 @@ import {
   SavedLocation,
 } from '../services/worshipService';
 import {
+  checkNativeAdhanOverlayStatus,
   clearPrayerBoardNotification,
   enableOsPrayerBoard,
   formatShortCountdown,
@@ -26,6 +28,7 @@ import {
   getPrayerBackgroundSupportInfo,
   getPrayerLabel,
   getPrayerSoundMode,
+  isAdhanOverlayEnabled,
   isBackgroundKeepAliveEnabled,
   isOsPrayerBoardEnabled,
   isPrayerAudioPlaying,
@@ -34,6 +37,7 @@ import {
   PRAYER_SOUND_CHANGED_EVENT,
   PrayerSoundMode,
   pushPrayerBoardNotification,
+  requestNativeAdhanOverlayAccess,
   setBackgroundKeepAliveEnabled,
   setOsPrayerBoardEnabled,
   stopPrayerAlertSound,
@@ -64,6 +68,30 @@ export const PrayerNotificationBoard: React.FC<PrayerNotificationBoardProps> = (
   const [keepAliveOn, setKeepAliveOn] = useState(() => isBackgroundKeepAliveEnabled());
   const [bgInfo, setBgInfo] = useState(() => getPrayerBackgroundSupportInfo());
   const [permNotice, setPermNotice] = useState<string | null>(null);
+  const [overlayStatus, setOverlayStatus] = useState<{
+    supported: boolean;
+    granted: boolean;
+    canUseFullScreenIntent: boolean;
+  }>({ supported: false, granted: false, canUseFullScreenIntent: true });
+
+  useEffect(() => {
+    let mounted = true;
+    const refresh = async () => {
+      const next = await checkNativeAdhanOverlayStatus();
+      if (mounted) setOverlayStatus(next);
+    };
+    void refresh();
+    const onVis = () => {
+      if (document.visibilityState === 'visible') void refresh();
+    };
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      mounted = false;
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', onVis);
+    };
+  }, []);
 
   useEffect(() => {
     const id = window.setInterval(() => setNowMs(Date.now()), 1000);
@@ -361,6 +389,20 @@ export const PrayerNotificationBoard: React.FC<PrayerNotificationBoardProps> = (
                 ? 'فعّل الإشعارات أو الصوت لجدولة الأذان تلقائياً'
                 : 'Enable alerts or sound to schedule Athan automatically'}
             </span>
+            {bgInfo.isNative &&
+              isAdhanOverlayEnabled() &&
+              overlayStatus.supported &&
+              (!overlayStatus.granted || !overlayStatus.canUseFullScreenIntent) && (
+                <button
+                  type="button"
+                  onClick={() => void requestNativeAdhanOverlayAccess()}
+                  className="min-h-[30px] px-3 rounded-xl font-bold bg-amber-500/15 border border-amber-500/40 text-amber-800 dark:text-amber-300 inline-flex items-center gap-1.5 hover:bg-amber-500/25"
+                >
+                  <Layers className="w-3.5 h-3.5" />
+                  <span>{lang === 'ar' ? 'إذن الظهور فوق التطبيقات' : 'Enable Adhan Overlay'}</span>
+                </button>
+              )}
+
             {!bgInfo.isNative && (
               <button
                 type="button"

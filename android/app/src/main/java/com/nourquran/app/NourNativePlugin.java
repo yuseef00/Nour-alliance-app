@@ -17,6 +17,7 @@ import android.hardware.SensorEventListener;
 import android.hardware.SensorManager;
 import android.net.Uri;
 import android.os.Build;
+import android.provider.Settings;
 
 import androidx.core.app.NotificationCompat;
 import androidx.core.content.ContextCompat;
@@ -176,6 +177,7 @@ public class NourNativePlugin extends Plugin implements SensorEventListener {
 
     public static void stopRingingAthanStatic(Context context, String reasonAction) {
         cancelAthanNotificationsOnly(context);
+        NourAdhanAudioService.stopIfRunning(context);
         emitAthanAction(reasonAction != null ? reasonAction : "stop");
     }
 
@@ -539,5 +541,135 @@ public class NourNativePlugin extends Plugin implements SensorEventListener {
         JSObject ret = new JSObject();
         ret.put("url", pending);
         call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void canDrawOverlays(PluginCall call) {
+        Context ctx = getContext();
+        boolean granted = ctx != null && (Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(ctx));
+        boolean fullScreenGranted = true;
+        if (ctx != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm != null) {
+                fullScreenGranted = nm.canUseFullScreenIntent();
+            }
+        }
+        JSObject ret = new JSObject();
+        ret.put("granted", granted);
+        ret.put("canUseFullScreenIntent", fullScreenGranted);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void requestOverlayPermission(PluginCall call) {
+        Context ctx = getActivity() != null ? getActivity() : getContext();
+        if (ctx == null) {
+            call.reject("Android context unavailable");
+            return;
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(ctx)) {
+            try {
+                Intent intent = new Intent(
+                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:" + ctx.getPackageName())
+                );
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                ctx.startActivity(intent);
+            } catch (Exception ex) {
+                call.reject("Unable to open overlay settings", ex);
+                return;
+            }
+        }
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void requestFullScreenIntentPermission(PluginCall call) {
+        Context ctx = getActivity() != null ? getActivity() : getContext();
+        if (ctx == null) {
+            call.reject("Android context unavailable");
+            return;
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            try {
+                Intent intent = new Intent(
+                    Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
+                    Uri.parse("package:" + ctx.getPackageName())
+                );
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                ctx.startActivity(intent);
+            } catch (Exception ex) {
+                call.reject("Unable to open full-screen intent settings", ex);
+                return;
+            }
+        }
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void scheduleAdhanOverlays(PluginCall call) {
+        Context ctx = getContext();
+        if (ctx == null) {
+            JSObject ret = new JSObject();
+            ret.put("scheduled", 0);
+            call.resolve(ret);
+            return;
+        }
+        String alarmsJson = call.getString("alarmsJson", "[]");
+        boolean flipEnabled = Boolean.TRUE.equals(call.getBoolean("flipEnabled", true));
+        int scheduled = NourAdhanAlarmReceiver.scheduleAlarmsFromJson(ctx, alarmsJson, flipEnabled);
+        JSObject ret = new JSObject();
+        ret.put("scheduled", scheduled);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void cancelAdhanOverlays(PluginCall call) {
+        Context ctx = getContext();
+        if (ctx != null) {
+            NourAdhanAlarmReceiver.cancelAllScheduledAlarms(ctx);
+        }
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void testAdhanOverlay(PluginCall call) {
+        Context ctx = getActivity() != null ? getActivity() : getContext();
+        if (ctx == null) {
+            call.reject("Android context unavailable");
+            return;
+        }
+        String title = call.getString("title", "حان الآن موعد أذان الفجر");
+        String timeStr = call.getString("timeStr", "");
+        String city = call.getString("city", "مكة المكرمة");
+        String dua = call.getString("dua", "اللَّهُمَّ رَبَّ هَذِهِ الدَّعْوَةِ التَّامَّةِ وَالصَّلَاةِ الْقَائِمَةِ آتِ مُحَمَّدًا الْوَسِيلَةَ وَالْفَضِيلَةَ");
+        String soundKey = call.getString("soundKey", "athan_makkah");
+        boolean flipEnabled = Boolean.TRUE.equals(call.getBoolean("flipEnabled", true));
+
+        Intent serviceIntent = new Intent(ctx, NourAdhanAudioService.class);
+        serviceIntent.setAction(NourAdhanAudioService.ACTION_START);
+        serviceIntent.putExtra(NourAdhanOverlayActivity.EXTRA_TITLE, title);
+        serviceIntent.putExtra(NourAdhanOverlayActivity.EXTRA_TIME, timeStr);
+        serviceIntent.putExtra(NourAdhanOverlayActivity.EXTRA_CITY, city);
+        serviceIntent.putExtra(NourAdhanOverlayActivity.EXTRA_DUA, dua);
+        serviceIntent.putExtra(NourAdhanAudioService.EXTRA_SOUND_KEY, soundKey);
+        serviceIntent.putExtra(NourAdhanOverlayActivity.EXTRA_FLIP_ENABLED, flipEnabled);
+        try {
+            ContextCompat.startForegroundService(ctx, serviceIntent);
+        } catch (Exception ignored) {
+            // Fallback to direct overlay launch
+        }
+
+        NourAdhanAlarmReceiver.launchOverlayActivity(ctx, title, timeStr, city, dua, flipEnabled);
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void stopAdhanOverlay(PluginCall call) {
+        Context ctx = getContext();
+        if (ctx != null) {
+            NourAdhanAudioService.stopServiceAndSilence(ctx);
+        }
+        call.resolve();
     }
 }

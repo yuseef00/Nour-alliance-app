@@ -113,6 +113,29 @@ export function isDownloadRoutePath(pathname: string): boolean {
   return normalizePathname(pathname) === '/download';
 }
 
+export function getSurveyIdFromLocation(pathname: string, search: string): string | null {
+  try {
+    const params = new URLSearchParams(search || '');
+    const queryId = (params.get('survey') || '').trim();
+    if (/^[a-zA-Z0-9_-]{3,128}$/.test(queryId)) {
+      return queryId;
+    }
+  } catch {
+    // ignore URLSearchParams error
+  }
+  const clean = (pathname || '/').split('?')[0].split('#')[0].replace(/\/+$/, '');
+  const match = /^\/survey\/([a-zA-Z0-9_-]{3,128})$/i.exec(clean);
+  return match ? match[1] : null;
+}
+
+export function buildSurveyShareUrl(surveyId: string): string {
+  const safeId = surveyId.replace(/[^a-zA-Z0-9_-]/g, '');
+  if (typeof window !== 'undefined' && window.location.origin && !window.location.origin.startsWith('capacitor://') && !window.location.hostname.includes('localhost')) {
+    return `${window.location.origin}/?survey=${safeId}`;
+  }
+  return `${SITE_ORIGIN}/?survey=${safeId}`;
+}
+
 export function getAuthRouteActionKind(pathname: string): 'resetPassword' | 'verifyEmail' | 'auto' | null {
   const norm = normalizePathname(pathname);
   if (norm === '/reset-password') return 'resetPassword';

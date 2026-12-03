@@ -390,6 +390,61 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidSurvey(data, surveyId) {
+      return data.keys().hasAll([
+          'surveyId', 'titleAr', 'titleEn', 'descriptionAr', 'descriptionEn',
+          'status', 'notifyInApp', 'questions', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'surveyId', 'titleAr', 'titleEn', 'descriptionAr', 'descriptionEn',
+          'status', 'notifyInApp', 'questions', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.surveyId is string && data.surveyId == surveyId && isValidId(data.surveyId)
+        && data.titleAr is string && data.titleAr.size() >= 1 && data.titleAr.size() <= 160
+        && data.titleEn is string && data.titleEn.size() <= 160
+        && data.descriptionAr is string && data.descriptionAr.size() <= 1500
+        && data.descriptionEn is string && data.descriptionEn.size() <= 1500
+        && data.status in ['active', 'closed']
+        && data.notifyInApp is bool
+        && data.questions is list && data.questions.size() >= 1 && data.questions.size() <= 15
+        && data.questions[0] is map
+        && data.questions[0].keys().hasAll(['id', 'type', 'promptAr', 'promptEn', 'required', 'options'])
+        && data.questions[0].keys().hasOnly(['id', 'type', 'promptAr', 'promptEn', 'required', 'options'])
+        && data.questions[0].id is string && isValidId(data.questions[0].id)
+        && data.questions[0].type in ['single', 'multiple', 'rating', 'text']
+        && data.questions[0].promptAr is string && data.questions[0].promptAr.size() >= 1 && data.questions[0].promptAr.size() <= 300
+        && data.questions[0].promptEn is string && data.questions[0].promptEn.size() <= 300
+        && data.questions[0].required is bool
+        && data.questions[0].options is list && data.questions[0].options.size() <= 10
+        && data.createdBy is string && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSurveyResponse(data, surveyId, responseId) {
+      return data.keys().hasAll([
+          'responseId', 'surveyId', 'respondentUid', 'respondentName',
+          'answers', 'source', 'language', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'responseId', 'surveyId', 'respondentUid', 'respondentName',
+          'answers', 'source', 'language', 'createdAt'
+        ])
+        && data.responseId is string && data.responseId == responseId && isValidId(data.responseId)
+        && data.surveyId is string && data.surveyId == surveyId && isValidId(data.surveyId)
+        && data.respondentUid is string && isValidId(data.respondentUid)
+        && data.respondentName is string && data.respondentName.size() <= 80
+        && data.answers is list && data.answers.size() >= 1 && data.answers.size() <= 15
+        && data.answers[0] is map
+        && data.answers[0].keys().hasAll(['questionId', 'answerText'])
+        && data.answers[0].keys().hasOnly(['questionId', 'answerText'])
+        && data.answers[0].questionId is string && isValidId(data.answers[0].questionId)
+        && data.answers[0].answerText is string && data.answers[0].answerText.size() <= 2000
+        && data.source in ['app', 'link']
+        && data.language in ['ar', 'en']
+        && data.createdAt is timestamp;
+    }
+
     match /users/{uid} {
       allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
       allow list: if isRootAdmin();
@@ -664,6 +719,46 @@ service cloud.firestore {
               && incoming().ticketOwnerUid == get(/databases/$(database)/documents/supportTickets/$(ticketId)).data.uid)
           );
         allow update, delete: if false;
+      }
+    }
+
+    match /surveys/{surveyId} {
+      allow get: if isValidId(surveyId);
+      allow list: if isRootAdmin() || (resource.data.status == 'active' && resource.data.notifyInApp == true);
+      allow create: if isValidId(surveyId)
+        && isAdmin()
+        && isValidSurvey(incoming(), surveyId)
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(surveyId)
+        && isAdmin()
+        && isValidSurvey(incoming(), surveyId)
+        && incoming().surveyId == existing().surveyId
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'titleAr', 'titleEn', 'descriptionAr', 'descriptionEn',
+          'status', 'notifyInApp', 'questions', 'updatedAt'
+        ]);
+      allow delete: if isValidId(surveyId) && isAdmin();
+
+      match /responses/{responseId} {
+        allow get: if isValidId(surveyId) && isValidId(responseId) && (isAdmin() || (isSignedIn() && resource.data.respondentUid == request.auth.uid));
+        allow list: if isRootAdmin() || (isSignedIn() && resource.data.respondentUid == request.auth.uid);
+        allow create: if isValidId(surveyId)
+          && isValidId(responseId)
+          && isValidSurveyResponse(incoming(), surveyId, responseId)
+          && incoming().createdAt == request.time
+          && (
+            (!isSignedIn() && incoming().respondentUid == 'guest')
+            || (isSignedIn() && incoming().respondentUid == request.auth.uid)
+          )
+          && exists(/databases/$(database)/documents/surveys/$(surveyId))
+          && get(/databases/$(database)/documents/surveys/$(surveyId)).data.status == 'active';
+        allow update: if false;
+        allow delete: if isValidId(surveyId) && isValidId(responseId) && isAdmin();
       }
     }
   }

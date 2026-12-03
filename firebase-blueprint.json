@@ -809,6 +809,88 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "Survey": {
+      "title": "Survey",
+      "description": "Admin-created community survey with shareable link and optional in-app user notification.",
+      "type": "object",
+      "properties": {
+        "surveyId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "titleAr": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "titleEn": { "type": "string", "maxLength": 160 },
+        "descriptionAr": { "type": "string", "maxLength": 1500 },
+        "descriptionEn": { "type": "string", "maxLength": 1500 },
+        "status": { "type": "string", "enum": ["active", "closed"] },
+        "notifyInApp": { "type": "boolean" },
+        "questions": {
+          "type": "array",
+          "description": "Bounded list (1..15) of survey question definitions"
+        },
+        "createdBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "surveyId",
+        "titleAr",
+        "titleEn",
+        "descriptionAr",
+        "descriptionEn",
+        "status",
+        "notifyInApp",
+        "questions",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SurveyResponse": {
+      "title": "SurveyResponse",
+      "description": "Immutable survey submission from an in-app user or shared public survey link.",
+      "type": "object",
+      "properties": {
+        "responseId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "surveyId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "respondentUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "respondentName": { "type": "string", "maxLength": 80 },
+        "answers": {
+          "type": "array",
+          "description": "Bounded list (1..15) of { questionId, answerText } answers"
+        },
+        "source": { "type": "string", "enum": ["app", "link"] },
+        "language": { "type": "string", "enum": ["ar", "en"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "responseId",
+        "surveyId",
+        "respondentUid",
+        "respondentName",
+        "answers",
+        "source",
+        "language",
+        "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -871,6 +953,14 @@
     "/supportTickets/{ticketId}/messages/{messageId}": {
       "schema": { "$ref": "#/entities/SupportMessage" },
       "description": "Live two-way support chat messages between ticket owner and Admin."
+    },
+    "/surveys/{surveyId}": {
+      "schema": { "$ref": "#/entities/Survey" },
+      "description": "Publicly gettable community surveys managed exclusively by verified Admin."
+    },
+    "/surveys/{surveyId}/responses/{responseId}": {
+      "schema": { "$ref": "#/entities/SurveyResponse" },
+      "description": "Immutable survey responses submitted by app users or shared link visitors, readable by Admin."
     }
   }
 }

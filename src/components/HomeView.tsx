@@ -60,6 +60,8 @@ import { formatApkSizeMb, isAppDownloadAvailable, resolveAppIconSlot } from '../
 import { readUserScoped, writeUserScoped } from '../utils/userStorage';
 import { shareNourApp } from '../utils/shareApp';
 import { ReciterAvatar } from './ReciterAvatar';
+import assistantEmblemUrl from '../assets/images/nour_assistant_emblem_1796313688451.jpg';
+import openingMihrabUrl from '../assets/images/nour_opening_mihrab_1796313688079.jpg';
 
 interface HomeViewProps {
   lang: Language;
@@ -561,38 +563,68 @@ export const HomeView: React.FC<HomeViewProps> = ({
         )}
       </header>
 
-      {/* Dismissible Welcome Card for First-Time Users */}
+      {/* Distinctive Sanctuary Welcome Card for First-Time Users */}
       {showNewUserWelcome && (
-        <section className="rounded-3xl crystal-card border border-[#c9a44c]/45 p-5 flex flex-wrap items-center justify-between gap-4">
-          <div className="space-y-1 max-w-xl">
-            <p className="text-xs font-bold text-[#0f6b4f] dark:text-[#c9a44c]">
-              {lang === 'ar' ? 'مرحبًا بك في نور' : 'Welcome to Nour'}
-            </p>
-            <p className="text-sm font-semibold leading-relaxed">
-              {lang === 'ar'
-                ? 'اقرأ القرآن، استمع للتلاوات، وتابع عبادتك في مكان واحد هادئ ومنظّم.'
-                : 'Read the Quran, listen to recitations, and follow your worship in one serene place.'}
+        <section className="rounded-3xl crystal-card border border-[#c9a44c]/45 overflow-hidden grid grid-cols-1 md:grid-cols-12 items-stretch">
+          <div className="relative md:col-span-4 min-h-[150px] bg-[#06291d] overflow-hidden">
+            <img
+              src={openingMihrabUrl}
+              alt={lang === 'ar' ? 'رحاب تطبيق نور للقرآن الكريم' : 'Nour Quran Sanctuary'}
+              referrerPolicy="no-referrer"
+              className="w-full h-full object-cover object-center"
+            />
+            <div className="absolute inset-0 bg-gradient-to-t from-[#052318]/85 via-[#052318]/25 to-transparent" />
+            <p className="font-quran text-lg font-bold text-[#f4e6c2] absolute bottom-3 start-4 end-4">
+              {lang === 'ar' ? 'بدايةٌ هادئة بنور القرآن' : 'A Serene Start in Light'}
             </p>
           </div>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                dismissWelcome();
-                onOpenMushafPage(1);
-              }}
-              className="min-h-[44px] px-5 rounded-full bg-[#0f6b4f] text-white text-xs font-bold whitespace-nowrap hover:bg-[#0a4e39] transition-colors"
-            >
-              {lang === 'ar' ? 'ابدأ القراءة' : 'Start Reading'}
-            </button>
-            <button
-              type="button"
-              onClick={dismissWelcome}
-              aria-label={lang === 'ar' ? 'إغلاق' : 'Dismiss'}
-              className="w-10 h-10 rounded-full border border-[#0f6b4f]/20 flex items-center justify-center text-[#5c6862] hover:bg-[#0f6b4f]/10"
-            >
-              <X className="w-4 h-4" />
-            </button>
+          <div className="md:col-span-8 p-5 sm:p-6 flex flex-col justify-between gap-4">
+            <div className="flex items-start justify-between gap-3">
+              <div className="space-y-1.5 max-w-xl">
+                <p className="text-xs font-bold text-[#0f6b4f] dark:text-[#c9a44c]">
+                  {lang === 'ar' ? 'مرحباً بك في نور' : 'Welcome to Nour'}
+                </p>
+                <p className="text-sm font-semibold leading-relaxed text-[#17211d] dark:text-[#ede7da]">
+                  {lang === 'ar'
+                    ? 'اقرأ مصحف المدينة، استمع لأعذب التلاوات، وتابع أذكارك ومواقيت الصلاة مع رفيق نور الذكي في مكان واحد.'
+                    : 'Read the Madina Mushaf, listen to recitations, and follow prayers with Nour Companion in one tranquil sanctuary.'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={dismissWelcome}
+                aria-label={lang === 'ar' ? 'إغلاق' : 'Dismiss'}
+                className="w-10 h-10 rounded-full border border-[#0f6b4f]/20 flex items-center justify-center text-[#5c6862] hover:bg-[#0f6b4f]/10 shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  dismissWelcome();
+                  onOpenMushafPage(1);
+                }}
+                className="min-h-[44px] px-5 rounded-full bg-[#0f6b4f] text-white text-xs font-bold whitespace-nowrap hover:bg-[#0a4e39] transition-colors inline-flex items-center gap-2"
+              >
+                <BookOpen className="w-4 h-4 text-[#c9a44c]" />
+                <span>{lang === 'ar' ? 'ابدأ القراءة الآن' : 'Start Reading Now'}</span>
+              </button>
+              {onOpenAiAssistant && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    dismissWelcome();
+                    onOpenAiAssistant();
+                  }}
+                  className="min-h-[44px] px-4 rounded-full border border-[#c9a44c]/55 bg-[#c9a44c]/12 text-[#0f6b4f] dark:text-[#e8c872] text-xs font-bold whitespace-nowrap hover:bg-[#c9a44c]/22 transition-colors inline-flex items-center gap-2"
+                >
+                  <Sparkles className="w-4 h-4 text-[#c9a44c]" />
+                  <span>{lang === 'ar' ? 'جرّب رفيق نور' : 'Meet Nour Companion'}</span>
+                </button>
+              )}
+            </div>
           </div>
         </section>
       )}
@@ -635,7 +667,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
             {lang === 'ar' ? savedLocation.labelAr : savedLocation.labelEn}
           </span>
           {savedLocation.source === 'gps' && (
-            <span className="w-1.5 h-1.5 rounded-full bg-[#0f6b4f] dark:bg-[#34d399] shrink-0" aria-hidden="true" />
+            <span className="text-[10px] font-bold text-[#0f6b4f] dark:text-[#34d399] shrink-0">
+              · GPS
+            </span>
           )}
         </button>
       </section>
@@ -750,8 +784,20 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
       {/* 3. Primary Fold: Continue Reading Hero + Verse of the Day & Last Listened */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
-        <div className="lg:col-span-7 rounded-3xl hero-emerald-surface card-lift text-[#f7f3ea] border border-[#c9a44c]/40 p-5 sm:p-7 flex flex-col justify-between gap-5">
-          <div className="flex items-start justify-between gap-4">
+        <div className="relative overflow-hidden lg:col-span-7 rounded-3xl hero-emerald-surface card-lift text-[#f7f3ea] border border-[#c9a44c]/45 p-5 sm:p-7 flex flex-col justify-between gap-5">
+          <svg
+            viewBox="0 0 120 120"
+            aria-hidden="true"
+            className="w-40 h-40 text-[#c9a44c]/15 absolute -top-10 -end-10 pointer-events-none"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.2"
+          >
+            <polygon points="60,6 98,22 114,60 98,98 60,114 22,98 6,60 22,22" />
+            <polygon points="60,18 89,31 102,60 89,89 60,102 31,89 18,60 31,31" />
+            <circle cx="60" cy="60" r="22" />
+          </svg>
+          <div className="relative z-10 flex items-start justify-between gap-4">
             <div className="space-y-1.5 min-w-0">
               <p className="text-xs font-semibold text-[#c9a44c]">{copy.continueReading}</p>
               <h2 className="text-2xl sm:text-3xl font-bold text-balance leading-snug">
@@ -955,6 +1001,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
             const defaultQuickImg =
               item.id === 'tafsir'
                 ? '/assets/aistudio/quran_01fb2fd7.png'
+                : item.id === 'ai_assistant'
+                ? assistantEmblemUrl
                 : item.id === 'radios'
                 ? '/src/assets/images/icons/music-headphone.png'
                 : item.id === 'library'
@@ -971,9 +1019,18 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 className="min-w-[155px] lg:min-w-0 min-h-[72px] rounded-2xl crystal-card card-lift border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 px-3.5 py-3 flex items-center gap-3 text-start hover:border-[#0f6b4f] dark:hover:border-[#c9a44c] transition-colors shrink-0"
               >
                 {!slot.hidden && (
-                  <span className="w-9 h-9 rounded-full bg-[#fdfaf3] dark:bg-[#0f6b4f]/20 border border-[#c9a44c]/30 flex items-center justify-center shrink-0 p-1.5 overflow-hidden">
+                  <span
+                    className={`w-10 h-10 rounded-2xl bg-[#fdfaf3] dark:bg-[#0f6b4f]/20 border border-[#c9a44c]/35 flex items-center justify-center shrink-0 overflow-hidden ${
+                      item.id === 'ai_assistant' ? '' : 'p-1.5'
+                    }`}
+                  >
                     {slot.src ? (
-                      <img src={slot.src} alt="" referrerPolicy="no-referrer" className="w-full h-full object-contain" />
+                      <img
+                        src={slot.src}
+                        alt=""
+                        referrerPolicy="no-referrer"
+                        className={`w-full h-full ${item.id === 'ai_assistant' ? 'object-cover' : 'object-contain'}`}
+                      />
                     ) : (
                       <ItemIcon className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c]" />
                     )}

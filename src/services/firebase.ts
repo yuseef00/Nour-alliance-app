@@ -70,6 +70,12 @@ import {
   SupportTicket,
   SupportTicketCategory,
   SupportTicketStatus,
+  SurveyAnswerItem,
+  SurveyQuestion,
+  SurveyQuestionType,
+  SurveyRecord,
+  SurveyResponseRecord,
+  SurveyStatus,
   UserProfile,
   VerseBookmark,
   VisitRecord,
@@ -3143,6 +3149,414 @@ export async function deleteAppRelease(releaseId: string): Promise<void> {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
+
+function normalizeSurveyQuestions(questions: SurveyQuestion[]): SurveyQuestion[] {
+  const validTypes: SurveyQuestionType[] = ['single', 'multiple', 'rating', 'text'];
+  const cleaned = questions
+    .slice(0, 15)
+    .map((q, idx) => {
+      const safeId = (q.id || `q_${idx + 1}`).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64) || `q_${idx + 1}`;
+      const type: SurveyQuestionType = validTypes.includes(q.type) ? q.type : 'single';
+      const promptAr = (q.promptAr || '').trim().slice(0, 300) || (q.promptEn || '').trim().slice(0, 300) || `سؤال ${idx + 1}`;
+      const promptEn = (q.promptEn || '').trim().slice(0, 300);
+      const options =
+        type === 'single' || type === 'multiple'
+          ? (Array.isArray(q.options) ? q.options : [])
+              .map((o) => String(o || '').trim().slice(0, 140))
+              .filter(Boolean)
+              .slice(0, 10)
+          : [];
+      return {
+        id: safeId,
+        type,
+        promptAr,
+        promptEn,
+        required: Boolean(q.required),
+        options,
+      };
+    });
+  return cleaned;
+}
+
+function mapSurveySnapshot(id: string, data: Record<string, unknown>): SurveyRecord {
+  const createdAt =
+    data.createdAt instanceof Timestamp
+      ? data.createdAt.toDate().toISOString()
+      : typeof data.createdAt === 'string'
+      ? data.createdAt
+      : new Date().toISOString();
+  const updatedAt =
+    data.updatedAt instanceof Timestamp
+      ? data.updatedAt.toDate().toISOString()
+      : typeof data.updatedAt === 'string'
+      ? data.updatedAt
+      : createdAt;
+  const rawQuestions = Array.isArray(data.questions) ? (data.questions as SurveyQuestion[]) : [];
+  return {
+    surveyId: String(data.surveyId || id),
+    titleAr: String(data.titleAr || ''),
+    titleEn: String(data.titleEn || ''),
+    descriptionAr: String(data.descriptionAr || ''),
+    descriptionEn: String(data.descriptionEn || ''),
+    status: data.status === 'closed' ? 'closed' : 'active',
+    notifyInApp: Boolean(data.notifyInApp),
+    questions: normalizeSurveyQuestions(rawQuestions),
+    createdBy: String(data.createdBy || ''),
+    createdAt,
+    updatedAt,
+  };
+}
+
+interface FirestoreRestValue {
+  stringValue?: string;
+  booleanValue?: boolean;
+  timestampValue?: string;
+  arrayValue?: { values?: FirestoreRestValue[] };
+  mapValue?: { fields?: Record<string, FirestoreRestValue> };
+}
+
+async function fetchFirestoreRestSurvey(surveyId: string): Promise<SurveyRecord | null> {
+  if (typeof fetch !== 'function') return null;
+  const endpoint = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+    firebaseConfig.projectId
+  )}/databases/${encodeURIComponent(
+    firebaseConfig.firestoreDatabaseId
+  )}/documents/surveys/${encodeURIComponent(surveyId)}?key=${encodeURIComponent(firebaseConfig.apiKey)}`;
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = controller && typeof window !== 'undefined' ? window.setTimeout(() => controller.abort(), 9000) : null;
+  try {
+    const res = await fetch(endpoint, controller ? { signal: controller.signal } : undefined);
+    if (!res.ok) return null;
+    const json = (await res.json()) as { fields?: Record<string, FirestoreRestValue> };
+    const f = json?.fields;
+    if (!f) return null;
+
+    const rawQuestions: SurveyQuestion[] = (f.questions?.arrayValue?.values || []).map((item, idx) => {
+      const qf = item.mapValue?.fields || {};
+      const opts = (qf.options?.arrayValue?.values || [])
+        .map((v) => String(v.stringValue || '').trim())
+        .filter(Boolean);
+      return {
+        id: String(qf.id?.stringValue || `q_${idx + 1}`),
+        type: (qf.type?.stringValue || 'single') as SurveyQuestionType,
+        promptAr: String(qf.promptAr?.stringValue || ''),
+        promptEn: String(qf.promptEn?.stringValue || ''),
+        required: Boolean(qf.required?.booleanValue),
+        options: opts,
+      };
+    });
+
+    const createdAt = f.createdAt?.timestampValue || new Date().toISOString();
+    const updatedAt = f.updatedAt?.timestampValue || createdAt;
+    return {
+      surveyId: String(f.surveyId?.stringValue || surveyId),
+      titleAr: String(f.titleAr?.stringValue || ''),
+      titleEn: String(f.titleEn?.stringValue || ''),
+      descriptionAr: String(f.descriptionAr?.stringValue || ''),
+      descriptionEn: String(f.descriptionEn?.stringValue || ''),
+      status: f.status?.stringValue === 'closed' ? 'closed' : 'active',
+      notifyInApp: Boolean(f.notifyInApp?.booleanValue),
+      questions: normalizeSurveyQuestions(rawQuestions),
+      createdBy: String(f.createdBy?.stringValue || ''),
+      createdAt,
+      updatedAt,
+    };
+  } catch {
+    return null;
+  } finally {
+    if (timer !== null && typeof window !== 'undefined') {
+      window.clearTimeout(timer);
+    }
+  }
+}
+
+export async function fetchSurveyById(surveyId: string): Promise<SurveyRecord | null> {
+  assertValidId(surveyId);
+  const path = `surveys/${surveyId}`;
+  const sdkReachable = await connectionReadyPromise;
+  if (sdkReachable) {
+    try {
+      const snap = await getDoc(doc(db, 'surveys', surveyId));
+      if (!snap.exists()) return null;
+      return mapSurveySnapshot(snap.id, snap.data() as Record<string, unknown>);
+    } catch {
+      // Fallback to REST API for guest/slow WebChannel
+    }
+  }
+  const restSurvey = await fetchFirestoreRestSurvey(surveyId);
+  if (restSurvey) return restSurvey;
+  if (!sdkReachable) return null;
+  try {
+    const snap = await getDoc(doc(db, 'surveys', surveyId));
+    if (!snap.exists()) return null;
+    return mapSurveySnapshot(snap.id, snap.data() as Record<string, unknown>);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+}
+
+export function subscribeToActiveInAppSurveys(cb: (surveys: SurveyRecord[]) => void): () => void {
+  let cancelled = false;
+  let unsub: (() => void) | null = null;
+  const q = query(
+    collection(db, 'surveys'),
+    where('status', '==', 'active'),
+    where('notifyInApp', '==', true),
+    limit(10)
+  );
+  void connectionReadyPromise.then((sdkReachable) => {
+    if (cancelled || !sdkReachable) return;
+    unsub = onSnapshot(
+      q,
+      (snap) => {
+        const list = snap.docs
+          .map((d) => mapSurveySnapshot(d.id, d.data() as Record<string, unknown>))
+          .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+        cb(list);
+      },
+      () => {
+        cb([]);
+      }
+    );
+  });
+  return () => {
+    cancelled = true;
+    unsub?.();
+  };
+}
+
+export function subscribeToAllSurveysAdmin(cb: (surveys: SurveyRecord[]) => void): () => void {
+  let cancelled = false;
+  let unsub: (() => void) | null = null;
+  const q = query(collection(db, 'surveys'), orderBy('createdAt', 'desc'), limit(60));
+  void connectionReadyPromise.then((sdkReachable) => {
+    if (cancelled || !sdkReachable) return;
+    unsub = onSnapshot(
+      q,
+      (snap) => {
+        const list = snap.docs.map((d) => mapSurveySnapshot(d.id, d.data() as Record<string, unknown>));
+        cb(list);
+      },
+      () => {
+        cb([]);
+      }
+    );
+  });
+  return () => {
+    cancelled = true;
+    unsub?.();
+  };
+}
+
+export async function createSurveyAdmin(input: {
+  titleAr: string;
+  titleEn: string;
+  descriptionAr: string;
+  descriptionEn: string;
+  status: SurveyStatus;
+  notifyInApp: boolean;
+  questions: SurveyQuestion[];
+}): Promise<SurveyRecord> {
+  if (!auth.currentUser || !auth.currentUser.emailVerified) {
+    throw new Error('Verified admin authentication required');
+  }
+  const surveyId = `srv_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+  assertValidId(surveyId);
+  const questions = normalizeSurveyQuestions(input.questions);
+  if (questions.length === 0) {
+    throw new Error('At least 1 question is required');
+  }
+  const titleAr = input.titleAr.trim().slice(0, 160);
+  if (!titleAr) {
+    throw new Error('Survey Arabic title is required');
+  }
+
+  const path = `surveys/${surveyId}`;
+  const payload = {
+    surveyId,
+    titleAr,
+    titleEn: input.titleEn.trim().slice(0, 160),
+    descriptionAr: input.descriptionAr.trim().slice(0, 1500),
+    descriptionEn: input.descriptionEn.trim().slice(0, 1500),
+    status: (input.status === 'closed' ? 'closed' : 'active') as SurveyStatus,
+    notifyInApp: Boolean(input.notifyInApp),
+    questions,
+    createdBy: auth.currentUser.uid,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    await setDoc(doc(db, 'surveys', surveyId), payload);
+    const nowIso = new Date().toISOString();
+    return {
+      ...payload,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateSurveyAdmin(
+  surveyId: string,
+  patch: {
+    titleAr: string;
+    titleEn: string;
+    descriptionAr: string;
+    descriptionEn: string;
+    status: SurveyStatus;
+    notifyInApp: boolean;
+    questions: SurveyQuestion[];
+  }
+): Promise<void> {
+  if (!auth.currentUser || !auth.currentUser.emailVerified) {
+    throw new Error('Verified admin authentication required');
+  }
+  assertValidId(surveyId);
+  const questions = normalizeSurveyQuestions(patch.questions);
+  if (questions.length === 0) {
+    throw new Error('At least 1 question is required');
+  }
+  const titleAr = patch.titleAr.trim().slice(0, 160);
+  if (!titleAr) {
+    throw new Error('Survey Arabic title is required');
+  }
+  const path = `surveys/${surveyId}`;
+  try {
+    await updateDoc(doc(db, 'surveys', surveyId), {
+      titleAr,
+      titleEn: patch.titleEn.trim().slice(0, 160),
+      descriptionAr: patch.descriptionAr.trim().slice(0, 1500),
+      descriptionEn: patch.descriptionEn.trim().slice(0, 1500),
+      status: patch.status === 'closed' ? 'closed' : 'active',
+      notifyInApp: Boolean(patch.notifyInApp),
+      questions,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteSurveyAdmin(surveyId: string): Promise<void> {
+  if (!auth.currentUser || !auth.currentUser.emailVerified) {
+    throw new Error('Verified admin authentication required');
+  }
+  assertValidId(surveyId);
+  const path = `surveys/${surveyId}`;
+  try {
+    await deleteDoc(doc(db, 'surveys', surveyId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function submitSurveyResponse(input: {
+  surveyId: string;
+  respondentName: string;
+  answers: SurveyAnswerItem[];
+  source: 'app' | 'link';
+  language: Language;
+}): Promise<SurveyResponseRecord> {
+  assertValidId(input.surveyId);
+  const responseId = `res_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+  assertValidId(responseId);
+
+  const respondentUid = auth.currentUser?.uid || 'guest';
+  assertValidId(respondentUid);
+
+  const cleanAnswers = input.answers
+    .slice(0, 15)
+    .map((a) => ({
+      questionId: a.questionId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64) || 'q_1',
+      answerText: String(a.answerText || '').trim().slice(0, 2000),
+    }));
+  if (cleanAnswers.length === 0) {
+    throw new Error('At least 1 answer is required');
+  }
+
+  const path = `surveys/${input.surveyId}/responses/${responseId}`;
+  const payload = {
+    responseId,
+    surveyId: input.surveyId,
+    respondentUid,
+    respondentName: (input.respondentName || '').trim().slice(0, 80),
+    answers: cleanAnswers,
+    source: (input.source === 'link' ? 'link' : 'app') as 'app' | 'link',
+    language: (input.language === 'en' ? 'en' : 'ar') as Language,
+    createdAt: serverTimestamp(),
+  };
+
+  try {
+    await setDoc(doc(db, 'surveys', input.surveyId, 'responses', responseId), payload);
+    return {
+      ...payload,
+      createdAt: new Date().toISOString(),
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export function subscribeToSurveyResponsesAdmin(
+  surveyId: string,
+  cb: (responses: SurveyResponseRecord[]) => void
+): () => void {
+  if (!surveyId) {
+    cb([]);
+    return () => {};
+  }
+  assertValidId(surveyId);
+  let cancelled = false;
+  let unsub: (() => void) | null = null;
+  const q = query(
+    collection(db, 'surveys', surveyId, 'responses'),
+    orderBy('createdAt', 'desc'),
+    limit(500)
+  );
+  void connectionReadyPromise.then((sdkReachable) => {
+    if (cancelled || !sdkReachable) return;
+    unsub = onSnapshot(
+      q,
+      (snap) => {
+        const list: SurveyResponseRecord[] = snap.docs.map((d) => {
+          const data = d.data();
+          const createdAt =
+            data.createdAt instanceof Timestamp
+              ? data.createdAt.toDate().toISOString()
+              : new Date().toISOString();
+          const answers = Array.isArray(data.answers)
+            ? (data.answers as SurveyAnswerItem[]).map((a) => ({
+                questionId: String(a.questionId || ''),
+                answerText: String(a.answerText || ''),
+              }))
+            : [];
+          return {
+            responseId: String(data.responseId || d.id),
+            surveyId: String(data.surveyId || surveyId),
+            respondentUid: String(data.respondentUid || 'guest'),
+            respondentName: String(data.respondentName || ''),
+            answers,
+            source: data.source === 'link' ? 'link' : 'app',
+            language: data.language === 'en' ? 'en' : 'ar',
+            createdAt,
+          };
+        });
+        cb(list);
+      },
+      () => {
+        cb([]);
+      }
+    );
+  });
+  return () => {
+    cancelled = true;
+    unsub?.();
+  };
+}
+
 
 
 

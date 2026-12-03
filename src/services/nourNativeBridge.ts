@@ -31,12 +31,36 @@ export interface NativePrayerWidgetOptions {
   ishaTime: string;
 }
 
+export interface NativeAdhanOverlayAlarmItem {
+  triggerAtMs: number;
+  prayerKey: string;
+  title: string;
+  timeStr: string;
+  city: string;
+  dua: string;
+  soundKey: string;
+}
+
 interface NourNativePluginInterface {
   showPinnedPrayerNotification(options: NativePinnedPrayerBarOptions): Promise<void>;
   clearPinnedPrayerNotification(): Promise<void>;
   stopNativeAthanNotification(): Promise<void>;
   setAthanFlipMonitor(options: { active: boolean; enabled: boolean }): Promise<void>;
   updatePrayerWidget(options: NativePrayerWidgetOptions): Promise<void>;
+  canDrawOverlays(): Promise<{ granted?: boolean; canUseFullScreenIntent?: boolean }>;
+  requestOverlayPermission(): Promise<void>;
+  requestFullScreenIntentPermission(): Promise<void>;
+  scheduleAdhanOverlays(options: { alarmsJson: string; flipEnabled: boolean }): Promise<{ scheduled?: number }>;
+  cancelAdhanOverlays(): Promise<void>;
+  testAdhanOverlay(options: {
+    title: string;
+    timeStr: string;
+    city: string;
+    dua: string;
+    soundKey: string;
+    flipEnabled: boolean;
+  }): Promise<void>;
+  stopAdhanOverlay(): Promise<void>;
   syncMediaPlayback(options: {
     active: boolean;
     playing: boolean;
@@ -274,3 +298,91 @@ export function addNativeAuthCallbackListener(callback: (url: string) => void): 
     }
   };
 }
+
+export async function getNativeOverlayPermissionsStatus(): Promise<{
+  granted: boolean;
+  canUseFullScreenIntent: boolean;
+}> {
+  if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'android') {
+    return { granted: false, canUseFullScreenIntent: false };
+  }
+  try {
+    const res = await NourNative.canDrawOverlays();
+    return {
+      granted: Boolean(res?.granted),
+      canUseFullScreenIntent: res?.canUseFullScreenIntent !== false,
+    };
+  } catch {
+    return { granted: false, canUseFullScreenIntent: false };
+  }
+}
+
+export async function requestNativeOverlayPermission(): Promise<void> {
+  if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'android') return;
+  try {
+    await NourNative.requestOverlayPermission();
+  } catch {
+    // ignore OS intent errors
+  }
+}
+
+export async function requestNativeFullScreenIntentPermission(): Promise<void> {
+  if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'android') return;
+  try {
+    await NourNative.requestFullScreenIntentPermission();
+  } catch {
+    // ignore OS intent errors
+  }
+}
+
+export async function scheduleNativeAdhanOverlays(
+  alarms: NativeAdhanOverlayAlarmItem[],
+  flipEnabled: boolean
+): Promise<number> {
+  if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'android') return 0;
+  try {
+    const res = await NourNative.scheduleAdhanOverlays({
+      alarmsJson: JSON.stringify(alarms),
+      flipEnabled,
+    });
+    return typeof res?.scheduled === 'number' ? res.scheduled : 0;
+  } catch {
+    return 0;
+  }
+}
+
+export async function cancelNativeAdhanOverlays(): Promise<void> {
+  if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'android') return;
+  try {
+    await NourNative.cancelAdhanOverlays();
+  } catch {
+    // ignore alarm cancel warnings
+  }
+}
+
+export async function testNativeAdhanOverlay(options: {
+  title: string;
+  timeStr: string;
+  city: string;
+  dua: string;
+  soundKey: string;
+  flipEnabled: boolean;
+}): Promise<boolean> {
+  if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'android') return false;
+  try {
+    await NourNative.testAdhanOverlay(options);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function stopNativeAdhanOverlay(): Promise<void> {
+  if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'android') return;
+  try {
+    await NourNative.stopAdhanOverlay();
+  } catch {
+    // ignore stop overlay warnings
+  }
+}
+

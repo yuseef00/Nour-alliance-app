@@ -397,4 +397,44 @@ export interface SupportMessage {
   createdAt: string;
 }
 
+export type SurveyQuestionType = 'single' | 'multiple' | 'rating' | 'text';
+export type SurveyStatus = 'active' | 'closed';
 
+export interface SurveyQuestion {
+  id: string;
+  type: SurveyQuestionType;
+  promptAr: string;
+  promptEn: string;
+  required: boolean;
+  options: string[];
+}
+
+export interface SurveyRecord {
+  surveyId: string;
+  titleAr: string;
+  titleEn: string;
+  descriptionAr: string;
+  descriptionEn: string;
+  status: SurveyStatus;
+  notifyInApp: boolean;
+  questions: SurveyQuestion[];
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SurveyAnswerItem {
+  questionId: string;
+  answerText: string;
+}
+
+export interface SurveyResponseRecord {
+  responseId: string;
+  surveyId: string;
+  respondentUid: string;
+  respondentName: string;
+  answers: SurveyAnswerItem[];
+  source: 'app' | 'link';
+  language: Language;
+  createdAt: string;
+}

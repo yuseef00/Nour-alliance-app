@@ -3,14 +3,20 @@ import {
   AlertCircle,
   ArrowLeft,
   ArrowRight,
+  BellRing,
   CheckCircle2,
   Clock,
+  CloudCog,
+  Headphones,
   LifeBuoy,
+  Lightbulb,
   Loader2,
   Lock,
   MessageSquarePlus,
   Send,
   ShieldCheck,
+  Sparkles,
+  Wrench,
 } from 'lucide-react';
 import {
   Language,
@@ -38,13 +44,64 @@ export const TICKET_CATEGORIES: {
   id: SupportTicketCategory;
   labelAr: string;
   labelEn: string;
+  hintAr: string;
+  hintEn: string;
 }[] = [
-  { id: 'technical', labelAr: 'مشكلة تقنية أو تعطل', labelEn: 'Technical Issue / Bug' },
-  { id: 'quran_audio', labelAr: 'المصحف والتلاوات الصوتية', labelEn: 'Quran & Audio Recitations' },
-  { id: 'prayer_notifications', labelAr: 'مواقيت الصلاة والتنبيهات', labelEn: 'Prayer Times & Alerts' },
-  { id: 'account_sync', labelAr: 'الحساب والمزامنة السحابية', labelEn: 'Account & Cloud Sync' },
-  { id: 'suggestion', labelAr: 'اقتراح ميزة جديدة', labelEn: 'Feature Suggestion' },
+  {
+    id: 'technical',
+    labelAr: 'مشكلة تقنية',
+    labelEn: 'Technical Bug',
+    hintAr: 'توقف شاشة أو خطأ غير متوقع',
+    hintEn: 'Crash or unexpected error',
+  },
+  {
+    id: 'quran_audio',
+    labelAr: 'المصحف والصوت',
+    labelEn: 'Quran & Audio',
+    hintAr: 'تلاوة، تحميل سور، أو إذاعة',
+    hintEn: 'Recitations, downloads, radio',
+  },
+  {
+    id: 'prayer_notifications',
+    labelAr: 'الصلاة والأذان',
+    labelEn: 'Prayer & Athan',
+    hintAr: 'المواقيت، القبلة، أو التنبيهات',
+    hintEn: 'Timings, Qibla, alerts',
+  },
+  {
+    id: 'account_sync',
+    labelAr: 'الحساب والمزامنة',
+    labelEn: 'Account & Sync',
+    hintAr: 'تسجيل الدخول أو حفظ الختمة',
+    hintEn: 'Sign-in or cloud progress',
+  },
+  {
+    id: 'suggestion',
+    labelAr: 'اقتراح تطوير',
+    labelEn: 'Suggestion',
+    hintAr: 'فكرة ميزة جديدة لتطبيق نور',
+    hintEn: 'Idea to improve Nour',
+  },
 ];
+
+export const TicketCategoryIcon: React.FC<{
+  category: SupportTicketCategory;
+  className?: string;
+}> = ({ category, className = 'w-4 h-4' }) => {
+  switch (category) {
+    case 'quran_audio':
+      return <Headphones className={className} />;
+    case 'prayer_notifications':
+      return <BellRing className={className} />;
+    case 'account_sync':
+      return <CloudCog className={className} />;
+    case 'suggestion':
+      return <Lightbulb className={className} />;
+    case 'technical':
+    default:
+      return <Wrench className={className} />;
+  }
+};
 
 export function getTicketCategoryLabel(cat: SupportTicketCategory, lang: Language): string {
   const found = TICKET_CATEGORIES.find((c) => c.id === cat);
@@ -73,11 +130,48 @@ export function getTicketStatusMeta(
   };
 }
 
+const SUPPORT_STARTER_SNIPPETS: Record<
+  SupportTicketCategory,
+  { ar: string; en: string }[]
+> = {
+  technical: [
+    {
+      ar: 'عند فتح القسم يظهر لي بطء أو خروج مفاجئ على جهازي، وهذه خطوات تكرار المشكلة: ',
+      en: 'When opening this screen on my device it slows down or closes. Steps to reproduce: ',
+    },
+  ],
+  quran_audio: [
+    {
+      ar: 'أثناء الاستماع للتلاوة الصوتية للقارئ تتوقف السورة عند الخروج من الشاشة على جهازي: ',
+      en: 'While listening to a recitation, audio pauses when leaving the screen on my device: ',
+    },
+  ],
+  prayer_notifications: [
+    {
+      ar: 'تنبيه الصلاة والأذان في مدينتي لم يعمل في الموعد المحدد، وإعدادات جهازي هي: ',
+      en: 'Prayer notification in my city did not trigger on time. My device settings are: ',
+    },
+  ],
+  account_sync: [
+    {
+      ar: 'أواجه صعوبة في مزامنة تقدم الختمة أو تسجيل الدخول عبر حسابي بالبريد الإلكتروني: ',
+      en: 'I am having trouble syncing my Khatma progress or signing in with my account: ',
+    },
+  ],
+  suggestion: [
+    {
+      ar: 'أقترح إضافة هذه الميزة المفيدة في تطبيق نور لتسهيل القراءة والعبادة اليومية: ',
+      en: 'I suggest adding this helpful feature to Nour to improve daily reading and worship: ',
+    },
+  ],
+};
+
 export const SupportTicketsPanel: React.FC<SupportTicketsPanelProps> = ({
   lang,
   profile,
   onRequestSignIn,
 }) => {
+  const isAr = lang === 'ar';
   const [tickets, setTickets] = useState<SupportTicket[]>([]);
   const [selectedTicketId, setSelectedTicketId] = useState<string | null>(null);
   const [messages, setMessages] = useState<SupportMessage[]>([]);
@@ -99,6 +193,19 @@ export const SupportTicketsPanel: React.FC<SupportTicketsPanelProps> = ({
   const isVerifiedUser = !profile.isGuest && profile.emailVerified !== false;
   const charCount = useMemo(() => description.trim().length, [description]);
   const charsRemaining = Math.max(0, 50 - charCount);
+  const progressValue = Math.min(50, charCount);
+
+  const ticketStats = useMemo(() => {
+    return tickets.reduce(
+      (acc, item) => {
+        if (item.status === 'answered') acc.answered += 1;
+        else if (item.status === 'closed') acc.closed += 1;
+        else acc.open += 1;
+        return acc;
+      },
+      { open: 0, answered: 0, closed: 0 }
+    );
+  }, [tickets]);
 
   useEffect(() => {
     if (!isVerifiedUser) {
@@ -141,23 +248,21 @@ export const SupportTicketsPanel: React.FC<SupportTicketsPanelProps> = ({
     if (title.trim().length < 3) {
       setFormNotice({
         type: 'err',
-        text:
-          lang === 'ar'
-            ? 'يرجى كتابة عنوان واضح للمشكلة (٣ أحرف على الأقل).'
-            : 'Please enter a clear ticket title (at least 3 characters).',
+        text: isAr
+          ? 'يرجى كتابة عنوان واضح للمشكلة (٣ أحرف على الأقل).'
+          : 'Please enter a clear ticket title (at least 3 characters).',
       });
       return;
     }
     if (charCount < 50) {
       setFormNotice({
         type: 'err',
-        text:
-          lang === 'ar'
-            ? `وصف المشكلة يجب ألا يقل عن ٥٠ حرفاً لمساعدتك بدقة (المتبقي: ${formatNumber(
-                charsRemaining,
-                lang
-              )} حرف).`
-            : `Description must be at least 50 characters (${charsRemaining} characters remaining).`,
+        text: isAr
+          ? `وصف المشكلة يجب ألا يقل عن ٥٠ حرفاً لمساعدتك بدقة (المتبقي: ${formatNumber(
+              charsRemaining,
+              lang
+            )} حرف).`
+          : `Description must be at least 50 characters (${charsRemaining} characters remaining).`,
       });
       return;
     }
@@ -176,10 +281,9 @@ export const SupportTicketsPanel: React.FC<SupportTicketsPanelProps> = ({
       setSelectedTicketId(createdId);
       setFormNotice({
         type: 'ok',
-        text:
-          lang === 'ar'
-            ? 'تم إرسال تذكرتك للمشرف بنجاح! سيصلك الرد هنا فور مراجعتها.'
-            : 'Your ticket was sent to support! Replies will appear here in real time.',
+        text: isAr
+          ? 'تم إرسال تذكرتك للمشرف بنجاح! سيصلك الرد هنا فور مراجعتها.'
+          : 'Your ticket was sent to support! Replies will appear here in real time.',
       });
     } catch (err) {
       setFormNotice({
@@ -217,80 +321,94 @@ export const SupportTicketsPanel: React.FC<SupportTicketsPanelProps> = ({
 
   if (!isVerifiedUser) {
     return (
-      <div className="crystal-card rounded-3xl border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-6 sm:p-8 text-center space-y-4">
-        <div className="w-12 h-12 mx-auto rounded-full bg-[#0f6b4f]/12 text-[#0f6b4f] dark:text-[#c9a44c] flex items-center justify-center">
-          <LifeBuoy className="w-6 h-6" />
+      <div className="crystal-card rounded-3xl border border-[#c9a44c]/35 overflow-hidden">
+        <div className="hero-emerald-surface text-[#f7f3ea] p-6 sm:p-8 text-center space-y-4">
+          <div className="w-14 h-14 mx-auto rounded-2xl bg-white/12 border border-[#c9a44c]/55 flex items-center justify-center shadow-lg">
+            <LifeBuoy className="w-7 h-7 text-[#c9a44c]" />
+          </div>
+          <div className="space-y-2 max-w-md mx-auto">
+            <h3 className="text-lg font-bold text-balance">
+              {isAr ? 'مركز مساعدة نور والتواصل المباشر' : 'Nour Direct Support Desk'}
+            </h3>
+            <p className="text-xs sm:text-sm text-[#f7f3ea]/85 leading-relaxed">
+              {profile.isGuest
+                ? isAr
+                  ? 'سجّل الدخول بحسابك أو بحساب Google لفتح تذاكر الدعم ومتابعة ردود الإدارة في محادثة فورية وبخصوصية تامة.'
+                  : 'Sign in with your account or Google to open support tickets and chat live with our admin team.'
+                : isAr
+                ? 'يرجى تأكيد بريدك الإلكتروني أولاً لتفعيل نظام تذاكر الدعم المباشر.'
+                : 'Please verify your email first to unlock direct live support tickets.'}
+            </p>
+          </div>
+          {profile.isGuest && (
+            <button
+              type="button"
+              onClick={onRequestSignIn}
+              className="min-h-[46px] px-6 rounded-full bg-gradient-to-r from-[#f2dc9b] to-[#c9a44c] text-[#11221b] text-xs sm:text-sm font-bold hover:brightness-105 transition-all shadow-md"
+            >
+              {isAr ? 'تسجيل الدخول / إنشاء حساب' : 'Sign In / Create Account'}
+            </button>
+          )}
         </div>
-        <div className="space-y-1.5 max-w-md mx-auto">
-          <h3 className="text-base font-bold">
-            {lang === 'ar' ? 'الدعم المباشر والتواصل مع الإدارة' : 'Direct Live Support'}
-          </h3>
-          <p className="text-xs text-[#5c6862] dark:text-[#98a69f] leading-relaxed">
-            {profile.isGuest
-              ? lang === 'ar'
-                ? 'سجّل الدخول بحسابك أو بحساب Google لتتمكن من فتح تذاكر الدعم ومتابعة ردود المشرف مباشرة وبخصوصية تامة.'
-                : 'Sign in with an account or Google to open support tickets and chat live with an admin.'
-              : lang === 'ar'
-              ? 'يرجى تأكيد بريدك الإلكتروني أولاً لتفعيل نظام تذاكر الدعم المباشر.'
-              : 'Please verify your email first to unlock direct live support tickets.'}
-          </p>
-        </div>
-        {profile.isGuest && (
-          <button
-            type="button"
-            onClick={onRequestSignIn}
-            className="min-h-[44px] px-6 rounded-full bg-[#0f6b4f] text-white text-xs font-bold hover:bg-[#0a4e39] transition-colors"
-          >
-            {lang === 'ar' ? 'تسجيل الدخول / إنشاء حساب' : 'Sign In / Create Account'}
-          </button>
-        )}
       </div>
     );
   }
 
   return (
     <div className="space-y-4">
-      {/* Header & Action Bar */}
-      <div className="crystal-card rounded-3xl border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="w-10 h-10 rounded-2xl bg-[#0f6b4f]/12 text-[#0f6b4f] dark:text-[#c9a44c] flex items-center justify-center shrink-0">
-            <LifeBuoy className="w-5 h-5" />
+      {/* Sanctuary Support Desk Header */}
+      <div className="rounded-3xl hero-emerald-surface text-[#f7f3ea] border border-[#c9a44c]/45 p-5 sm:p-6 flex flex-wrap items-center justify-between gap-4 shadow-md">
+        <div className="flex items-start gap-3.5 min-w-0">
+          <div className="w-12 h-12 rounded-2xl bg-white/12 border border-[#c9a44c]/55 flex items-center justify-center shrink-0">
+            <LifeBuoy className="w-6 h-6 text-[#c9a44c]" />
           </div>
-          <div className="min-w-0">
-            <h3 className="text-sm sm:text-base font-bold truncate">
-              {lang === 'ar' ? 'الدعم المباشر' : 'Direct Live Support'}
+          <div className="min-w-0 space-y-1">
+            <h3 className="text-base sm:text-lg font-bold truncate">
+              {isAr ? 'مركز دعم نور المباشر' : 'Nour Direct Support Desk'}
             </h3>
-            <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f]">
-              {lang === 'ar'
-                ? 'افتح تذكرة وتواصل مباشرة مع المشرف حتى إغلاقها بعد الحل'
-                : 'Open a ticket and chat directly with an admin until resolved'}
+            <p className="text-xs text-[#f7f3ea]/80">
+              {isAr
+                ? 'تواصل مباشرة مع مشرفي تطبيق نور لحل المشاكل وتقديم المقترحات'
+                : 'Reach Nour admins directly for troubleshooting and feature ideas'}
             </p>
+            {tickets.length > 0 && (
+              <p className="text-[11px] font-semibold text-[#e8c872] pt-0.5 tabular-nums">
+                {isAr
+                  ? `مفتوحة: ${formatNumber(ticketStats.open, lang)} · مجابة: ${formatNumber(
+                      ticketStats.answered,
+                      lang
+                    )} · مغلقة: ${formatNumber(ticketStats.closed, lang)}`
+                  : `Open: ${ticketStats.open} · Answered: ${ticketStats.answered} · Closed: ${ticketStats.closed}`}
+              </p>
+            )}
           </div>
         </div>
+
         <button
           type="button"
           onClick={() => {
             setShowNewForm((v) => !v);
             setFormNotice(null);
           }}
-          className="min-h-[42px] px-4 rounded-full bg-[#0f6b4f] text-white text-xs font-bold flex items-center gap-2 hover:bg-[#0a4e39] transition-colors shadow-xs"
+          className="min-h-[44px] px-5 rounded-full bg-gradient-to-r from-[#f2dc9b] to-[#c9a44c] text-[#11221b] text-xs font-bold flex items-center gap-2 hover:brightness-105 transition-all shadow-sm whitespace-nowrap shrink-0"
         >
           <MessageSquarePlus className="w-4 h-4" />
           <span>
             {showNewForm
-              ? lang === 'ar'
+              ? isAr
                 ? 'عرض التذاكر'
                 : 'View Tickets'
-              : lang === 'ar'
-              ? 'فتح تذكرة جديدة'
-              : 'New Support Ticket'}
+              : isAr
+              ? 'رفع طلب دعم جديد'
+              : 'New Support Request'}
           </span>
         </button>
       </div>
 
       {formNotice && (
         <div
-          className={`rounded-2xl px-4 py-3 text-xs font-semibold border flex items-center gap-2 ${
+          role="status"
+          className={`rounded-2xl px-4 py-3 text-xs font-semibold border flex items-center gap-2.5 ${
             formNotice.type === 'ok'
               ? 'bg-[#0f6b4f]/12 border-[#0f6b4f]/30 text-[#0f6b4f] dark:text-[#34d399]'
               : 'bg-red-500/10 border-red-500/30 text-red-600 dark:text-red-300'
@@ -305,116 +423,186 @@ export const SupportTicketsPanel: React.FC<SupportTicketsPanelProps> = ({
         </div>
       )}
 
-      {/* Pre-Submission Ticket Form */}
+      {/* Guided Pre-Submission Ticket Composer */}
       {(showNewForm || tickets.length === 0) && (
         <form
           onSubmit={handleCreateTicket}
-          className="crystal-card rounded-3xl border border-[#0f6b4f]/15 dark:border-[#c9a44c]/25 p-5 sm:p-6 space-y-4"
+          className="crystal-card rounded-3xl border border-[#0f6b4f]/15 dark:border-[#c9a44c]/25 p-5 sm:p-6 space-y-5"
         >
-          <div className="space-y-1">
-            <h4 className="text-sm sm:text-base font-bold">
-              {lang === 'ar' ? 'نموذج فتح تذكرة دعم' : 'Open a Support Ticket'}
-            </h4>
-            <p className="text-xs text-[#5c6862] dark:text-[#98a69f]">
-              {lang === 'ar'
-                ? 'حدّد الفئة واكتب عنواناً ووصفاً تفصيلياً لا يقل عن ٥٠ حرفاً لتصلك المساعدة الدقيقة.'
-                : 'Select category, enter a title, and write a detailed description (minimum 50 characters).'}
+          <div className="flex flex-wrap items-start justify-between gap-2 pb-3 border-b border-[#0f6b4f]/10 dark:border-[#c9a44c]/15">
+            <div className="space-y-1">
+              <h4 className="text-base font-bold text-[#17211d] dark:text-[#ede7da]">
+                {isAr ? 'إرسال طلب دعم فني أو اقتراح' : 'Submit Support Request or Feedback'}
+              </h4>
+              <p className="text-xs text-[#5c6862] dark:text-[#98a69f]">
+                {isAr
+                  ? 'اختر نوع الطلب ثم اكتب عنواناً واضحاً ووصفاً مفصلاً ليتم الرد عليك سريعاً.'
+                  : 'Pick a category, give it a clear title, and add details so our team can assist promptly.'}
+              </p>
+            </div>
+            <span className="text-[11px] font-semibold text-[#0f6b4f] dark:text-[#c9a44c] flex items-center gap-1">
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>{isAr ? 'مشمول مجاناً للحسابات' : 'Free for all accounts'}</span>
+            </span>
+          </div>
+
+          {/* Step 1: Visual Category Cards */}
+          <div className="space-y-2">
+            <p className="text-xs font-bold text-[#17211d] dark:text-[#ede7da]">
+              {isAr ? '١. ما موضوع طلبك؟ *' : '1. Choose Request Topic *'}
             </p>
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
+              {TICKET_CATEGORIES.map((c) => {
+                const selected = category === c.id;
+                return (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => setCategory(c.id)}
+                    aria-pressed={selected}
+                    className={`min-h-[82px] rounded-2xl p-3 border text-start flex flex-col justify-between gap-2 transition-all ${
+                      selected
+                        ? 'bg-[#0f6b4f] border-[#0f6b4f] text-white shadow-sm'
+                        : 'bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 text-[#17211d] dark:text-[#ede7da] hover:border-[#0f6b4f]/50 dark:hover:border-[#c9a44c]/50'
+                    }`}
+                  >
+                    <span
+                      className={`w-8 h-8 rounded-xl flex items-center justify-center ${
+                        selected
+                          ? 'bg-white/18 text-[#f2dc9b]'
+                          : 'bg-[#0f6b4f]/10 dark:bg-[#c9a44c]/15 text-[#0f6b4f] dark:text-[#c9a44c]'
+                      }`}
+                    >
+                      <TicketCategoryIcon category={c.id} className="w-4 h-4" />
+                    </span>
+                    <div>
+                      <p className="text-xs font-bold leading-snug">
+                        {isAr ? c.labelAr : c.labelEn}
+                      </p>
+                      <p
+                        className={`text-[10px] leading-tight line-clamp-1 mt-0.5 ${
+                          selected ? 'text-white/80' : 'text-[#5c6862] dark:text-[#98a69f]'
+                        }`}
+                      >
+                        {isAr ? c.hintAr : c.hintEn}
+                      </p>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <label className="space-y-1.5 text-xs">
-              <span className="font-bold block">
-                {lang === 'ar' ? 'فئة المشكلة *' : 'Problem Category *'}
-              </span>
-              <select
-                value={category}
-                onChange={(e) => setCategory(e.target.value as SupportTicketCategory)}
-                className="w-full min-h-[44px] px-3.5 rounded-2xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/20 text-xs font-semibold focus:outline-none focus:border-[#0f6b4f]"
-              >
-                {TICKET_CATEGORIES.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {lang === 'ar' ? c.labelAr : c.labelEn}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            <label className="space-y-1.5 text-xs">
-              <span className="font-bold block">
-                {lang === 'ar' ? 'عنوان التذكرة *' : 'Ticket Title *'}
-              </span>
-              <input
-                type="text"
-                required
-                minLength={3}
-                maxLength={160}
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                placeholder={
-                  lang === 'ar'
-                    ? 'مثال: توقف تلاوة سورة البقرة عند الخروج من الشاشة'
-                    : 'e.g., Audio playback stops when locking screen'
-                }
-                className="w-full min-h-[44px] px-3.5 rounded-2xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/20 text-xs focus:outline-none focus:border-[#0f6b4f]"
-              />
-            </label>
-          </div>
-
+          {/* Step 2: Title */}
           <label className="space-y-1.5 text-xs block">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="font-bold">
-                {lang === 'ar'
-                  ? 'وصف المشكلة بالتفصيل (٥٠ حرفاً على الأقل) *'
-                  : 'Detailed Description (minimum 50 characters) *'}
-              </span>
+            <span className="font-bold text-[#17211d] dark:text-[#ede7da] block">
+              {isAr ? '٢. عنوان الطلب باختصار *' : '2. Short Request Title *'}
+            </span>
+            <input
+              type="text"
+              required
+              minLength={3}
+              maxLength={160}
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder={
+                isAr
+                  ? 'مثال: توقف تلاوة سورة البقرة عند الخروج من الشاشة'
+                  : 'e.g., Audio playback stops when locking screen'
+              }
+              className="w-full min-h-[46px] px-4 rounded-2xl bg-[#f7f3ea]/85 dark:bg-[#0b1411]/85 border border-[#0f6b4f]/20 dark:border-[#c9a44c]/25 text-xs sm:text-sm focus:outline-none focus:border-[#0f6b4f] dark:focus:border-[#c9a44c]"
+            />
+          </label>
+
+          {/* Step 3: Guided Description + Completeness Bar */}
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <label htmlFor="support-desc-input" className="font-bold text-[#17211d] dark:text-[#ede7da]">
+                {isAr
+                  ? '٣. تفاصيل الطلب (٥٠ حرفاً على الأقل) *'
+                  : '3. Detailed Explanation (50+ characters) *'}
+              </label>
               <span
                 className={`font-bold tabular-nums ${
                   charCount >= 50
                     ? 'text-[#0f6b4f] dark:text-[#34d399]'
-                    : 'text-[#c9a44c]'
+                    : 'text-[#9a7622] dark:text-[#e6c773]'
                 }`}
               >
-                {lang === 'ar'
+                {isAr
                   ? `${formatNumber(charCount, lang)} / ٥٠ حرف${
-                      charCount >= 50 ? ' ✓ مكتمل' : ` (متبقي ${formatNumber(charsRemaining, lang)})`
+                      charCount >= 50 ? ' · جاهز للإرسال' : ` (متبقي ${formatNumber(charsRemaining, lang)})`
                     }`
-                  : `${charCount} / 50 chars${charCount >= 50 ? ' ✓ Ready' : ` (${charsRemaining} left)`}`}
+                  : `${charCount} / 50 chars${charCount >= 50 ? ' · Ready' : ` (${charsRemaining} left)`}`}
               </span>
             </div>
+
+            <progress
+              value={progressValue}
+              max={50}
+              aria-hidden="true"
+              className="nour-support-meter w-full h-1.5 rounded-full overflow-hidden block"
+            />
+
+            {!description.trim() && (
+              <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                <span className="text-[11px] text-[#5c6862] dark:text-[#98a69f]">
+                  {isAr ? 'قالب سريع:' : 'Starter template:'}
+                </span>
+                {SUPPORT_STARTER_SNIPPETS[category].map((snippet, idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => setDescription(isAr ? snippet.ar : snippet.en)}
+                    className="text-[11px] font-semibold text-[#0f6b4f] dark:text-[#c9a44c] underline hover:opacity-80"
+                  >
+                    {isAr ? 'إدراج صياغة جاهزة' : 'Insert starter text'}
+                  </button>
+                ))}
+              </div>
+            )}
+
             <textarea
+              id="support-desc-input"
               rows={5}
               required
               maxLength={5000}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               placeholder={
-                lang === 'ar'
+                isAr
                   ? 'اشرح خطوات حدوث المشكلة، نوع جهازك، ومتى ظهرت بالتفصيل (لا يقل عن ٥٠ حرفاً)...'
                   : 'Explain what happened, your device, and exact steps to reproduce (at least 50 characters)...'
               }
-              className="w-full p-3.5 rounded-2xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/20 text-xs sm:text-sm leading-relaxed focus:outline-none focus:border-[#0f6b4f]"
+              className="w-full p-4 rounded-2xl bg-[#f7f3ea]/85 dark:bg-[#0b1411]/85 border border-[#0f6b4f]/20 dark:border-[#c9a44c]/25 text-xs sm:text-sm leading-relaxed focus:outline-none focus:border-[#0f6b4f] dark:focus:border-[#c9a44c]"
             />
-          </label>
+          </div>
 
-          <div className="flex flex-wrap items-center justify-end gap-2">
-            {tickets.length > 0 && showNewForm && (
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[#0f6b4f]/10 dark:border-[#c9a44c]/15">
+            <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f]">
+              {isAr
+                ? `سيُرسل الطلب باسم: ${profile.displayName}`
+                : `Submitting as: ${profile.displayName}`}
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              {tickets.length > 0 && showNewForm && (
+                <button
+                  type="button"
+                  onClick={() => setShowNewForm(false)}
+                  className="min-h-[44px] px-4 rounded-full border border-[#0f6b4f]/20 text-xs font-semibold hover:bg-[#0f6b4f]/10 transition-colors"
+                >
+                  {isAr ? 'إلغاء' : 'Cancel'}
+                </button>
+              )}
               <button
-                type="button"
-                onClick={() => setShowNewForm(false)}
-                className="min-h-[42px] px-4 rounded-full border border-[#0f6b4f]/20 text-xs font-semibold hover:bg-[#0f6b4f]/10"
+                type="submit"
+                disabled={submittingTicket || charCount < 50 || title.trim().length < 3}
+                className="min-h-[44px] px-6 rounded-full bg-[#0f6b4f] text-white text-xs sm:text-sm font-bold flex items-center gap-2 hover:bg-[#0a4e39] disabled:opacity-45 shadow-sm transition-colors"
               >
-                {lang === 'ar' ? 'إلغاء' : 'Cancel'}
+                {submittingTicket ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+                <span>{isAr ? 'إرسال الطلب للإدارة' : 'Submit Support Request'}</span>
               </button>
-            )}
-            <button
-              type="submit"
-              disabled={submittingTicket || charCount < 50 || title.trim().length < 3}
-              className="min-h-[44px] px-6 rounded-full bg-[#0f6b4f] text-white text-xs font-bold flex items-center gap-2 hover:bg-[#0a4e39] disabled:opacity-50 shadow-sm"
-            >
-              {submittingTicket ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-              <span>{lang === 'ar' ? 'إرسال التذكرة للمشرف' : 'Submit Ticket'}</span>
-            </button>
+            </div>
           </div>
         </form>
       )}
@@ -423,13 +611,15 @@ export const SupportTicketsPanel: React.FC<SupportTicketsPanelProps> = ({
       {tickets.length > 0 && !showNewForm && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
           {/* Ticket Selector Sidebar */}
-          <div className="lg:col-span-5 crystal-card rounded-3xl border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-4 space-y-2.5">
-            <h4 className="text-xs font-bold text-[#5c6862] dark:text-[#98a69f] px-1">
-              {lang === 'ar'
-                ? `تذاكرك (${formatNumber(tickets.length, lang)})`
-                : `Your Tickets (${tickets.length})`}
-            </h4>
-            <div className="space-y-2 max-h-[420px] overflow-y-auto">
+          <div className="lg:col-span-5 crystal-card rounded-3xl border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-4 space-y-3">
+            <div className="flex items-center justify-between px-1">
+              <h4 className="text-xs font-bold text-[#5c6862] dark:text-[#98a69f]">
+                {isAr
+                  ? `طلباتك السابقة (${formatNumber(tickets.length, lang)})`
+                  : `Your Requests (${tickets.length})`}
+              </h4>
+            </div>
+            <div className="space-y-2 max-h-[440px] overflow-y-auto">
               {tickets.map((tkt) => {
                 const statusMeta = getTicketStatusMeta(tkt.status, lang);
                 const selected = tkt.id === selectedTicket?.id;
@@ -438,21 +628,24 @@ export const SupportTicketsPanel: React.FC<SupportTicketsPanelProps> = ({
                     key={tkt.id}
                     type="button"
                     onClick={() => setSelectedTicketId(tkt.id)}
-                    className={`w-full text-start rounded-2xl p-3.5 border transition-colors space-y-1.5 ${
+                    className={`w-full text-start rounded-2xl p-3.5 border transition-all space-y-2 ${
                       selected
-                        ? 'bg-[#0f6b4f]/10 border-[#0f6b4f]/45 dark:border-[#c9a44c]/50'
-                        : 'bg-[#f7f3ea]/70 dark:bg-[#0b1411]/70 border-[#0f6b4f]/12 hover:border-[#0f6b4f]/30'
+                        ? 'bg-[#0f6b4f]/10 border-[#0f6b4f] dark:border-[#c9a44c]/70 shadow-xs'
+                        : 'bg-[#f7f3ea]/75 dark:bg-[#0b1411]/75 border-[#0f6b4f]/12 hover:border-[#0f6b4f]/35'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-semibold text-[#5c6862] dark:text-[#98a69f] truncate">
-                        {getTicketCategoryLabel(tkt.category, lang)}
+                      <span className="text-[11px] font-semibold text-[#5c6862] dark:text-[#98a69f] flex items-center gap-1.5 truncate">
+                        <TicketCategoryIcon category={tkt.category} className="w-3.5 h-3.5 text-[#0f6b4f] dark:text-[#c9a44c] shrink-0" />
+                        <span className="truncate">{getTicketCategoryLabel(tkt.category, lang)}</span>
                       </span>
-                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border shrink-0 ${statusMeta.className}`}>
+                      <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold border shrink-0 ${statusMeta.className}`}>
                         {statusMeta.label}
                       </span>
                     </div>
-                    <p className="text-xs font-bold truncate">{tkt.title}</p>
+                    <p className="text-xs sm:text-sm font-bold truncate text-[#17211d] dark:text-[#ede7da]">
+                      {tkt.title}
+                    </p>
                     <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f] truncate">
                       {tkt.lastMessagePreview}
                     </p>
@@ -464,61 +657,80 @@ export const SupportTicketsPanel: React.FC<SupportTicketsPanelProps> = ({
 
           {/* Active Ticket Conversation */}
           {selectedTicket && (
-            <div className="lg:col-span-7 crystal-card rounded-3xl border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 flex flex-col overflow-hidden min-h-[430px] max-h-[580px]">
-              <div className="px-4 sm:px-5 py-3.5 border-b border-[#0f6b4f]/12 flex items-start justify-between gap-3 bg-[#f7f3ea]/65 dark:bg-[#0b1411]/65">
-                <div className="min-w-0 space-y-0.5">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <h4 className="text-sm font-bold truncate">{selectedTicket.title}</h4>
-                    <span
-                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
-                        getTicketStatusMeta(selectedTicket.status, lang).className
-                      }`}
-                    >
-                      {getTicketStatusMeta(selectedTicket.status, lang).label}
-                    </span>
+            <div className="lg:col-span-7 crystal-card rounded-3xl border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 flex flex-col overflow-hidden min-h-[450px] max-h-[600px]">
+              <div className="px-4 sm:px-5 py-3.5 border-b border-[#0f6b4f]/12 flex items-start justify-between gap-3 bg-[#f7f3ea]/75 dark:bg-[#0b1411]/75">
+                <div className="flex items-start gap-3 min-w-0">
+                  <div className="w-9 h-9 rounded-xl bg-[#0f6b4f]/12 dark:bg-[#c9a44c]/15 text-[#0f6b4f] dark:text-[#c9a44c] flex items-center justify-center shrink-0 mt-0.5">
+                    <TicketCategoryIcon category={selectedTicket.category} className="w-4 h-4" />
                   </div>
-                  <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f] flex items-center gap-2">
-                    <span>{getTicketCategoryLabel(selectedTicket.category, lang)}</span>
-                    <span>·</span>
-                    <Clock className="w-3 h-3 inline" />
-                    <span>{new Date(selectedTicket.createdAt).toLocaleDateString(lang === 'ar' ? 'ar-SA' : 'en-US')}</span>
-                  </p>
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h4 className="text-sm font-bold truncate">{selectedTicket.title}</h4>
+                      <span
+                        className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${
+                          getTicketStatusMeta(selectedTicket.status, lang).className
+                        }`}
+                      >
+                        {getTicketStatusMeta(selectedTicket.status, lang).label}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f] flex items-center gap-1.5 tabular-nums">
+                      <span>{getTicketCategoryLabel(selectedTicket.category, lang)}</span>
+                      <span aria-hidden="true">·</span>
+                      <Clock className="w-3 h-3 inline shrink-0" />
+                      <span>{new Date(selectedTicket.createdAt).toLocaleDateString(isAr ? 'ar-SA' : 'en-US')}</span>
+                    </p>
+                  </div>
                 </div>
                 <button
                   type="button"
                   onClick={() => setSelectedTicketId(null)}
-                  className="lg:hidden w-8 h-8 rounded-full border border-[#0f6b4f]/20 flex items-center justify-center shrink-0"
-                  aria-label="Back"
+                  className="lg:hidden w-9 h-9 rounded-full border border-[#0f6b4f]/20 flex items-center justify-center shrink-0"
+                  aria-label={isAr ? 'رجوع' : 'Back'}
                 >
-                  {lang === 'ar' ? <ArrowRight className="w-4 h-4" /> : <ArrowLeft className="w-4 h-4" />}
+                  {isAr ? <ArrowRight className="w-4 h-4" /> : <ArrowLeft className="w-4 h-4" />}
                 </button>
               </div>
 
-              <div className="flex-1 overflow-y-auto p-4 space-y-3">
+              <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-3.5">
                 {messages.map((msg) => {
                   const isMine = msg.senderRole === 'user';
+                  const timeLabel = msg.createdAt
+                    ? new Date(msg.createdAt).toLocaleTimeString(isAr ? 'ar-SA' : 'en-US', {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })
+                    : '';
                   return (
                     <div
                       key={msg.id}
                       className={`flex flex-col ${isMine ? 'items-end' : 'items-start'} gap-1`}
                     >
-                      <span className="text-[10px] font-bold text-[#5c6862] dark:text-[#98a69f] flex items-center gap-1 px-1">
+                      <div className="flex items-center gap-1.5 px-1 text-[10px] font-bold text-[#5c6862] dark:text-[#98a69f]">
                         {msg.senderRole === 'admin' && (
-                          <ShieldCheck className="w-3 h-3 text-[#c9a44c]" />
+                          <span className="w-5 h-5 rounded-full bg-[#0f6b4f] text-[#f2dc9b] flex items-center justify-center shrink-0">
+                            <ShieldCheck className="w-3 h-3" />
+                          </span>
                         )}
                         <span>
                           {msg.senderRole === 'admin'
-                            ? lang === 'ar'
-                              ? `المشرف (${msg.senderName})`
-                              : `Admin (${msg.senderName})`
+                            ? isAr
+                              ? `إدارة نور (${msg.senderName})`
+                              : `Nour Admin (${msg.senderName})`
                             : msg.senderName}
                         </span>
-                      </span>
+                        {timeLabel && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="tabular-nums opacity-75">{timeLabel}</span>
+                          </>
+                        )}
+                      </div>
                       <div
-                        className={`max-w-[88%] rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed whitespace-pre-wrap ${
+                        className={`max-w-[88%] rounded-2xl px-4 py-2.5 text-xs sm:text-sm leading-relaxed whitespace-pre-wrap shadow-xs ${
                           isMine
                             ? 'bg-[#0f6b4f] text-white rounded-ee-sm'
-                            : 'bg-[#f7f3ea] dark:bg-[#0b1411] border border-[#c9a44c]/35 text-[#17211d] dark:text-[#ede7da] rounded-es-sm'
+                            : 'bg-[#f7f3ea] dark:bg-[#0b1411] border border-[#c9a44c]/40 text-[#17211d] dark:text-[#ede7da] rounded-es-sm'
                         }`}
                       >
                         {msg.text}
@@ -539,7 +751,7 @@ export const SupportTicketsPanel: React.FC<SupportTicketsPanelProps> = ({
                 <div className="p-3.5 bg-[#f7f3ea] dark:bg-[#0b1411] border-t border-[#0f6b4f]/15 text-xs text-[#5c6862] dark:text-[#98a69f] flex items-center justify-center gap-2 font-semibold">
                   <Lock className="w-4 h-4 text-[#c9a44c]" />
                   <span>
-                    {lang === 'ar'
+                    {isAr
                       ? 'تم إغلاق هذه التذكرة من قبل المشرف. يمكنك فتح تذكرة جديدة لأي استفسار آخر.'
                       : 'This ticket was closed by an admin. Open a new ticket if you need more help.'}
                   </span>
@@ -547,7 +759,7 @@ export const SupportTicketsPanel: React.FC<SupportTicketsPanelProps> = ({
               ) : (
                 <form
                   onSubmit={handleSendReply}
-                  className="p-3 bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border-t border-[#0f6b4f]/12 flex items-center gap-2"
+                  className="p-3 bg-[#f7f3ea]/85 dark:bg-[#0b1411]/85 border-t border-[#0f6b4f]/12 flex items-center gap-2"
                 >
                   <input
                     type="text"
@@ -555,17 +767,17 @@ export const SupportTicketsPanel: React.FC<SupportTicketsPanelProps> = ({
                     value={replyText}
                     onChange={(e) => setReplyText(e.target.value)}
                     disabled={sendingReply}
-                    placeholder={lang === 'ar' ? 'اكتب ردك هنا للمشرف...' : 'Write your reply to admin...'}
-                    className="flex-1 min-h-[42px] px-4 rounded-full bg-white dark:bg-[#13201b] border border-[#0f6b4f]/20 text-xs focus:outline-none focus:border-[#0f6b4f]"
+                    placeholder={isAr ? 'اكتب ردك هنا للمشرف...' : 'Write your reply to admin...'}
+                    className="flex-1 min-h-[44px] px-4 rounded-full bg-white dark:bg-[#13201b] border border-[#0f6b4f]/20 text-xs sm:text-sm focus:outline-none focus:border-[#0f6b4f]"
                   />
                   <button
                     type="submit"
                     disabled={sendingReply || !replyText.trim()}
-                    aria-label={lang === 'ar' ? 'إرسال' : 'Send'}
-                    className="min-h-[42px] px-4 rounded-full bg-[#0f6b4f] text-white text-xs font-bold flex items-center gap-1.5 hover:bg-[#0a4e39] disabled:opacity-50 shrink-0"
+                    aria-label={isAr ? 'إرسال' : 'Send'}
+                    className="min-h-[44px] px-5 rounded-full bg-[#0f6b4f] text-white text-xs font-bold flex items-center gap-1.5 hover:bg-[#0a4e39] disabled:opacity-50 shrink-0 transition-colors"
                   >
                     {sendingReply ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-                    <span>{lang === 'ar' ? 'إرسال' : 'Send'}</span>
+                    <span>{isAr ? 'إرسال' : 'Send'}</span>
                   </button>
                 </form>
               )}

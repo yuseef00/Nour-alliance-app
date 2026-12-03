@@ -55,6 +55,7 @@ import {
   SupportMessage,
   SupportTicket,
   SupportTicketStatus,
+  SurveyRecord,
   VisitRecord,
 } from '../types/nour';
 import {
@@ -124,6 +125,8 @@ import { getTicketCategoryLabel, getTicketStatusMeta } from './SupportTicketsPan
 import { formatNumber } from '../i18n/translations';
 import { GoogleBrandIcon } from './GoogleBrandIcon';
 import { AdminStationeryStudio } from './AdminStationeryStudio';
+import { AdminSurveysPanel } from './AdminSurveysPanel';
+import { SurveyResponderModal } from './SurveyResponderModal';
 
 interface AdminDashboardProps {
   lang: Language;
@@ -137,6 +140,7 @@ interface AdminDashboardProps {
 type AdminTab =
   | 'analytics'
   | 'prayerSync'
+  | 'surveys'
   | 'updates'
   | 'appDownload'
   | 'users'
@@ -556,6 +560,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [sendingAdminReply, setSendingAdminReply] = useState(false);
   const [updatingTicketStatus, setUpdatingTicketStatus] = useState(false);
   const [supportNotice, setSupportNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [previewSurvey, setPreviewSurvey] = useState<SurveyRecord | null>(null);
 
   const isRootAdmin = Boolean(user?.emailVerified && user.email === ROOT_ADMIN_EMAIL);
 
@@ -1714,6 +1719,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const tabs: { id: AdminTab; labelAr: string; labelEn: string }[] = [
     { id: 'analytics', labelAr: 'التحليلات والزيارات', labelEn: 'Analytics' },
     { id: 'prayerSync', labelAr: 'منبه وصوت الصلاة التلقائي', labelEn: 'Prayer Voice Sync' },
+    { id: 'surveys', labelAr: 'الاستبيانات والمشاركات', labelEn: 'Surveys' },
     { id: 'updates', labelAr: 'التحديثات والنسخ الصادرة', labelEn: 'Updates & Releases' },
     { id: 'appDownload', labelAr: 'ملف وتحميل التطبيق (APK)', labelEn: 'App Download (APK)' },
     { id: 'users', labelAr: 'المستخدمون', labelEn: 'Users' },
@@ -5057,9 +5063,23 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </div>
           </div>
         )}
+        {/* TAB: SURVEYS & SHAREABLE POLLS */}
+        {activeTab === 'surveys' && (
+          <AdminSurveysPanel lang={lang} onPreviewSurvey={(srv) => setPreviewSurvey(srv)} />
+        )}
         {/* TAB: OFFICIAL STATIONERY & CALLIGRAPHY PRINT STUDIO */}
         {activeTab === 'stationery' && <AdminStationeryStudio lang={lang} />}
       </main>
+
+      {previewSurvey && (
+        <SurveyResponderModal
+          lang={lang}
+          survey={previewSurvey}
+          mode="app"
+          defaultUserName={user?.displayName || ''}
+          onClose={() => setPreviewSurvey(null)}
+        />
+      )}
     </div>
   );
 };

@@ -5,8 +5,9 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
+import { LocalNotifications } from '@capacitor/local-notifications';
 import { AnimatePresence, motion } from 'motion/react';
-import { Bell, CheckCircle2, Compass, Download, ExternalLink, HeartHandshake, Loader2, MailCheck, Menu, Moon, RefreshCw, Rocket, Share2, ShieldCheck, Smartphone, Sparkles, Square, Sun, Volume2, X } from 'lucide-react';
+import { Bell, CheckCircle2, ClipboardList, Compass, Download, ExternalLink, HeartHandshake, Loader2, MailCheck, Menu, Moon, RefreshCw, Rocket, Share2, ShieldCheck, Smartphone, Sparkles, Square, Sun, Volume2, X } from 'lucide-react';
 import {
   AppAppearance,
   AppDownloadConfig,
@@ -24,6 +25,7 @@ import {
   MemorizationItem,
   PrayerRemoteConfig,
   RadioStation,
+  SurveyRecord,
   ThemeMode,
   UserProfile,
   Verse,
@@ -44,6 +46,7 @@ import {
   downloadAppFromConfig,
   fetchFavoriteRadios,
   fetchMemorizationItems,
+  fetchSurveyById,
   fetchUserBookmarks,
   isAppDownloadAvailable,
   loadOrCreateUserProfile,
@@ -55,6 +58,7 @@ import {
   resendVerificationEmail,
   resolveAppIconSlot,
   signInWithGoogleNativeCallbackUrl,
+  subscribeToActiveInAppSurveys,
   subscribeToAppAppearance,
   subscribeToAppDownload,
   subscribeToAppUpdate,
@@ -99,6 +103,7 @@ import { PrayerNotificationBoard } from './components/PrayerNotificationBoard';
 import { PrivacyPolicyView } from './components/PrivacyPolicyView';
 import { NourAiAssistantModal } from './components/NourAiAssistantModal';
 import { MobileGoogleAuthBridge } from './components/MobileGoogleAuthBridge';
+import { SurveyResponderModal } from './components/SurveyResponderModal';
 import { NOUR_SHARE_FEEDBACK_EVENT, shareNourApp } from './utils/shareApp';
 import {
   applyRemotePrayerConfig,
@@ -143,6 +148,7 @@ import { autoDetectUserLocationOnStartup, LOCATION_UPDATED_EVENT } from './servi
 import {
   applyRouteDocumentMeta,
   getAuthRouteActionKind,
+  getSurveyIdFromLocation,
   getTabDefaultPath,
   isAdminRoutePath,
   isDownloadRoutePath,
@@ -157,8 +163,23 @@ import {
   writeUserScoped,
 } from './utils/userStorage';
 
+import assistantEmblemUrl from './assets/images/nour_assistant_emblem_1796313688451.jpg';
+
 const ACTIVE_UID_KEY = 'nour_active_uid_v1';
 const SPLASH_EMBLEM = '/src/assets/images/nour_logo.png';
+const SURVEY_COMPLETED_KEY = 'nour_completed_surveys_v1';
+const SURVEY_DISMISSED_KEY = 'nour_dismissed_surveys_v1';
+const SURVEY_NOTIFIED_KEY = 'nour_notified_surveys_v1';
+
+function readStringArrayFromStorage(key: string): string[] {
+  try {
+    const raw = localStorage.getItem(key);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === 'string') : [];
+  } catch {
+    return [];
+  }
+}
 
 if (typeof window !== 'undefined') {
   migrateLegacyGuestStorageOnce();
@@ -258,12 +279,28 @@ function NourRoot() {
     if (isAdminRoutePath(window.location.pathname, window.location.hash)) return false;
     if (isDownloadRoutePath(window.location.pathname)) return false;
     if (getAuthRouteActionKind(window.location.pathname)) return false;
+    if (getSurveyIdFromLocation(window.location.pathname, window.location.search)) return false;
     const params = new URLSearchParams(window.location.search);
     if (params.get('download') === 'apk') return false;
     const mode = params.get('mode');
     if ((mode === 'verifyEmail' || mode === 'resetPassword') && params.get('oobCode')) return false;
     return true;
   });
+  const [linkedSurveyId, setLinkedSurveyId] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    return getSurveyIdFromLocation(window.location.pathname, window.location.search);
+  });
+  const [linkedSurvey, setLinkedSurvey] = useState<SurveyRecord | null>(null);
+  const [loadingLinkedSurvey, setLoadingLinkedSurvey] = useState(false);
+  const [linkedSurveyNotFound, setLinkedSurveyNotFound] = useState(false);
+  const [activeInAppSurveys, setActiveInAppSurveys] = useState<SurveyRecord[]>([]);
+  const [modalSurvey, setModalSurvey] = useState<SurveyRecord | null>(null);
+  const [completedSurveyIds, setCompletedSurveyIds] = useState<string[]>(() =>
+    typeof window !== 'undefined' ? readStringArrayFromStorage(SURVEY_COMPLETED_KEY) : []
+  );
+  const [dismissedSurveyIds, setDismissedSurveyIds] = useState<string[]>(() =>
+    typeof window !== 'undefined' ? readStringArrayFromStorage(SURVEY_DISMISSED_KEY) : []
+  );
   const [isAdminUser, setIsAdminUser] = useState(false);
   const [isAdminRoute, setIsAdminRoute] = useState<boolean>(() =>
     typeof window !== 'undefined'
@@ -287,6 +324,7 @@ function NourRoot() {
     if (normalizePathname(window.location.pathname) === '/privacy-policy') return false;
     if (isDownloadRoutePath(window.location.pathname)) return false;
     if (getAuthRouteActionKind(window.location.pathname)) return false;
+    if (getSurveyIdFromLocation(window.location.pathname, window.location.search)) return false;
     return !matchPublicRoute(window.location.pathname);
   });
   const [activeTab, setActiveTab] = useState<AppTab>(() => {
@@ -432,9 +470,11 @@ function NourRoot() {
       const isPrivacy = normPath === '/privacy-policy';
       const dlRoute = isDownloadRoutePath(path) || params.get('download') === 'apk';
       const authKind = getAuthRouteActionKind(path);
+      const surveyIdFromUrl = getSurveyIdFromLocation(path, window.location.search);
       const admin = isAdminRoutePath(path, hash);
-      const matched = admin || isPrivacy || dlRoute || authKind ? null : matchPublicRoute(path);
-      const notFound = !admin && !isPrivacy && !dlRoute && !authKind && !matched;
+      const matched = admin || isPrivacy || dlRoute || authKind || surveyIdFromUrl ? null : matchPublicRoute(path);
+      const notFound = !admin && !isPrivacy && !dlRoute && !authKind && !surveyIdFromUrl && !matched;
+      setLinkedSurveyId(surveyIdFromUrl);
       setIsAdminRoute(admin);
       setIsPrivacyPolicyRoute(isPrivacy);
       setIsDownloadRoute(dlRoute);
@@ -513,6 +553,9 @@ function NourRoot() {
       setPrayerRemoteConfig(cfg);
       applyRemotePrayerConfig(cfg, lang);
     });
+    const unsubSurveys = subscribeToActiveInAppSurveys((surveys) => {
+      setActiveInAppSurveys(surveys);
+    });
     const unsubPortraits = subscribeToReciterPortraits((portraits) => {
       setCustomReciterPortraitsMap(portraits);
       setPortraitsVersion((v) => v + 1);
@@ -529,10 +572,160 @@ function NourRoot() {
       unsubAppUpdate();
       unsubAppDownload();
       unsubPrayerConfig();
+      unsubSurveys();
       unsubPortraits();
       window.removeEventListener(RECITER_PORTRAITS_UPDATED_EVENT, onPortraitsUpdated);
     };
   }, []);
+
+  const markSurveyCompleted = useCallback((surveyId: string) => {
+    setCompletedSurveyIds((prev) => {
+      const next = prev.includes(surveyId) ? prev : [...prev, surveyId];
+      try {
+        localStorage.setItem(SURVEY_COMPLETED_KEY, JSON.stringify(next));
+      } catch {
+        // ignore storage error
+      }
+      return next;
+    });
+  }, []);
+
+  const markSurveyDismissed = useCallback((surveyId: string) => {
+    setDismissedSurveyIds((prev) => {
+      const next = prev.includes(surveyId) ? prev : [...prev, surveyId];
+      try {
+        localStorage.setItem(SURVEY_DISMISSED_KEY, JSON.stringify(next));
+      } catch {
+        // ignore storage error
+      }
+      return next;
+    });
+  }, []);
+
+  // Load survey directly when opened via shared URL (?survey=<id> or /survey/<id>)
+  useEffect(() => {
+    if (!linkedSurveyId) {
+      setLinkedSurvey(null);
+      setLinkedSurveyNotFound(false);
+      setLoadingLinkedSurvey(false);
+      return;
+    }
+    let cancelled = false;
+    setLoadingLinkedSurvey(true);
+    setLinkedSurveyNotFound(false);
+    void fetchSurveyById(linkedSurveyId)
+      .then((srv) => {
+        if (cancelled) return;
+        if (srv) {
+          setLinkedSurvey(srv);
+          setLinkedSurveyNotFound(false);
+        } else {
+          setLinkedSurvey(null);
+          setLinkedSurveyNotFound(true);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setLinkedSurvey(null);
+          setLinkedSurveyNotFound(true);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingLinkedSurvey(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [linkedSurveyId]);
+
+  // Listen for notification tap opening a survey directly inside the app
+  useEffect(() => {
+    const onOpenSurvey = (e: Event) => {
+      const srvId = (e as CustomEvent<{ surveyId?: string }>).detail?.surveyId;
+      if (!srvId) return;
+      const existing = activeInAppSurveys.find((s) => s.surveyId === srvId);
+      if (existing) {
+        setModalSurvey(existing);
+        return;
+      }
+      void fetchSurveyById(srvId).then((srv) => {
+        if (srv) setModalSurvey(srv);
+      });
+    };
+    window.addEventListener('nour:open-survey', onOpenSurvey);
+    return () => window.removeEventListener('nour:open-survey', onOpenSurvey);
+  }, [activeInAppSurveys]);
+
+  // Fire a one-time notification (Native + Web) when an active in-app survey arrives
+  useEffect(() => {
+    if (isAdminRoute || activeInAppSurveys.length === 0) return;
+    const candidate = activeInAppSurveys.find((s) => !completedSurveyIds.includes(s.surveyId));
+    if (!candidate) return;
+    const notified = readStringArrayFromStorage(SURVEY_NOTIFIED_KEY);
+    if (notified.includes(candidate.surveyId)) return;
+
+    const nextNotified = [...notified, candidate.surveyId];
+    try {
+      localStorage.setItem(SURVEY_NOTIFIED_KEY, JSON.stringify(nextNotified));
+    } catch {
+      // ignore storage error
+    }
+
+    const title = lang === 'ar' ? `📋 استبيان جديد: ${candidate.titleAr}` : `📋 New Survey: ${candidate.titleEn || candidate.titleAr}`;
+    const body =
+      (lang === 'ar' ? candidate.descriptionAr : candidate.descriptionEn || candidate.descriptionAr) ||
+      (lang === 'ar' ? 'يسعدنا سماع رأيك ومشاركتك في تطبيق نور.' : 'We would love your feedback in Nour.');
+
+    if (Capacitor.isNativePlatform()) {
+      void (async () => {
+        try {
+          const perm = await LocalNotifications.checkPermissions();
+          if (perm.display !== 'granted') return;
+          await LocalNotifications.createChannel({
+            id: 'nour_survey_alerts',
+            name: lang === 'ar' ? 'استبيانات وتنبيهات نور' : 'Nour Surveys & Notices',
+            description: lang === 'ar' ? 'إشعارات الاستبيانات الجديدة من إدارة نور' : 'New survey alerts from Nour',
+            importance: 4,
+            visibility: 1,
+          }).catch(() => {});
+          let hash = 0;
+          for (let i = 0; i < candidate.surveyId.length; i++) {
+            hash = (hash * 31 + candidate.surveyId.charCodeAt(i)) % 95;
+          }
+          await LocalNotifications.schedule({
+            notifications: [
+              {
+                id: 2500 + Math.abs(hash),
+                title,
+                body,
+                channelId: 'nour_survey_alerts',
+                schedule: { at: new Date(Date.now() + 900) },
+                extra: { surveyId: candidate.surveyId },
+              },
+            ],
+          });
+        } catch {
+          // ignore local notification error
+        }
+      })();
+    } else if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
+      try {
+        const notif = new Notification(title, {
+          body,
+          icon: '/pwa-192x192.png',
+          badge: '/pwa-192x192.png',
+          tag: `nour-survey-${candidate.surveyId}`,
+        });
+        notif.onclick = () => {
+          window.focus();
+          setModalSurvey(candidate);
+          notif.close();
+        };
+      } catch {
+        // ignore browser notification warning
+      }
+    }
+  }, [activeInAppSurveys, completedSurveyIds, isAdminRoute, lang]);
 
   // Resolve active preferred reciter ID & display name for Mushaf/VerseSheet avatars
   useEffect(() => {
@@ -2112,6 +2305,29 @@ function NourRoot() {
     );
   }
 
+  if (linkedSurveyId) {
+    return (
+      <SurveyResponderModal
+        lang={lang}
+        survey={linkedSurvey}
+        loading={loadingLinkedSurvey}
+        notFound={linkedSurveyNotFound}
+        mode="link"
+        defaultUserName={profile.isGuest ? '' : profile.displayName}
+        onSubmitted={markSurveyCompleted}
+        onClose={() => {
+          setLinkedSurveyId(null);
+          if (typeof window !== 'undefined') {
+            window.history.replaceState(null, '', '/');
+          }
+          setIsNotFoundRoute(false);
+          setActiveTab('home');
+          applyRouteDocumentMeta('/', false, false);
+        }}
+      />
+    );
+  }
+
   const handleApplyAppUpdateNow = async () => {
     setUpdatingAppNow(true);
     try {
@@ -2136,7 +2352,7 @@ function NourRoot() {
 
   const appLogoSlot = resolveAppIconSlot(navIcons, customIcons, 'appLogo', SPLASH_EMBLEM);
   const tafsirSlot = resolveAppIconSlot(navIcons, customIcons, 'tafsir', '/assets/aistudio/quran_01fb2fd7.png');
-  const assistantSlot = resolveAppIconSlot(navIcons, customIcons, 'assistant', '');
+  const assistantSlot = resolveAppIconSlot(navIcons, customIcons, 'assistant', assistantEmblemUrl);
   const qiblaSlot = resolveAppIconSlot(navIcons, customIcons, 'qibla', '');
   const adhkarSlot = resolveAppIconSlot(navIcons, customIcons, 'adhkar', '');
   const appDownloadSlot = resolveAppIconSlot(navIcons, customIcons, 'appDownload', '');
@@ -2247,6 +2463,10 @@ function NourRoot() {
           navIcons={navIcons}
           customIcons={customIcons}
           onFinish={() => setShowLaunchSplash(false)}
+          onEnterMushaf={() => {
+            setShowLaunchSplash(false);
+            navigateToTab('quran', '/quran');
+          }}
         />
       )}
     </AnimatePresence>
@@ -2328,7 +2548,7 @@ function NourRoot() {
           <a
             href="/"
             onClick={(e) => handleLinkClick(e, 'home', '/')}
-            className="flex items-center gap-3 px-2 rounded-2xl focus:outline-none"
+            className="flex items-center gap-3 px-2 pb-4 border-b border-[#0f6b4f]/12 dark:border-[#c9a44c]/18 focus:outline-none"
           >
             {!appLogoSlot.hidden && (
               <img
@@ -2353,7 +2573,7 @@ function NourRoot() {
               const active = !isNotFoundRoute && !isPrivacyPolicyRoute && !isTafsirRoute && activeTab === item.id;
               const sharedClass = `w-full min-h-[48px] px-3 rounded-2xl flex items-center gap-3 text-sm font-semibold transition-all duration-150 group ${
                 active
-                  ? 'bg-[#0f6b4f] text-white shadow-sm'
+                  ? 'bg-gradient-to-l from-[#0f6b4f] to-[#0a4e39] text-white border border-[#c9a44c]/50 shadow-md'
                   : 'text-[#5c6862] dark:text-[#98a69f] hover:bg-[#0f6b4f]/10 hover:text-[#17211d] dark:hover:text-[#ede7da]'
               }`;
               const inner = (
@@ -2460,15 +2680,17 @@ function NourRoot() {
           <button
             type="button"
             onClick={() => setAiModalOpen(true)}
-            className="w-full min-h-[42px] px-3.5 rounded-full border border-[#c9a44c]/45 bg-[#c9a44c]/14 text-xs font-bold text-[#0f6b4f] dark:text-[#e6c773] flex items-center justify-center gap-2 hover:bg-[#c9a44c]/24 transition-colors"
+            className="w-full min-h-[44px] px-3 rounded-full border border-[#c9a44c]/55 bg-gradient-to-l from-[#0f6b4f]/12 via-[#c9a44c]/12 to-[#0f6b4f]/8 text-xs font-bold text-[#0f6b4f] dark:text-[#e6c773] flex items-center justify-center gap-2 hover:bg-[#c9a44c]/22 transition-colors shadow-xs"
           >
             {!assistantSlot.hidden &&
               (assistantSlot.src ? (
-                <img src={assistantSlot.src} alt="" referrerPolicy="no-referrer" className="w-4 h-4 object-contain shrink-0" />
+                <span className="w-6 h-6 rounded-full border border-[#c9a44c]/60 overflow-hidden shrink-0">
+                  <img src={assistantSlot.src} alt="" referrerPolicy="no-referrer" className="w-full h-full object-cover" />
+                </span>
               ) : (
                 <Sparkles className="w-4 h-4 text-[#c9a44c]" />
               ))}
-            <span>{lang === 'ar' ? 'المساعد الذكي العام' : 'Smart AI Assistant'}</span>
+            <span>{lang === 'ar' ? 'رفيق نور الذكي' : 'Nour Smart Assistant'}</span>
           </button>
           <button
             type="button"
@@ -2719,18 +2941,20 @@ function NourRoot() {
                   setMoreDrawerOpen(false);
                   setAiModalOpen(true);
                 }}
-                className="col-span-2 min-h-[52px] rounded-2xl border border-[#c9a44c]/45 bg-[#c9a44c]/12 px-3.5 py-2.5 flex items-center justify-between gap-2.5 text-xs font-bold text-[#0f6b4f] dark:text-[#e6c773] hover:bg-[#c9a44c]/22 transition-colors text-start"
+                className="col-span-2 min-h-[54px] rounded-2xl border border-[#c9a44c]/55 bg-gradient-to-l from-[#0f6b4f]/12 via-[#c9a44c]/14 to-[#0f6b4f]/8 px-3.5 py-2.5 flex items-center justify-between gap-2.5 text-xs font-bold text-[#0f6b4f] dark:text-[#e6c773] hover:bg-[#c9a44c]/22 transition-colors text-start shadow-xs"
               >
                 <span className="flex items-center gap-2.5 truncate">
                   {!assistantSlot.hidden &&
                     (assistantSlot.src ? (
-                      <img src={assistantSlot.src} alt="" referrerPolicy="no-referrer" className="w-5 h-5 object-contain shrink-0" />
+                      <span className="w-7 h-7 rounded-full border border-[#c9a44c]/60 overflow-hidden shrink-0">
+                        <img src={assistantSlot.src} alt="" referrerPolicy="no-referrer" className="w-full h-full object-cover" />
+                      </span>
                     ) : (
                       <Sparkles className="w-5 h-5 text-[#c9a44c] shrink-0" />
                     ))}
-                  <span className="truncate">{lang === 'ar' ? 'المساعد الذكي (عام · أحلام · ديني)' : 'Smart AI Assistant'}</span>
+                  <span className="truncate">{lang === 'ar' ? 'رفيق نور الذكي (عام · أحلام · ديني)' : 'Nour Smart Assistant'}</span>
                 </span>
-                <span className="text-[10px] font-semibold opacity-80 shrink-0">
+                <span className="text-[10px] font-semibold opacity-80 shrink-0 tabular-nums">
                   {lang === 'ar' ? '١٠ نقاط · ١٧ ساعة' : '10 pts · 17h'}
                 </span>
               </button>
@@ -3018,6 +3242,54 @@ function NourRoot() {
               </button>
             </div>
           )}
+          {(() => {
+            const bannerSurvey = activeInAppSurveys.find(
+              (s) => !completedSurveyIds.includes(s.surveyId) && !dismissedSurveyIds.includes(s.surveyId)
+            );
+            if (!bannerSurvey || isNotFoundRoute || isPrivacyPolicyRoute) return null;
+            const surveyTitle = lang === 'ar' ? bannerSurvey.titleAr : bannerSurvey.titleEn || bannerSurvey.titleAr;
+            const surveyDesc =
+              (lang === 'ar' ? bannerSurvey.descriptionAr : bannerSurvey.descriptionEn || bannerSurvey.descriptionAr) ||
+              (lang === 'ar'
+                ? 'شاركنا رأيك الآن لمساعدتنا في تطوير تطبيق نور للقرآن الكريم.'
+                : 'Share your feedback to help us improve Nour.');
+            return (
+              <div
+                role="status"
+                className="rounded-2xl border border-[#c9a44c]/60 bg-gradient-to-r from-[#0f6b4f] via-[#135c45] to-[#0f6b4f] text-[#f7f3ea] px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-md"
+              >
+                <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                  <span className="w-8 h-8 rounded-full bg-[#c9a44c] text-[#17211d] flex items-center justify-center shrink-0 mt-0.5">
+                    <ClipboardList className="w-4 h-4" />
+                  </span>
+                  <div className="space-y-0.5 min-w-0">
+                    <p className="text-xs sm:text-sm font-bold text-[#c9a44c]">
+                      {lang === 'ar' ? `استبيان جديد: ${surveyTitle}` : `New Survey: ${surveyTitle}`}
+                    </p>
+                    <p className="text-xs text-[#f7f3ea]/90 leading-relaxed line-clamp-2">{surveyDesc}</p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setModalSurvey(bannerSurvey)}
+                    className="min-h-[34px] px-4 rounded-full bg-[#c9a44c] text-[#17211d] text-xs font-bold inline-flex items-center gap-1.5 hover:brightness-105"
+                  >
+                    <span>{lang === 'ar' ? 'المشاركة الآن' : 'Take Survey'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => markSurveyDismissed(bannerSurvey.surveyId)}
+                    aria-label={lang === 'ar' ? 'إغلاق الإشعار' : 'Dismiss survey'}
+                    className="w-8 h-8 rounded-full flex items-center justify-center text-white/80 hover:bg-white/15"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            );
+          })()}
+
           <PrayerNotificationBoard
             lang={lang}
             visible={showPrayerBoard && !isNotFoundRoute && !isPrivacyPolicyRoute && activeTab !== 'quran'}
@@ -3525,11 +3797,17 @@ function NourRoot() {
           }`;
           const inner = (
             <>
+              {active && (
+                <span
+                  aria-hidden="true"
+                  className="w-6 h-0.5 rounded-full bg-[#0f6b4f] dark:bg-[#c9a44c] absolute top-0.5"
+                />
+              )}
               {!item.slot.hidden && (
                 <span
                   className={`w-10 h-7 rounded-xl p-1 flex items-center justify-center transition-all duration-150 ${
                     active
-                      ? 'bg-[#0f6b4f]/14 dark:bg-[#c9a44c]/22 ring-1 ring-[#0f6b4f]/30 dark:ring-[#c9a44c]/55 scale-105 shadow-xs'
+                      ? 'bg-[#0f6b4f]/14 dark:bg-[#c9a44c]/22 ring-1 ring-[#0f6b4f]/35 dark:ring-[#c9a44c]/60 scale-105 shadow-xs'
                       : 'bg-transparent opacity-80'
                   }`}
                 >
@@ -3573,23 +3851,23 @@ function NourRoot() {
         <button
           type="button"
           onClick={() => setAiModalOpen(true)}
-          aria-label={lang === 'ar' ? 'فتح المساعد الذكي' : 'Open Smart Assistant'}
-          title={lang === 'ar' ? 'المساعد الذكي' : 'Smart Assistant'}
+          aria-label={lang === 'ar' ? 'فتح رفيق نور الذكي' : 'Open Nour Smart Assistant'}
+          title={lang === 'ar' ? 'رفيق نور الذكي' : 'Nour Smart Assistant'}
           className={`fixed end-3.5 sm:end-6 z-30 ${
             activeTrack ? 'bottom-[154px] lg:bottom-28' : 'bottom-[80px] lg:bottom-6'
-          } min-h-[46px] px-3.5 rounded-full hero-emerald-surface text-[#f7f3ea] border border-[#c9a44c]/80 shadow-xl flex items-center gap-2 hover:brightness-110 active:scale-95 transition-all`}
+          } min-h-[48px] ps-2 pe-4 rounded-full hero-emerald-surface text-[#f7f3ea] border border-[#c9a44c]/85 shadow-[0_12px_32px_rgba(6,35,25,0.42)] flex items-center gap-2.5 hover:brightness-110 active:scale-95 transition-all`}
         >
           {!assistantSlot.hidden && (
-            <span className="w-7 h-7 rounded-full bg-white/14 flex items-center justify-center shrink-0 overflow-hidden p-1">
+            <span className="w-8 h-8 rounded-full border border-[#c9a44c]/75 bg-[#092f23] flex items-center justify-center shrink-0 overflow-hidden shadow-inner">
               {assistantSlot.src ? (
-                <img src={assistantSlot.src} alt="" referrerPolicy="no-referrer" className="w-full h-full object-contain" />
+                <img src={assistantSlot.src} alt="" referrerPolicy="no-referrer" className="w-full h-full object-cover" />
               ) : (
                 <Sparkles className="w-4 h-4 text-[#c9a44c]" />
               )}
             </span>
           )}
-          <span className="text-xs font-bold tracking-wide">
-            {lang === 'ar' ? 'المساعد' : 'AI'}
+          <span className="text-xs font-bold tracking-wide whitespace-nowrap">
+            {lang === 'ar' ? 'رفيق نور' : 'Nour AI'}
           </span>
         </button>
       )}
@@ -3664,6 +3942,17 @@ function NourRoot() {
           setRequestedProfileSubTab({ tab: 'support', nonce: Date.now() });
           navigateToTab('profile');
         }}
+      />
+
+      <SurveyResponderModal
+        lang={lang}
+        survey={modalSurvey}
+        mode="app"
+        defaultUserName={profile.isGuest ? '' : profile.displayName}
+        onSubmitted={(srvId) => {
+          markSurveyCompleted(srvId);
+        }}
+        onClose={() => setModalSurvey(null)}
       />
 
       {shareToastUrl && (

@@ -5,10 +5,18 @@ import { calculatePrayerSchedule, loadSavedLocation } from './worshipService';
 import {
   addNativeAthanActionListener,
   addNativePrayerActionListener,
+  cancelNativeAdhanOverlays,
   clearNativePinnedPrayerBar,
+  getNativeOverlayPermissionsStatus,
+  NativeAdhanOverlayAlarmItem,
+  requestNativeFullScreenIntentPermission,
+  requestNativeOverlayPermission,
+  scheduleNativeAdhanOverlays,
   setNativeAthanFlipMonitor,
   showNativePinnedPrayerBar,
   stopNativeAthanNotification,
+  stopNativeAdhanOverlay,
+  testNativeAdhanOverlay,
   updateNativePrayerWidget,
 } from './nourNativeBridge';
 
@@ -21,6 +29,7 @@ const FLIP_TO_SILENCE_KEY = 'nour_flip_to_silence_v1';
 const BG_KEEP_ALIVE_KEY = 'nour_prayer_bg_keepalive_v1';
 const PRE_PRAYER_ENABLED_KEY = 'nour_pre_prayer_reminder_v1';
 const PRE_PRAYER_VOICE_ENABLED_KEY = 'nour_pre_prayer_voice_v1';
+const ADHAN_OVERLAY_ENABLED_KEY = 'nour_adhan_overlay_enabled_v1';
 const REMOTE_PRAYER_CFG_KEY = 'nour_remote_prayer_cfg_v1';
 const REMOTE_PRAYER_REV_KEY = 'nour_remote_prayer_rev_v1';
 const LAST_PRE_PRAYER_STAMP_KEY = 'nour_last_pre_prayer_stamp_v1';
@@ -839,6 +848,7 @@ export function stopPrayerAlertSound(
   }
   if (!fromNative && reason !== 'internal' && Capacitor.isNativePlatform()) {
     void stopNativeAthanNotification();
+    void stopNativeAdhanOverlay();
   }
   emitAudioState(false);
   if (reason === 'flip' && typeof window !== 'undefined') {
@@ -1678,6 +1688,18 @@ async function scheduleNativeCapacitorPrayers(lang: Language): Promise<number> {
     const prepVoiceOn = isPrePrayerVoiceEnabled() && mode !== 'silent';
     const prepOffsets = getActivePrepOffsets();
 
+    const overlayAlarms: NativeAdhanOverlayAlarmItem[] = [];
+    const useNativeOverlay =
+      Capacitor.getPlatform() === 'android' &&
+      isAdhanOverlayEnabled() &&
+      mode !== 'silent' &&
+      mode !== 'chime';
+
+    const adhanDua =
+      lang === 'ar'
+        ? 'اللَّهُمَّ رَبَّ هَذِهِ الدَّعْوَةِ التَّامَّةِ وَالصَّلَاةِ الْقَائِمَةِ آتِ مُحَمَّدًا الْوَسِيلَةَ وَالْفَضِيلَةَ'
+        : 'O Allah, Lord of this perfect call and established prayer, grant Muhammad Al-Waseelah and Al-Fadilah.';
+
     for (let dayOffset = 0; dayOffset < 7; dayOffset++) {
       const refDate = new Date(nowMs + dayOffset * 86400000);
       const daySchedule = calculatePrayerSchedule(loc.lat, loc.lng, loc.method, refDate);
@@ -1713,6 +1735,23 @@ async function scheduleNativeCapacitorPrayers(lang: Language): Promise<number> {
         }
 
         if (row.time.getTime() <= nowMs + 4000) continue;
+
+        if (useNativeOverlay) {
+          overlayAlarms.push({
+            triggerAtMs: row.time.getTime(),
+            prayerKey: row.key,
+            title:
+              lang === 'ar'
+                ? `حان الآن موعد أذان ${label}`
+                : `Time for ${label} Prayer`,
+            timeStr,
+            city: cityLabel,
+            dua: adhanDua,
+            soundKey: mode,
+          });
+          continue;
+        }
+
         const summaryLines = buildFormattedPrayerLines(daySchedule, row.key, lang);
         const nativeSound =
           mode === 'silent' || mode === 'chime'
@@ -1739,10 +1778,36 @@ async function scheduleNativeCapacitorPrayers(lang: Language): Promise<number> {
       }
     }
 
+    let overlayScheduledCount = 0;
+    if (useNativeOverlay && overlayAlarms.length > 0) {
+      overlayScheduledCount = await scheduleNativeAdhanOverlays(
+        overlayAlarms,
+        isFlipToSilenceEnabled()
+      );
+      if (overlayScheduledCount === 0) {
+        // Fallback to standard local notifications if AlarmClock scheduling declined
+        for (const item of overlayAlarms) {
+          const nativeSound =
+            mode === 'athan_madinah' || mode === 'athan_fajr' ? 'azan_madinah.mp3' : 'azan_makkah.mp3';
+          notifications.push({
+            id: idCounter++,
+            title: `🕌 ${item.title} (${item.timeStr})`,
+            body: `📍 ${item.city}`,
+            schedule: { at: new Date(item.triggerAtMs), allowWhileIdle: true },
+            channelId,
+            sound: nativeSound,
+            extra: { prayerKey: item.prayerKey },
+          });
+        }
+      }
+    } else if (Capacitor.getPlatform() === 'android') {
+      await cancelNativeAdhanOverlays();
+    }
+
     if (notifications.length > 0) {
       await LocalNotifications.schedule({ notifications });
     }
-    return notifications.length;
+    return notifications.length + overlayScheduledCount;
   } catch {
     return 0;
   }
@@ -2021,8 +2086,15 @@ export function initPrayerNotificationListeners(
     }).catch(() => {});
 
     void LocalNotifications.addListener('localNotificationActionPerformed', (action) => {
+      const extra = (action.notification.extra || {}) as { prayerKey?: string; surveyId?: string };
+      if (extra.surveyId) {
+        window.dispatchEvent(
+          new CustomEvent('nour:open-survey', { detail: { surveyId: extra.surveyId } })
+        );
+        return;
+      }
       onOpenWorship?.();
-      const prayerKey = (action.notification.extra as { prayerKey?: string } | undefined)?.prayerKey;
+      const prayerKey = extra.prayerKey;
       if (prayerKey) {
         window.dispatchEvent(
           new CustomEvent(PRAYER_ATHAN_TRIGGERED_EVENT, {
@@ -2365,3 +2437,73 @@ export async function enableOsPrayerBoard(lang: Language): Promise<{
   setOsPrayerBoardEnabled(false);
   return { ok: false, permission: perm };
 }
+
+export function isAdhanOverlayEnabled(): boolean {
+  try {
+    return localStorage.getItem(ADHAN_OVERLAY_ENABLED_KEY) !== '0';
+  } catch {
+    return true;
+  }
+}
+
+export function setAdhanOverlayEnabled(enabled: boolean): void {
+  try {
+    localStorage.setItem(ADHAN_OVERLAY_ENABLED_KEY, enabled ? '1' : '0');
+  } catch {
+    // ignore storage errors
+  }
+  if (!enabled && Capacitor.getPlatform() === 'android') {
+    void cancelNativeAdhanOverlays();
+  }
+  emitBgStatusChanged();
+}
+
+export async function checkNativeAdhanOverlayStatus(): Promise<{
+  supported: boolean;
+  granted: boolean;
+  canUseFullScreenIntent: boolean;
+}> {
+  if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'android') {
+    return { supported: false, granted: false, canUseFullScreenIntent: false };
+  }
+  const status = await getNativeOverlayPermissionsStatus();
+  return { supported: true, ...status };
+}
+
+export async function requestNativeAdhanOverlayAccess(): Promise<void> {
+  const status = await getNativeOverlayPermissionsStatus();
+  if (!status.granted) {
+    await requestNativeOverlayPermission();
+  } else if (!status.canUseFullScreenIntent) {
+    await requestNativeFullScreenIntentPermission();
+  }
+}
+
+export async function testNativeAdhanOverlayScreen(lang: Language): Promise<boolean> {
+  if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'android') return false;
+  const loc = loadSavedLocation();
+  const now = new Date();
+  const schedule = calculatePrayerSchedule(loc.lat, loc.lng, loc.method, now);
+  const label = getPrayerLabel(schedule.nextPrayerName, lang);
+  const fmt = (d: Date) =>
+    d.toLocaleTimeString(lang === 'ar' ? 'ar-SA' : 'en-US', {
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+
+  return testNativeAdhanOverlay({
+    title:
+      lang === 'ar'
+        ? `حان الآن موعد أذان ${label}`
+        : `Time for ${label} Prayer`,
+    timeStr: fmt(schedule.nextPrayerTime),
+    city: lang === 'ar' ? loc.labelAr : loc.labelEn,
+    dua:
+      lang === 'ar'
+        ? 'اللَّهُمَّ رَبَّ هَذِهِ الدَّعْوَةِ التَّامَّةِ وَالصَّلَاةِ الْقَائِمَةِ آتِ مُحَمَّدًا الْوَسِيلَةَ وَالْفَضِيلَةَ'
+        : 'O Allah, Lord of this perfect call and established prayer, grant Muhammad Al-Waseelah and Al-Fadilah.',
+    soundKey: getPrayerSoundMode(),
+    flipEnabled: isFlipToSilenceEnabled(),
+  });
+}
+

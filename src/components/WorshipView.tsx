@@ -5,6 +5,7 @@ import {
   Clock,
   Compass,
   HeartHandshake,
+  Layers,
   Loader2,
   MapPin,
   Navigation,
@@ -18,6 +19,7 @@ import { CustomIconRecord, Language, NavIconsConfig, PrayerRemoteConfig } from '
 import { formatNumber, t } from '../i18n/translations';
 import { resolveAppIconSlot } from '../services/firebase';
 import {
+  checkNativeAdhanOverlayStatus,
   clearPrayerBoardNotification,
   enableOsPrayerBoard,
   formatFullCountdown,
@@ -26,6 +28,7 @@ import {
   getCurrentPrePrayerReadiness,
   getPrayerBackgroundSupportInfo,
   getPrayerLabel,
+  isAdhanOverlayEnabled,
   isBackgroundKeepAliveEnabled,
   isOsPrayerBoardEnabled,
   isPrayerAudioPlaying,
@@ -37,12 +40,15 @@ import {
   PRAYER_PREP_SETTING_CHANGED_EVENT,
   PRAYER_REMOTE_CONFIG_EVENT,
   PrePrayerReminderDetail,
+  requestNativeAdhanOverlayAccess,
+  setAdhanOverlayEnabled,
   setBackgroundKeepAliveEnabled,
   setOsPrayerBoardEnabled,
   setPrePrayerReminderEnabled,
   setPrePrayerVoiceEnabled,
   stopPrayerAlertSound,
   syncPrayerNotificationsSchedule,
+  testNativeAdhanOverlayScreen,
   testPrayerNotificationSound,
   testPrePrayerReminder,
 } from '../services/prayerNotificationService';
@@ -141,6 +147,12 @@ export const WorshipView: React.FC<WorshipViewProps> = ({
   const [audioPlaying, setAudioPlaying] = useState(() => isPrayerAudioPlaying());
   const [keepAliveOn, setKeepAliveOn] = useState(() => isBackgroundKeepAliveEnabled());
   const [bgInfo, setBgInfo] = useState(() => getPrayerBackgroundSupportInfo());
+  const [overlayOn, setOverlayOn] = useState(() => isAdhanOverlayEnabled());
+  const [overlayPerm, setOverlayPerm] = useState<{
+    supported: boolean;
+    granted: boolean;
+    canUseFullScreenIntent: boolean;
+  }>({ supported: false, granted: false, canUseFullScreenIntent: true });
 
   useEffect(() => {
     if (initialSection) {
@@ -242,6 +254,29 @@ export const WorshipView: React.FC<WorshipViewProps> = ({
     const onLocUpdated = () => setLocation(loadSavedLocation());
     window.addEventListener(LOCATION_UPDATED_EVENT, onLocUpdated);
     return () => window.removeEventListener(LOCATION_UPDATED_EVENT, onLocUpdated);
+  }, []);
+
+  useEffect(() => {
+    let mounted = true;
+    const refreshOverlayStatus = async () => {
+      const status = await checkNativeAdhanOverlayStatus();
+      if (mounted) {
+        setOverlayPerm(status);
+      }
+    };
+    void refreshOverlayStatus();
+    const onFocusOrVisible = () => {
+      if (document.visibilityState === 'visible') {
+        void refreshOverlayStatus();
+      }
+    };
+    window.addEventListener('focus', refreshOverlayStatus);
+    document.addEventListener('visibilitychange', onFocusOrVisible);
+    return () => {
+      mounted = false;
+      window.removeEventListener('focus', refreshOverlayStatus);
+      document.removeEventListener('visibilitychange', onFocusOrVisible);
+    };
   }, []);
 
   const applyLocation = (next: SavedLocation) => {
@@ -861,6 +896,87 @@ export const WorshipView: React.FC<WorshipViewProps> = ({
                   </span>
                 </button>
               </div>
+
+              {overlayPerm.supported && (
+                <div className="pt-2.5 border-t border-[#0f6b4f]/10 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="space-y-0.5">
+                      <p className="text-xs font-bold text-[#0f6b4f] dark:text-[#c9a44c] flex items-center gap-1.5">
+                        <Layers className="w-3.5 h-3.5 shrink-0" />
+                        <span>
+                          {lang === 'ar'
+                            ? 'الظهور فوق التطبيقات الأخرى عند الأذان'
+                            : 'Display Over Other Apps on Adhan'}
+                        </span>
+                      </p>
+                      <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f]">
+                        {lang === 'ar'
+                          ? 'تفتح نافذة أذان كاملة فوق أي تطبيق مفتوح وشاشة القفل مع زر الإيقاف أو قلب الهاتف.'
+                          : 'Opens a full-screen Adhan card over active apps and lockscreen with quick silence controls.'}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = !overlayOn;
+                        setAdhanOverlayEnabled(next);
+                        setOverlayOn(next);
+                        void syncPrayerNotificationsSchedule(lang);
+                      }}
+                      className={`min-h-[34px] px-3.5 rounded-full text-xs font-bold border transition-colors whitespace-nowrap ${
+                        overlayOn
+                          ? 'bg-[#0f6b4f] border-[#0f6b4f] text-white'
+                          : 'bg-white/90 dark:bg-[#13201b] border-[#0f6b4f]/25 text-[#5c6862] dark:text-[#98a69f]'
+                      }`}
+                    >
+                      {overlayOn
+                        ? lang === 'ar'
+                          ? 'مفعّل'
+                          : 'Enabled'
+                        : lang === 'ar'
+                        ? 'متوقف'
+                        : 'Paused'}
+                    </button>
+                  </div>
+
+                  {overlayOn && (!overlayPerm.granted || !overlayPerm.canUseFullScreenIntent) && (
+                    <div className="rounded-xl border border-amber-500/35 bg-amber-500/12 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-amber-800 dark:text-amber-300">
+                      <span>
+                        {!overlayPerm.granted
+                          ? lang === 'ar'
+                            ? 'يرجى منح تطبيق نور إذن «الظهور فوق التطبيقات الأخرى» ليظهر الأذان تلقائياً فوق الشاشة.'
+                            : 'Grant "Display over other apps" permission so Adhan pops up automatically.'
+                          : lang === 'ar'
+                          ? 'يرجى تفعيل إذن «إشعارات ملء الشاشة» لظهور الأذان على شاشة القفل.'
+                          : 'Enable "Full-screen intents" permission for lockscreen Adhan display.'}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => void requestNativeAdhanOverlayAccess()}
+                        className="min-h-[30px] px-3 rounded-full bg-[#0f6b4f] text-white font-bold hover:bg-[#0a4e39] whitespace-nowrap"
+                      >
+                        {lang === 'ar' ? 'تفعيل الإذن من الإعدادات' : 'Grant Permission'}
+                      </button>
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void testNativeAdhanOverlayScreen(lang)}
+                      className="min-h-[32px] px-3 rounded-full border border-[#c9a44c]/55 bg-[#c9a44c]/15 text-[11px] font-bold text-[#0f6b4f] dark:text-[#e6c773] hover:bg-[#c9a44c]/25 transition-colors inline-flex items-center gap-1.5"
+                    >
+                      <Layers className="w-3.5 h-3.5" />
+                      <span>{lang === 'ar' ? 'تجربة شاشة الأذان' : 'Test Adhan Overlay'}</span>
+                    </button>
+                    {overlayPerm.granted && overlayPerm.canUseFullScreenIntent && (
+                      <span className="text-[11px] font-semibold text-[#0f6b4f] dark:text-[#34d399]">
+                        {lang === 'ar' ? '✓ إذن الظهور فوق التطبيقات مفعّل' : '✓ Overlay permission granted'}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              )}
 
               {/* Background & Lockscreen Athan Scheduling Row */}
               <div className="pt-2 border-t border-[#0f6b4f]/10 flex flex-wrap items-center justify-between gap-2 text-[11px]">
