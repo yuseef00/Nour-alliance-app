@@ -5,15 +5,31 @@ const QURAN_API_BASE = 'https://api.quran.com/api/v4';
 const CACHE_PREFIX = 'nour_quran_cache_v1_';
 
 let bundledPagesPromise: Promise<Record<string, Verse[]> | null> | null = null;
+let bundledPagesSnapshot: Record<string, Verse[]> | null = null;
+const pageMemoryCache = new Map<number, Verse[]>();
+const tajweedEnrichInFlight = new Map<number, Promise<Verse[] | null>>();
 const bundledChaptersPromises: Partial<Record<Language, Promise<Chapter[] | null>>> = {};
 
 async function loadBundledMushafPages(): Promise<Record<string, Verse[]> | null> {
+  if (bundledPagesSnapshot) return bundledPagesSnapshot;
   if (!bundledPagesPromise) {
     bundledPagesPromise = fetch('/data/mushaf-pages.json')
       .then((res) => (res.ok ? (res.json() as Promise<Record<string, Verse[]>>) : null))
+      .then((data) => {
+        if (data) bundledPagesSnapshot = data;
+        return data;
+      })
       .catch(() => null);
   }
   return bundledPagesPromise;
+}
+
+export function warmBundledMushafPages(): Promise<Record<string, Verse[]> | null> {
+  return loadBundledMushafPages();
+}
+
+export function hasTajweedMarkup(verses: Verse[] | null | undefined): boolean {
+  return Boolean(verses && verses.length > 0 && verses.some((v) => Boolean(v.text_uthmani_tajweed)));
 }
 
 async function loadBundledChapters(lang: Language): Promise<Chapter[] | null> {
@@ -93,41 +109,122 @@ export async function fetchChapters(lang: Language): Promise<Chapter[]> {
   return chapters;
 }
 
-export async function fetchVersesByPage(page: number): Promise<Verse[]> {
+export function getVersesByPageSync(page: number): Verse[] | null {
   const safePage = Math.max(1, Math.min(604, page));
-  const cacheKey = `page_${safePage}`;
-  const cached = await readCache<Verse[]>(cacheKey);
-  if (cached && cached.length > 0) return cached;
+  const mem = pageMemoryCache.get(safePage);
+  if (mem && mem.length > 0) return mem;
 
-  const tryBundled = async (): Promise<Verse[] | null> => {
-    const pages = await loadBundledMushafPages();
-    const list = pages?.[String(safePage)];
-    if (list && list.length > 0) return list;
-    return null;
-  };
+  const bundled = bundledPagesSnapshot?.[String(safePage)];
+  if (bundled && bundled.length > 0) {
+    pageMemoryCache.set(safePage, bundled);
+    return bundled;
+  }
+
+  const ls = readLocalCache<Verse[]>(`page_${safePage}`);
+  if (ls && ls.length > 0) {
+    pageMemoryCache.set(safePage, ls);
+    return ls;
+  }
+
+  return null;
+}
+
+export async function enrichPageTajweedInBackground(page: number): Promise<Verse[] | null> {
+  const safePage = Math.max(1, Math.min(604, page));
+  const mem = pageMemoryCache.get(safePage);
+  if (hasTajweedMarkup(mem)) return mem!;
+
+  const cacheKey = `page_${safePage}`;
+  const existingCached = await readCache<Verse[]>(cacheKey);
+  if (hasTajweedMarkup(existingCached)) {
+    pageMemoryCache.set(safePage, existingCached!);
+    return existingCached!;
+  }
 
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
-    const offlineList = await tryBundled();
-    if (offlineList) return offlineList;
+    return null;
   }
 
-  try {
-    const url = `${QURAN_API_BASE}/verses/by_page/${safePage}?fields=text_uthmani,text_uthmani_tajweed,verse_key,page_number,juz_number,hizb_number,rub_el_hizb_number&per_page=50`;
-    const res = await fetch(url);
-    if (!res.ok) throw new Error('Failed to load Mushaf page');
-    const json = await res.json();
-    const verses = (json.verses || []) as Verse[];
-    if (verses.length > 0) {
-      await writeCache(cacheKey, verses, safePage <= 5);
-      return verses;
+  const pending = tajweedEnrichInFlight.get(safePage);
+  if (pending) return pending;
+
+  const request = (async () => {
+    try {
+      const url = `${QURAN_API_BASE}/verses/by_page/${safePage}?fields=text_uthmani,text_uthmani_tajweed,verse_key,page_number,juz_number,hizb_number,rub_el_hizb_number&per_page=50`;
+      const res = await fetch(url);
+      if (!res.ok) return null;
+      const json = await res.json();
+      const verses = (json.verses || []) as Verse[];
+      if (verses.length > 0) {
+        pageMemoryCache.set(safePage, verses);
+        void writeCache(cacheKey, verses, safePage <= 5);
+        return verses;
+      }
+      return null;
+    } catch {
+      return null;
+    } finally {
+      tajweedEnrichInFlight.delete(safePage);
     }
-  } catch {
-    // Fallback cleanly to built-in 604-page Mushaf data
+  })();
+
+  tajweedEnrichInFlight.set(safePage, request);
+  return request;
+}
+
+export async function fetchVersesByPage(page: number): Promise<Verse[]> {
+  const safePage = Math.max(1, Math.min(604, page));
+  const mem = pageMemoryCache.get(safePage);
+  if (mem && mem.length > 0) return mem;
+
+  const cacheKey = `page_${safePage}`;
+  const cached = await readCache<Verse[]>(cacheKey);
+  if (cached && cached.length > 0) {
+    pageMemoryCache.set(safePage, cached);
+    return cached;
   }
 
-  const bundled = await tryBundled();
-  if (bundled) return bundled;
+  const pages = await loadBundledMushafPages();
+  const bundled = pages?.[String(safePage)];
+  if (bundled && bundled.length > 0) {
+    pageMemoryCache.set(safePage, bundled);
+    return bundled;
+  }
+
+  if (typeof navigator === 'undefined' || navigator.onLine) {
+    try {
+      const url = `${QURAN_API_BASE}/verses/by_page/${safePage}?fields=text_uthmani,text_uthmani_tajweed,verse_key,page_number,juz_number,hizb_number,rub_el_hizb_number&per_page=50`;
+      const res = await fetch(url);
+      if (!res.ok) throw new Error('Failed to load Mushaf page');
+      const json = await res.json();
+      const verses = (json.verses || []) as Verse[];
+      if (verses.length > 0) {
+        pageMemoryCache.set(safePage, verses);
+        void writeCache(cacheKey, verses, safePage <= 5);
+        return verses;
+      }
+    } catch {
+      // Fallback handled below
+    }
+  }
+
   throw new Error('Failed to load Mushaf page');
+}
+
+export function prefetchMushafPagesAround(centerPage: number): void {
+  const offsets = [0, 1, -1, 2, 3, -2];
+  void loadBundledMushafPages().then((pages) => {
+    for (const offset of offsets) {
+      const target = centerPage + offset;
+      if (target < 1 || target > 604) continue;
+      if (!pageMemoryCache.has(target) && pages?.[String(target)]?.length) {
+        pageMemoryCache.set(target, pages[String(target)]);
+      }
+      if (Math.abs(offset) <= 2) {
+        void enrichPageTajweedInBackground(target);
+      }
+    }
+  });
 }
 
 export async function getCachedMushafPagesCount(): Promise<number> {
@@ -553,12 +650,17 @@ export interface TajweedSegment {
   ruleClass?: string;
 }
 
+const tajweedSegmentCache = new Map<string, TajweedSegment[]>();
+
 /**
  * Safely parses Quran.com API v4 `text_uthmani_tajweed` HTML markup into pure text tokens
- * without injecting raw HTML into the DOM.
+ * without injecting raw HTML into the DOM. Results are memoized per verse markup.
  */
 export function parseTajweedSegments(markup: string): TajweedSegment[] {
   if (!markup) return [];
+  const cached = tajweedSegmentCache.get(markup);
+  if (cached) return cached;
+
   const doc = new DOMParser().parseFromString(`<div>${markup}</div>`, 'text/html');
   const container = doc.body.firstElementChild;
   if (!container) return [{ text: markup }];
@@ -578,6 +680,11 @@ export function parseTajweedSegments(markup: string): TajweedSegment[] {
     }
   };
   container.childNodes.forEach((child) => walk(child));
+
+  if (tajweedSegmentCache.size > 2500) {
+    tajweedSegmentCache.clear();
+  }
+  tajweedSegmentCache.set(markup, segments);
   return segments;
 }
 

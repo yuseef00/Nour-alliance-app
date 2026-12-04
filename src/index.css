@@ -276,6 +276,43 @@
     0 24px 52px -22px rgba(0, 0, 0, 0.58);
 }
 
+@keyframes mushafFlipFromLeft {
+  0% {
+    opacity: 0.72;
+    transform: translate3d(-28px, 0, 0) scale(0.992);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes mushafFlipFromRight {
+  0% {
+    opacity: 0.72;
+    transform: translate3d(28px, 0, 0) scale(0.992);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.mushaf-enter-from-left {
+  animation: mushafFlipFromLeft 210ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.mushaf-enter-from-right {
+  animation: mushafFlipFromRight 210ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mushaf-enter-from-left,
+  .mushaf-enter-from-right {
+    animation: none;
+  }
+}
+
 /* Ayah Octagonal Rosette Numbering Medallion */
 .ayah-rosette {
   display: inline-flex;

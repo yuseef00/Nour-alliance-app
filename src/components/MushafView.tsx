@@ -36,7 +36,16 @@ import {
   VerseBookmark,
 } from '../types/nour';
 import { formatNumber, t } from '../i18n/translations';
-import { fetchTafsirByAyah, fetchVersesByPage, parseTajweedSegments } from '../services/quranApi';
+import {
+  enrichPageTajweedInBackground,
+  fetchTafsirByAyah,
+  fetchVersesByPage,
+  getVersesByPageSync,
+  hasTajweedMarkup,
+  parseTajweedSegments,
+  prefetchMushafPagesAround,
+  warmBundledMushafPages,
+} from '../services/quranApi';
 import { resolveAppIconSlot } from '../services/firebase';
 import { ReciterAvatar } from './ReciterAvatar';
 import { VerseSheet } from './VerseSheet';
@@ -83,7 +92,47 @@ function highlightBgClass(color?: HighlightColor): string {
 
 const MUSHAF_FONT_SIZE_KEY = 'nour_mushaf_font_size_v1';
 const MUSHAF_PAPER_KEY = 'nour_mushaf_paper_v1';
+const MUSHAF_SWIPE_DIR_KEY = 'nour_mushaf_swipe_dir_v1';
 type MushafPaperTone = 'warm' | 'ivory' | 'sepia';
+type MushafSwipeMode = 'book' | 'carousel';
+
+const VerseTextContent = React.memo(function VerseTextContent({
+  textUthmani,
+  textTajweed,
+  tajweedEnabled,
+}: {
+  textUthmani: string;
+  textTajweed?: string;
+  tajweedEnabled: boolean;
+}) {
+  const segments = useMemo(() => {
+    if (!tajweedEnabled || !textTajweed) return null;
+    return parseTajweedSegments(textTajweed);
+  }, [tajweedEnabled, textTajweed]);
+
+  if (segments) {
+    return (
+      <>
+        {segments.map((seg, i) => (
+          <span key={i} className={seg.ruleClass ? `taj-${seg.ruleClass}` : undefined}>
+            {seg.text}
+          </span>
+        ))}
+      </>
+    );
+  }
+  return <>{textUthmani}</>;
+});
+
+function getSavedSwipeMode(): MushafSwipeMode {
+  try {
+    const val = localStorage.getItem(MUSHAF_SWIPE_DIR_KEY);
+    if (val === 'book' || val === 'carousel') return val;
+  } catch {
+    // ignore
+  }
+  return 'book';
+}
 
 function getSavedPaperTone(): MushafPaperTone {
   try {
@@ -132,8 +181,9 @@ export const MushafView: React.FC<MushafViewProps> = ({
 }) => {
   const tafsirIconSlot = resolveAppIconSlot(navIcons, customIcons, 'tafsir', '/assets/aistudio/quran_01fb2fd7.png');
   const copy = t(lang);
-  const [verses, setVerses] = useState<Verse[]>([]);
-  const [loading, setLoading] = useState(true);
+  const initialSyncVerses = getVersesByPageSync(currentPage);
+  const [verses, setVerses] = useState<Verse[]>(() => initialSyncVerses || []);
+  const [loading, setLoading] = useState(() => !initialSyncVerses);
   const [error, setError] = useState<string | null>(null);
   const [retryPageTick, setRetryPageTick] = useState(0);
   const [viewMode, setViewMode] = useState<MushafViewMode>('page');
@@ -151,13 +201,40 @@ export const MushafView: React.FC<MushafViewProps> = ({
   const [pageInput, setPageInput] = useState(String(currentPage));
   const [inlinePageJumpOpen, setInlinePageJumpOpen] = useState(false);
   const [paperTone, setPaperTone] = useState<MushafPaperTone>(() => getSavedPaperTone());
+  const [swipeMode, setSwipeMode] = useState<MushafSwipeMode>(() => getSavedSwipeMode());
   const [focusMode, setFocusMode] = useState(false);
   const [pageBookmarkFeedback, setPageBookmarkFeedback] = useState(false);
-  const [trackedVerseKey, setTrackedVerseKey] = useState<string>('');
+  const [trackedVerseKey, setTrackedVerseKey] = useState<string>(() => initialSyncVerses?.[0]?.verse_key || '');
   const [autoScrollTrack, setAutoScrollTrack] = useState(true);
+  const [pageEnterAnim, setPageEnterAnim] = useState<'' | 'mushaf-enter-from-left' | 'mushaf-enter-from-right'>('');
+  const [swipePreview, setSwipePreview] = useState<{
+    targetPage: number;
+    isNext: boolean;
+    edge: 'left' | 'right';
+    ready: boolean;
+  } | null>(null);
   const verseNodesRef = useRef<Map<string, HTMLElement>>(new Map());
+  const mushafLeafRef = useRef<HTMLElement | null>(null);
+  const prevPageRef = useRef<number>(currentPage);
+  const pendingFlipDirRef = useRef<'next' | 'prev' | null>(null);
   const userScrolledPageRef = useRef(false);
-  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const suppressTapAfterSwipeRef = useRef(false);
+  const touchSessionRef = useRef<{
+    x: number;
+    y: number;
+    startTime: number;
+    lastDx: number;
+    lock: 'pending' | 'horizontal' | 'vertical';
+  } | null>(null);
+
+  const updateSwipeMode = (mode: MushafSwipeMode) => {
+    setSwipeMode(mode);
+    try {
+      localStorage.setItem(MUSHAF_SWIPE_DIR_KEY, mode);
+    } catch {
+      // ignore
+    }
+  };
 
   const updatePaperTone = (tone: MushafPaperTone) => {
     setPaperTone(tone);
@@ -197,41 +274,114 @@ export const MushafView: React.FC<MushafViewProps> = ({
   }, [initialTafsirMode]);
 
   useEffect(() => {
+    void warmBundledMushafPages();
+  }, []);
+
+  const scrollToMushafTop = () => {
+    if (typeof window === 'undefined') return;
+    const leaf = mushafLeafRef.current;
+    if (!leaf) {
+      window.scrollTo({ top: 0, behavior: 'auto' });
+      return;
+    }
+    const rect = leaf.getBoundingClientRect();
+    const clearance = focusMode ? 68 : window.innerWidth >= 1024 ? 16 : 72;
+    const targetY = Math.max(0, window.scrollY + rect.top - clearance);
+    window.scrollTo({ top: targetY, behavior: 'auto' });
+  };
+
+  const requestPageTurn = (targetPage: number, direction?: 'next' | 'prev') => {
+    const safeTarget = Math.max(1, Math.min(604, targetPage));
+    if (safeTarget === currentPage) return;
+    pendingFlipDirRef.current = direction || (safeTarget > currentPage ? 'next' : 'prev');
+    onChangePage(safeTarget);
+  };
+
+  useEffect(() => {
     setPageInput(String(currentPage));
     userScrolledPageRef.current = false;
     verseNodesRef.current.clear();
+
+    const pageChanged = prevPageRef.current !== currentPage;
+    if (pageChanged) {
+      const dir =
+        pendingFlipDirRef.current || (currentPage > prevPageRef.current ? 'next' : 'prev');
+      pendingFlipDirRef.current = null;
+      prevPageRef.current = currentPage;
+
+      const enterClass =
+        lang === 'ar'
+          ? dir === 'next'
+            ? 'mushaf-enter-from-left'
+            : 'mushaf-enter-from-right'
+          : dir === 'next'
+          ? 'mushaf-enter-from-right'
+          : 'mushaf-enter-from-left';
+      setPageEnterAnim(enterClass);
+      requestAnimationFrame(() => {
+        scrollToMushafTop();
+      });
+    }
+
     let cancelled = false;
-    setLoading(true);
+    const applyLoadedVerses = (data: Verse[]) => {
+      if (cancelled || data.length === 0) return;
+      setVerses(data);
+      setLoading(false);
+      setError(null);
+      const firstVerse = data[0];
+      const surahNum = Number(firstVerse.verse_key.split(':')[0]);
+      const activeOnThisPage =
+        activePlayingVerseKey && data.some((v) => v.verse_key === activePlayingVerseKey)
+          ? activePlayingVerseKey
+          : firstVerse.verse_key;
+      setTrackedVerseKey(activeOnThisPage);
+      setTafsirVerseKey((prev) =>
+        data.some((v) => v.verse_key === prev) ? prev : firstVerse.verse_key
+      );
+      const activeObj = data.find((v) => v.verse_key === activeOnThisPage) || firstVerse;
+      onTrackReadingAyah?.(
+        currentPage,
+        Number(activeObj.verse_key.split(':')[0]) || surahNum,
+        activeObj.verse_number
+      );
+    };
+
+    const syncVerses = getVersesByPageSync(currentPage);
+    if (syncVerses && syncVerses.length > 0) {
+      applyLoadedVerses(syncVerses);
+      prefetchMushafPagesAround(currentPage);
+      if (!hasTajweedMarkup(syncVerses)) {
+        void enrichPageTajweedInBackground(currentPage).then((enriched) => {
+          if (!cancelled && enriched && enriched.length > 0) {
+            setVerses(enriched);
+          }
+        });
+      }
+      return () => {
+        cancelled = true;
+      };
+    }
+
     setError(null);
+    setLoading((prev) => prev || verses.length === 0);
+
     fetchVersesByPage(currentPage)
       .then((data) => {
-        if (!cancelled) {
-          setVerses(data);
-          if (data[0]) {
-            const firstVerse = data[0];
-            const surahNum = Number(firstVerse.verse_key.split(':')[0]);
-            const activeOnThisPage =
-              activePlayingVerseKey && data.some((v) => v.verse_key === activePlayingVerseKey)
-                ? activePlayingVerseKey
-                : firstVerse.verse_key;
-            setTrackedVerseKey(activeOnThisPage);
-            setTafsirVerseKey((prev) =>
-              data.some((v) => v.verse_key === prev) ? prev : firstVerse.verse_key
-            );
-            const activeObj = data.find((v) => v.verse_key === activeOnThisPage) || firstVerse;
-            onChangePage(
-              currentPage,
-              Number(activeObj.verse_key.split(':')[0]) || surahNum,
-              activeObj.verse_number
-            );
-          }
-          if (currentPage < 604 && navigator.onLine) {
-            void fetchVersesByPage(currentPage + 1).catch(() => {});
-          }
+        if (cancelled) return;
+        applyLoadedVerses(data);
+        prefetchMushafPagesAround(currentPage);
+        if (!hasTajweedMarkup(data)) {
+          void enrichPageTajweedInBackground(currentPage).then((enriched) => {
+            if (!cancelled && enriched && enriched.length > 0) {
+              setVerses(enriched);
+            }
+          });
         }
       })
       .catch((err) => {
         if (!cancelled) {
+          setLoading(false);
           if (typeof navigator !== 'undefined' && !navigator.onLine) {
             setError(
               lang === 'ar'
@@ -248,14 +398,18 @@ export const MushafView: React.FC<MushafViewProps> = ({
             );
           }
         }
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
       });
+
     return () => {
       cancelled = true;
     };
   }, [currentPage, retryPageTick]);
+
+  useEffect(() => {
+    if (!pageEnterAnim) return;
+    const timer = window.setTimeout(() => setPageEnterAnim(''), 230);
+    return () => window.clearTimeout(timer);
+  }, [pageEnterAnim]);
 
   // Fetch Tafsir whenever Dedicated Tafsir Panel is open
   useEffect(() => {
@@ -428,17 +582,13 @@ export const MushafView: React.FC<MushafViewProps> = ({
     return list;
   }, [chapters, surahFilter, surahCategoryFilter, surahSortMode, bookmarkedSurahIds, lang]);
 
-  const renderVerseContent = (v: Verse) => {
-    if (tajweed && v.text_uthmani_tajweed) {
-      const segments = parseTajweedSegments(v.text_uthmani_tajweed);
-      return segments.map((seg, i) => (
-        <span key={i} className={seg.ruleClass ? `taj-${seg.ruleClass}` : undefined}>
-          {seg.text}
-        </span>
-      ));
-    }
-    return v.text_uthmani;
-  };
+  const renderVerseContent = (v: Verse) => (
+    <VerseTextContent
+      textUthmani={v.text_uthmani}
+      textTajweed={v.text_uthmani_tajweed}
+      tajweedEnabled={tajweed}
+    />
+  );
 
   const handleBookmarkCurrentPage = () => {
     if (!verses[0]) return;
@@ -510,31 +660,113 @@ export const MushafView: React.FC<MushafViewProps> = ({
     ? verses.findIndex((v) => v.verse_key === selectedVerse.verse_key)
     : -1;
 
+  const resolveSwipeTarget = (dx: number) => {
+    const swipingRight = dx > 0;
+    const isNext =
+      lang === 'ar'
+        ? swipeMode === 'book'
+          ? swipingRight
+          : !swipingRight
+        : !swipingRight;
+    const targetPage = isNext ? currentPage + 1 : currentPage - 1;
+    const edge: 'left' | 'right' = swipingRight ? 'left' : 'right';
+    return { isNext, targetPage, edge };
+  };
+
   const handleArticleTouchStart = (e: React.TouchEvent<HTMLElement>) => {
+    if (jumpOpen || selectedVerse || e.touches.length !== 1) return;
     const touch = e.touches[0];
     if (!touch) return;
-    touchStartRef.current = { x: touch.clientX, y: touch.clientY };
+    touchSessionRef.current = {
+      x: touch.clientX,
+      y: touch.clientY,
+      startTime: Date.now(),
+      lastDx: 0,
+      lock: 'pending',
+    };
+    if (mushafLeafRef.current) {
+      mushafLeafRef.current.style.transition = 'none';
+    }
+  };
+
+  const handleArticleTouchMove = (e: React.TouchEvent<HTMLElement>) => {
+    const session = touchSessionRef.current;
+    if (!session || e.touches.length !== 1) return;
+    const touch = e.touches[0];
+    if (!touch) return;
+
+    const dx = touch.clientX - session.x;
+    const dy = touch.clientY - session.y;
+
+    if (session.lock === 'pending') {
+      if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) {
+        session.lock = 'vertical';
+        return;
+      }
+      if (Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+        session.lock = 'horizontal';
+      } else {
+        return;
+      }
+    }
+
+    if (session.lock !== 'horizontal') return;
+    session.lastDx = dx;
+
+    const { isNext, targetPage, edge } = resolveSwipeTarget(dx);
+    const outOfBounds = targetPage < 1 || targetPage > 604;
+    const resistance = outOfBounds ? 0.24 : 0.78;
+    const visualDx = Math.max(-135, Math.min(135, dx * resistance));
+
+    if (mushafLeafRef.current) {
+      mushafLeafRef.current.style.transform = `translate3d(${visualDx}px, 0, 0)`;
+    }
+
+    const ready = !outOfBounds && Math.abs(dx) >= 48;
+    if (!outOfBounds) {
+      setSwipePreview((prev) =>
+        prev &&
+        prev.targetPage === targetPage &&
+        prev.isNext === isNext &&
+        prev.edge === edge &&
+        prev.ready === ready
+          ? prev
+          : { targetPage, isNext, edge, ready }
+      );
+    } else if (swipePreview) {
+      setSwipePreview(null);
+    }
+  };
+
+  const resetTouchDragVisuals = () => {
+    if (mushafLeafRef.current) {
+      mushafLeafRef.current.style.transition = '';
+      mushafLeafRef.current.style.transform = '';
+    }
+    setSwipePreview(null);
   };
 
   const handleArticleTouchEnd = (e: React.TouchEvent<HTMLElement>) => {
-    const start = touchStartRef.current;
-    touchStartRef.current = null;
-    if (!start || jumpOpen || selectedVerse) return;
+    const session = touchSessionRef.current;
+    touchSessionRef.current = null;
+    resetTouchDragVisuals();
+
+    if (!session || jumpOpen || selectedVerse || session.lock !== 'horizontal') return;
     const touch = e.changedTouches[0];
-    if (!touch) return;
-    const dx = touch.clientX - start.x;
-    const dy = touch.clientY - start.y;
-    if (Math.abs(dx) > 64 && Math.abs(dx) > Math.abs(dy) * 1.4) {
-      // Swipe left (dx < 0) advances forward in RTL Arabic Mushaf
-      const next =
-        dx < 0
-          ? lang === 'ar'
-            ? currentPage + 1
-            : currentPage - 1
-          : lang === 'ar'
-          ? currentPage - 1
-          : currentPage + 1;
-      if (next >= 1 && next <= 604) onChangePage(next);
+    const dx = touch ? touch.clientX - session.x : session.lastDx;
+    const elapsed = Math.max(1, Date.now() - session.startTime);
+    const velocity = Math.abs(dx) / elapsed;
+
+    suppressTapAfterSwipeRef.current = true;
+    window.setTimeout(() => {
+      suppressTapAfterSwipeRef.current = false;
+    }, 140);
+
+    if (Math.abs(dx) >= 48 || (Math.abs(dx) >= 24 && velocity >= 0.34)) {
+      const { isNext, targetPage } = resolveSwipeTarget(dx);
+      if (targetPage >= 1 && targetPage <= 604) {
+        requestPageTurn(targetPage, isNext ? 'next' : 'prev');
+      }
     }
   };
 
@@ -596,7 +828,7 @@ export const MushafView: React.FC<MushafViewProps> = ({
             <button
               type="button"
               disabled={currentPage <= 1}
-              onClick={() => onChangePage(currentPage - 1)}
+              onClick={() => requestPageTurn(currentPage - 1, 'prev')}
               aria-label={lang === 'ar' ? 'السابقة' : 'Previous'}
               className="w-9 h-9 rounded-full border border-[#0f6b4f]/20 flex items-center justify-center disabled:opacity-35"
             >
@@ -605,7 +837,7 @@ export const MushafView: React.FC<MushafViewProps> = ({
             <button
               type="button"
               disabled={currentPage >= 604}
-              onClick={() => onChangePage(currentPage + 1)}
+              onClick={() => requestPageTurn(currentPage + 1, 'next')}
               aria-label={lang === 'ar' ? 'التالية' : 'Next'}
               className="w-9 h-9 rounded-full bg-[#0f6b4f] text-white flex items-center justify-center disabled:opacity-35"
             >
@@ -617,12 +849,40 @@ export const MushafView: React.FC<MushafViewProps> = ({
 
       {/* Pure Sacred Madina Mushaf Leaf */}
       <article
+        ref={mushafLeafRef}
         onTouchStart={handleArticleTouchStart}
+        onTouchMove={handleArticleTouchMove}
         onTouchEnd={handleArticleTouchEnd}
-        className={`rounded-2xl sm:rounded-[28px] mushaf-frame crystal-card border-2 border-[#c9a44c]/55 p-1.5 sm:p-3.5 shadow-xl ${
+        onTouchCancel={() => {
+          touchSessionRef.current = null;
+          resetTouchDragVisuals();
+        }}
+        className={`touch-pan-y rounded-2xl sm:rounded-[28px] mushaf-frame crystal-card border-2 border-[#c9a44c]/55 p-1.5 sm:p-3.5 shadow-xl relative ${pageEnterAnim} ${
           tajweed ? 'tajweed-enabled' : ''
         } ${paperSurfaceClass}`}
       >
+        {swipePreview && (
+          <div
+            aria-live="polite"
+            className={`pointer-events-none fixed top-1/2 -translate-y-1/2 z-30 px-3.5 py-2 rounded-full shadow-lg border text-xs font-bold flex items-center gap-1.5 transition-all ${
+              swipePreview.edge === 'left' ? 'left-3' : 'right-3'
+            } ${
+              swipePreview.ready
+                ? 'bg-[#0f6b4f] text-white border-[#c9a44c] scale-105'
+                : 'bg-[#fdfaf3]/95 dark:bg-[#121f1a]/95 text-[#0f6b4f] dark:text-[#c9a44c] border-[#c9a44c]/55'
+            }`}
+          >
+            <span>
+              {swipePreview.isNext
+                ? lang === 'ar'
+                  ? `الصفحة التالية · ${formatNumber(swipePreview.targetPage, lang)}`
+                  : `Next · ${swipePreview.targetPage}`
+                : lang === 'ar'
+                ? `الصفحة السابقة · ${formatNumber(swipePreview.targetPage, lang)}`
+                : `Prev · ${swipePreview.targetPage}`}
+            </span>
+          </div>
+        )}
         <div className="rounded-xl sm:rounded-[22px] border border-[#c9a44c]/35 px-2.5 py-3.5 sm:px-9 sm:py-7 space-y-4 sm:space-y-5 relative overflow-hidden">
           {/* Subtle Geometric Corner Ornaments */}
           <svg
@@ -862,6 +1122,7 @@ export const MushafView: React.FC<MushafViewProps> = ({
                         role="button"
                         tabIndex={0}
                         onClick={() => {
+                          if (suppressTapAfterSwipeRef.current) return;
                           handleSelectTrackedVerse(v, false);
                           setSelectedVerse(v);
                         }}
@@ -934,6 +1195,7 @@ export const MushafView: React.FC<MushafViewProps> = ({
                     ref={setVerseRef(v.verse_key)}
                     data-verse-key={v.verse_key}
                     onClick={() => {
+                      if (suppressTapAfterSwipeRef.current) return;
                       handleSelectTrackedVerse(v, false);
                       setSelectedVerse(v);
                     }}
@@ -982,7 +1244,7 @@ export const MushafView: React.FC<MushafViewProps> = ({
               <button
                 type="button"
                 disabled={currentPage <= 1}
-                onClick={() => onChangePage(currentPage - 1)}
+                onClick={() => requestPageTurn(currentPage - 1, 'prev')}
                 className="min-h-[44px] px-4 sm:px-5 rounded-full border border-[#0f6b4f]/20 text-xs font-semibold flex items-center gap-1.5 disabled:opacity-40 hover:bg-[#0f6b4f]/8 transition-colors"
               >
                 {lang === 'ar' ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
@@ -994,7 +1256,7 @@ export const MushafView: React.FC<MushafViewProps> = ({
                   onSubmit={(e) => {
                     e.preventDefault();
                     const num = Math.max(1, Math.min(604, Number(pageInput) || 1));
-                    onChangePage(num);
+                    requestPageTurn(num);
                     setInlinePageJumpOpen(false);
                   }}
                   className="flex items-center gap-1.5"
@@ -1034,7 +1296,7 @@ export const MushafView: React.FC<MushafViewProps> = ({
               <button
                 type="button"
                 disabled={currentPage >= 604}
-                onClick={() => onChangePage(currentPage + 1)}
+                onClick={() => requestPageTurn(currentPage + 1, 'next')}
                 className="min-h-[44px] px-4 sm:px-5 rounded-full bg-[#0f6b4f] text-white text-xs font-semibold flex items-center gap-1.5 disabled:opacity-40 hover:bg-[#0a4e39] transition-colors"
               >
                 <span>{lang === 'ar' ? 'التالية' : 'Next'}</span>
@@ -1348,6 +1610,33 @@ export const MushafView: React.FC<MushafViewProps> = ({
                   </button>
                 ))}
               </div>
+
+              {lang === 'ar' && (
+                <div className="flex items-center gap-1 border border-[#0f6b4f]/20 dark:border-[#c9a44c]/20 rounded-full p-1 bg-[#f7f3ea] dark:bg-[#0b1411]">
+                  <span className="text-[11px] font-semibold text-[#5c6862] dark:text-[#98a69f] px-2">
+                    التقليب باللمس
+                  </span>
+                  {(
+                    [
+                      { id: 'book', label: 'يميناً للتالي (مصحف)' },
+                      { id: 'carousel', label: 'يساراً للتالي' },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => updateSwipeMode(opt.id)}
+                      className={`px-2.5 py-1 rounded-full text-[11px] font-semibold transition-colors ${
+                        swipeMode === opt.id
+                          ? 'bg-[#0f6b4f] text-white'
+                          : 'text-[#5c6862] dark:text-[#98a69f]'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
 
