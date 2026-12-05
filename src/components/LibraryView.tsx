@@ -57,6 +57,7 @@ import {
 import { resolveAppIconSlot } from '../services/firebase';
 import { ReciterAvatar } from './ReciterAvatar';
 import type { WorshipSectionTab } from './WorshipView';
+import crystalBackdropImg from '../assets/images/crystal_player_backdrop_1796480054499.jpg';
 
 type LibrarySubTab = 'overview' | 'saved' | 'offline';
 
@@ -264,40 +265,60 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
     });
   };
 
+  const playButtonText =
+    activeTrack?.url === lastListened?.url && isPlaying
+      ? lang === 'ar'
+        ? 'إيقاف مؤقت'
+        : 'Pause'
+      : lang === 'ar'
+      ? 'استئناف الاستماع'
+      : 'Resume Listening';
+
   return (
-    <div className="space-y-5">
-      {/* Header + Clean Unboxed Stats */}
-      <div className="flex flex-col gap-3 px-1">
+    <div className="relative isolate space-y-5 pb-4">
+      {/* Atmospheric Crystal Backdrop */}
+      <div className="fixed inset-0 -z-10 pointer-events-none overflow-hidden" aria-hidden="true">
+        <img
+          src={crystalBackdropImg}
+          alt=""
+          className="w-full h-full object-cover opacity-30 dark:opacity-20 blur-md scale-105"
+        />
+        <div className="absolute inset-0 bg-[#FDF8F9]/75 dark:bg-[#141314]/84 backdrop-blur-[2px]" />
+        <div className="absolute -top-24 -end-20 w-72 h-72 rounded-full bg-[#6C1530]/12 dark:bg-[#FFB2BF]/10 blur-3xl" />
+        <div className="absolute bottom-12 -start-20 w-72 h-72 rounded-full bg-[#276866]/14 dark:bg-[#93D2CF]/10 blur-3xl" />
+      </div>
+
+      {/* Header & Crystal Stats Summary */}
+      <div className="flex flex-col gap-3.5 px-1">
         <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            {!libraryHeaderIcon.hidden && (
-              <span className="w-12 h-12 rounded-2xl bg-[#fdfaf3] border border-[#c9a44c]/60 p-1 flex items-center justify-center shrink-0 shadow-xs overflow-hidden">
-                {libraryHeaderIcon.src ? (
-                  <img src={libraryHeaderIcon.src} alt="" referrerPolicy="no-referrer" className="w-full h-full object-contain" />
-                ) : (
-                  <BookOpen className="w-5 h-5 text-[#0f6b4f] dark:text-[#c9a44c]" />
-                )}
-              </span>
-            )}
-            <div className="min-w-0">
-              <h1 className="text-xl sm:text-2xl font-bold text-[#0f6b4f] dark:text-[#c9a44c] truncate">
-                {lang === 'ar' ? 'المكتبة والتنزيلات' : 'Library & Offline Vault'}
-              </h1>
-              <p className="text-xs text-[#5c6862] dark:text-[#98a69f] tabular-nums">
-                {formatNumber(cachedPagesCount, lang)} / {formatNumber(604, lang)} {copy.page}
-                <span aria-hidden="true" className="mx-1.5">·</span>
-                {formatNumber(offlineTracks.length, lang)} {lang === 'ar' ? 'مقطع محفوظ' : 'offline tracks'}
-                <span aria-hidden="true" className="mx-1.5">·</span>
-                {formatNumber(savedTotal, lang)} {lang === 'ar' ? 'مفضلة وعلامة' : 'saved'}
-              </p>
-            </div>
+          <div className="min-w-0 space-y-1">
+            <h1 className="font-quran text-2xl sm:text-3xl font-bold text-[#1C1B1C] dark:text-[#E6E1E2] truncate">
+              {lang === 'ar' ? 'المكتبة والتنزيلات' : 'Library & Offline Vault'}
+            </h1>
+            <p className="text-xs sm:text-sm text-[#554245] dark:text-[#DBC0C3] tabular-nums">
+              {formatNumber(cachedPagesCount, lang)} / {formatNumber(604, lang)} {copy.page}
+              <span aria-hidden="true" className="mx-1.5">•</span>
+              {formatNumber(offlineTracks.length, lang)} {lang === 'ar' ? 'مقطع محفوظ' : 'offline tracks'}
+              <span aria-hidden="true" className="mx-1.5">•</span>
+              {formatNumber(savedTotal, lang)} {lang === 'ar' ? 'مفضلة وعلامة' : 'saved'}
+            </p>
           </div>
+
+          {!libraryHeaderIcon.hidden && (
+            <div className="w-12 h-12 rounded-2xl bg-white/85 dark:bg-[#1C1B1C]/86 backdrop-blur-md border border-white/90 dark:border-white/12 shadow-sm flex items-center justify-center shrink-0 overflow-hidden p-1.5">
+              {libraryHeaderIcon.src ? (
+                <img src={libraryHeaderIcon.src} alt="" referrerPolicy="no-referrer" className="w-full h-full object-contain" />
+              ) : (
+                <BookOpen className="w-5 h-5 text-[#6C1530] dark:text-[#FFB2BF]" />
+              )}
+            </div>
+          )}
         </div>
 
-        {/* Clean 3-Tab Library Navigation */}
+        {/* 3-Tab Crystal Segmented Navigation */}
         <nav
           aria-label={lang === 'ar' ? 'تبويبات المكتبة' : 'Library Tabs'}
-          className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20"
+          className="grid grid-cols-3 gap-1.5 p-1.5 rounded-full bg-white/80 dark:bg-[#1C1B1C]/82 backdrop-blur-xl border border-white/90 dark:border-white/12 shadow-sm"
         >
           {(
             [
@@ -306,7 +327,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                 id: 'saved',
                 label:
                   lang === 'ar'
-                    ? `المفضلة والعلامات (${formatNumber(savedTotal, lang)})`
+                    ? `المفضلة (${formatNumber(savedTotal, lang)})`
                     : `Saved (${savedTotal})`,
               },
               {
@@ -324,10 +345,10 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                 key={tab.id}
                 type="button"
                 onClick={() => setSubTab(tab.id)}
-                className={`min-h-[42px] px-2.5 py-2 rounded-xl text-xs font-bold transition-colors truncate whitespace-nowrap ${
+                className={`min-h-[42px] px-2.5 py-2 rounded-full text-xs font-bold transition-all truncate whitespace-nowrap ${
                   active
-                    ? 'bg-[#0f6b4f] text-white shadow-xs'
-                    : 'text-[#5c6862] dark:text-[#98a69f] hover:bg-[#0f6b4f]/8'
+                    ? 'bg-[#6C1530] text-white dark:bg-[#FFB2BF] dark:text-[#620C29] shadow-[0_6px_16px_-4px_rgba(108,21,48,0.35)]'
+                    : 'text-[#554245] dark:text-[#DBC0C3] hover:text-[#1C1B1C] dark:hover:text-[#E6E1E2]'
                 }`}
               >
                 {tab.label}
@@ -337,25 +358,27 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
         </nav>
       </div>
 
-      {/* TAB 1: OVERVIEW (Clean Grouped Menu + Last Listened) */}
+      {/* TAB 1: OVERVIEW (Crystal Grouped List + Last Recitation Card) */}
       {subTab === 'overview' && (
         <div className="space-y-5">
           <nav
             aria-label={lang === 'ar' ? 'أقسام المكتبة' : 'Library Sections'}
-            className="rounded-3xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 divide-y divide-[#0f6b4f]/10 dark:divide-[#c9a44c]/12 overflow-hidden"
+            className="rounded-[28px] bg-white/85 dark:bg-[#1C1B1C]/86 backdrop-blur-xl border border-white/90 dark:border-white/12 shadow-[0_20px_50px_-12px_rgba(108,21,48,0.12)] dark:shadow-[0_20px_50px_-12px_rgba(0,0,0,0.5)] divide-y divide-[#DBC0C3]/40 dark:divide-[#554245]/40 overflow-hidden"
           >
             {[
               {
                 id: 'reciters',
                 label: lang === 'ar' ? 'القراء والإذاعات المفضلة' : 'Favorite Reciters & Radios',
                 count: favoriteRecitersList.length + favoriteRadios.length,
-                Icon: Mic,
+                tone: 'rose' as const,
+                Icon: Headphones,
                 action: () => setSubTab('saved'),
               },
               {
                 id: 'bookmarks',
                 label: lang === 'ar' ? 'العلامات والملاحظات والحفظ' : 'Bookmarks, Notes & Memorization',
                 count: bookmarks.length + memorizationItems.length,
+                tone: 'teal' as const,
                 Icon: Bookmark,
                 action: () => setSubTab('saved'),
               },
@@ -363,6 +386,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                 id: 'downloads',
                 label: lang === 'ar' ? 'التنزيلات الصوتية (بدون إنترنت)' : 'Offline Audio Downloads',
                 count: offlineTracks.length,
+                tone: 'rose' as const,
                 Icon: Download,
                 action: () => setSubTab('offline'),
               },
@@ -370,12 +394,14 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                 id: 'mushaf_offline',
                 label: lang === 'ar' ? 'المصحف الشريف بدون إنترنت' : 'Offline Quran Mushaf',
                 count: cachedPagesCount,
+                tone: 'teal' as const,
                 Icon: BookOpen,
                 action: () => setSubTab('offline'),
               },
               {
                 id: 'adhkar',
                 label: lang === 'ar' ? 'الأذكار والرقية والسبحة' : 'Adhkar, Ruqyah & Tasbih',
+                tone: 'rose' as const,
                 Icon: Sparkles,
                 action: () =>
                   onOpenWorshipSection ? onOpenWorshipSection('adhkar') : onNavigateTab('worship', '/adhkar'),
@@ -383,6 +409,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
               {
                 id: 'prayer',
                 label: lang === 'ar' ? 'مواقيت الصلاة والأذان' : 'Prayer Times & Athan',
+                tone: 'teal' as const,
                 Icon: Clock,
                 action: () =>
                   onOpenWorshipSection ? onOpenWorshipSection('prayer') : onNavigateTab('worship', '/prayer-times'),
@@ -390,6 +417,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
               {
                 id: 'qibla',
                 label: lang === 'ar' ? 'اتجاه القبلة' : 'Qibla Direction',
+                tone: 'rose' as const,
                 Icon: Compass,
                 action: () =>
                   onOpenWorshipSection ? onOpenWorshipSection('qibla') : onNavigateTab('worship', '/prayer-times'),
@@ -408,16 +436,23 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
               const defaultRowImg =
                 row.id === 'downloads' ? '/src/assets/images/icons/library.png' : '';
               const slot = resolveAppIconSlot(navIcons, customIcons, rowSlotKey[row.id] || row.id, defaultRowImg);
+              const isTeal = row.tone === 'teal';
               return (
                 <button
                   key={row.id}
                   type="button"
                   onClick={row.action}
-                  className="w-full min-h-[56px] px-4 sm:px-5 py-3 flex items-center justify-between gap-3 text-start hover:bg-[#0f6b4f]/6 dark:hover:bg-[#c9a44c]/6 transition-colors"
+                  className="w-full min-h-[58px] px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 text-start hover:bg-white/95 dark:hover:bg-[#2B292B]/65 transition-colors"
                 >
                   <span className="flex items-center gap-3 min-w-0">
                     {!slot.hidden && (
-                      <span className="w-9 h-9 rounded-full bg-[#0f6b4f]/10 dark:bg-[#c9a44c]/14 text-[#0f6b4f] dark:text-[#c9a44c] flex items-center justify-center shrink-0 overflow-hidden p-1.5">
+                      <span
+                        className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 overflow-hidden p-1.5 ${
+                          isTeal
+                            ? 'bg-[#AEEEEB]/75 dark:bg-[#00504E] text-[#2E6E6C] dark:text-[#93D2CF]'
+                            : 'bg-[#F8DCDF]/75 dark:bg-[#8A2D46]/40 text-[#6C1530] dark:text-[#FFB2BF]'
+                        }`}
+                      >
                         {slot.src ? (
                           <img src={slot.src} alt="" referrerPolicy="no-referrer" className="w-full h-full object-contain" />
                         ) : (
@@ -425,18 +460,20 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                         )}
                       </span>
                     )}
-                    <span className="text-sm font-bold truncate">{row.label}</span>
+                    <span className="text-sm sm:text-[15px] font-bold text-[#1C1B1C] dark:text-[#E6E1E2] truncate">
+                      {row.label}
+                    </span>
                   </span>
-                  <span className="flex items-center gap-2 shrink-0 text-xs text-[#5c6862] dark:text-[#98a69f]">
+                  <span className="flex items-center gap-2 shrink-0 text-xs text-[#554245] dark:text-[#DBC0C3]">
                     {typeof row.count === 'number' && row.count > 0 && (
-                      <span className="font-bold text-[#0f6b4f] dark:text-[#c9a44c] tabular-nums">
+                      <span className="px-2.5 py-0.5 rounded-full bg-[#F8DCDF]/75 dark:bg-[#8A2D46]/45 text-[#6C1530] dark:text-[#FFB2BF] font-bold tabular-nums">
                         {formatNumber(row.count, lang)}
                       </span>
                     )}
                     {lang === 'ar' ? (
-                      <ChevronLeft className="w-4 h-4 opacity-60" />
+                      <ChevronLeft className="w-4 h-4 opacity-70" />
                     ) : (
-                      <ChevronRight className="w-4 h-4 opacity-60" />
+                      <ChevronRight className="w-4 h-4 opacity-70" />
                     )}
                   </span>
                 </button>
@@ -444,103 +481,105 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
             })}
           </nav>
 
-          {/* Last Listened Card */}
-          <section className="rounded-3xl hero-emerald-surface text-[#f7f3ea] border border-[#c9a44c]/45 p-5 sm:p-7 flex flex-col justify-between gap-4">
-            <div className="flex items-start justify-between gap-4">
-              <div className="space-y-1">
-                <p className="text-xs font-bold text-[#c9a44c] flex items-center gap-2">
-                  <Headphones className="w-4 h-4" />
-                  <span>
-                    {lastListened?.type === 'ayah'
-                      ? lang === 'ar'
-                        ? 'آخر آية مستمع لها'
-                        : 'Last Listened Verse'
-                      : lang === 'ar'
-                      ? 'آخر تلاوة مستمع لها'
-                      : 'Last Listened Recitation'}
+          {/* Last Recitation Crystal Card */}
+          <article className="rounded-[28px] bg-white/85 dark:bg-[#1C1B1C]/86 backdrop-blur-xl border border-white/90 dark:border-white/12 shadow-[0_20px_50px_-12px_rgba(108,21,48,0.12)] dark:shadow-[0_20px_50px_-12px_rgba(0,0,0,0.5)] p-4 sm:p-6 space-y-4">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3.5 min-w-0">
+                {lastListened ? (
+                  <ReciterAvatar
+                    name={lastListened.reciterName || lastListened.subtitle}
+                    reciterId={lastListened.reciterId}
+                    size="md"
+                    active
+                  />
+                ) : (
+                  <span className="w-12 h-12 rounded-full bg-[#AEEEEB]/75 dark:bg-[#00504E] text-[#2E6E6C] dark:text-[#93D2CF] flex items-center justify-center shrink-0">
+                    <Headphones className="w-5 h-5" />
                   </span>
-                </p>
-                <h2 className="text-lg sm:text-xl font-bold">
-                  {lastListened ? lastListened.title : lang === 'ar' ? 'ابدأ الاستماع للقرآن الكريم' : 'Start Listening'}
-                </h2>
+                )}
+                <div className="min-w-0 space-y-0.5">
+                  <p className="text-xs font-bold text-[#276866] dark:text-[#93D2CF] flex items-center gap-1.5">
+                    <Headphones className="w-3.5 h-3.5" />
+                    <span>
+                      {lastListened?.type === 'ayah'
+                        ? lang === 'ar'
+                          ? 'آخر آية مستمع لها'
+                          : 'Last Listened Verse'
+                        : lang === 'ar'
+                        ? 'آخر تلاوة مستمع لها'
+                        : 'Last Listened Recitation'}
+                    </span>
+                  </p>
+                  <h2 className="text-base sm:text-lg font-bold text-[#1C1B1C] dark:text-[#E6E1E2] truncate">
+                    {lastListened ? lastListened.title : lang === 'ar' ? 'ابدأ الاستماع للقرآن الكريم' : 'Start Listening'}
+                  </h2>
+                  {lastListened && (
+                    <p className="text-xs text-[#554245] dark:text-[#DBC0C3] truncate">
+                      {lastListened.reciterName || lastListened.subtitle}
+                      {lastListened.verseKey ? ` · ${lastListened.verseKey}` : ''}
+                      {lastListened.pageNumber ? ` · ${copy.page} ${formatNumber(lastListened.pageNumber, lang)}` : ''}
+                    </p>
+                  )}
+                </div>
               </div>
 
-              {lastListened && (
-                <ReciterAvatar
-                  name={lastListened.reciterName || lastListened.subtitle}
-                  reciterId={lastListened.reciterId}
-                  size="lg"
-                  active
-                />
+              {lastListened ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (activeTrack?.url === lastListened.url) {
+                      onTogglePlayPause();
+                    } else {
+                      onPlayTrack({
+                        id: lastListened.trackId,
+                        type: lastListened.type,
+                        title: lastListened.title,
+                        subtitle: lastListened.subtitle,
+                        url: lastListened.url,
+                        reciterId: lastListened.reciterId,
+                        reciterName: lastListened.reciterName,
+                        surahNumber: lastListened.surahNumber,
+                        ayahNumber: lastListened.ayahNumber,
+                        verseKey: lastListened.verseKey,
+                        verseText: resolvedLastVerseText || lastListened.verseText,
+                        pageNumber: lastListened.pageNumber,
+                        moshafServer: lastListened.moshafServer,
+                      });
+                    }
+                  }}
+                  aria-label={playButtonText}
+                  className="w-11 h-11 rounded-full bg-[#6C1530] hover:bg-[#8A2D46] text-white dark:bg-[#FFB2BF] dark:hover:bg-[#FFA8B9] dark:text-[#620C29] shadow-[0_10px_24px_-6px_rgba(108,21,48,0.34)] flex items-center justify-center shrink-0 active:scale-95 transition-all"
+                >
+                  {activeTrack?.url === lastListened.url && isPlaying ? (
+                    <Pause className="w-4 h-4" />
+                  ) : (
+                    <Play className="w-4 h-4 fill-current" />
+                  )}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('listen', '/recitations')}
+                  className="min-h-[42px] px-4 rounded-full bg-[#6C1530] hover:bg-[#8A2D46] text-white dark:bg-[#FFB2BF] dark:text-[#620C29] text-xs font-bold inline-flex items-center gap-1.5 shrink-0 whitespace-nowrap"
+                >
+                  <Headphones className="w-3.5 h-3.5" />
+                  <span>{lang === 'ar' ? 'تصفح القراء' : 'Browse Reciters'}</span>
+                </button>
               )}
             </div>
 
-            {lastListened ? (
-              <>
-                <div className="rounded-2xl bg-black/18 border border-white/12 p-4 space-y-2">
-                  {resolvedLastVerseText ? (
-                    <p className="font-quran text-xl sm:text-2xl leading-[2.1] text-[#fdfaf3]" dir="rtl">
+            {lastListened && (resolvedLastVerseText || lastListened.pageNumber || lastListened.surahNumber) && (
+              <div className="space-y-3 pt-1">
+                {resolvedLastVerseText && (
+                  <div className="rounded-2xl bg-[#F7F2F3]/85 dark:bg-[#201F20]/88 border border-[#DBC0C3]/45 dark:border-white/10 p-3.5">
+                    <p className="font-quran text-lg sm:text-xl leading-[2.05] text-[#1C1B1C] dark:text-[#E6E1E2]" dir="rtl">
                       {resolvedLastVerseText}
                     </p>
-                  ) : (
-                    <p className="text-sm text-[#f7f3ea]/85">
-                      {lang === 'ar'
-                        ? `القارئ: ${lastListened.reciterName || lastListened.subtitle}`
-                        : `Reciter: ${lastListened.reciterName || lastListened.subtitle}`}
-                    </p>
-                  )}
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#f7f3ea]/80 pt-1 border-t border-white/10">
-                    <span>{lastListened.reciterName || lastListened.subtitle}</span>
-                    <span className="tabular-nums">
-                      {lastListened.verseKey ? `${lastListened.verseKey}` : ''}
-                      {lastListened.pageNumber ? ` · ${copy.page} ${formatNumber(lastListened.pageNumber, lang)}` : ''}
-                    </span>
                   </div>
-                </div>
+                )}
 
-                <div className="flex flex-wrap items-center gap-2.5">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (activeTrack?.url === lastListened.url) {
-                        onTogglePlayPause();
-                      } else {
-                        onPlayTrack({
-                          id: lastListened.trackId,
-                          type: lastListened.type,
-                          title: lastListened.title,
-                          subtitle: lastListened.subtitle,
-                          url: lastListened.url,
-                          reciterId: lastListened.reciterId,
-                          reciterName: lastListened.reciterName,
-                          surahNumber: lastListened.surahNumber,
-                          ayahNumber: lastListened.ayahNumber,
-                          verseKey: lastListened.verseKey,
-                          verseText: resolvedLastVerseText || lastListened.verseText,
-                          pageNumber: lastListened.pageNumber,
-                          moshafServer: lastListened.moshafServer,
-                        });
-                      }
-                    }}
-                    className="min-h-[44px] px-5 rounded-full bg-[#c9a44c] text-[#17211d] text-xs font-bold flex items-center gap-2 hover:brightness-105 shadow-md whitespace-nowrap"
-                  >
-                    {activeTrack?.url === lastListened.url && isPlaying ? (
-                      <Pause className="w-4 h-4" />
-                    ) : (
-                      <Play className="w-4 h-4 fill-current" />
-                    )}
-                    <span>
-                      {activeTrack?.url === lastListened.url && isPlaying
-                        ? lang === 'ar'
-                          ? 'إيقاف مؤقت'
-                          : 'Pause'
-                        : lang === 'ar'
-                        ? 'استئناف الاستماع'
-                        : 'Resume Listening'}
-                    </span>
-                  </button>
-
-                  {(lastListened.pageNumber || lastListened.surahNumber) && (
+                {(lastListened.pageNumber || lastListened.surahNumber) && (
+                  <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
                       onClick={() => {
@@ -550,32 +589,16 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                           1;
                         onOpenMushafPage(targetPage);
                       }}
-                      className="min-h-[44px] px-4 rounded-full bg-white/12 hover:bg-white/20 text-[#f7f3ea] text-xs font-semibold flex items-center gap-2 transition-colors whitespace-nowrap"
+                      className="min-h-[40px] px-4 rounded-full bg-[#AEEEEB]/75 dark:bg-[#00504E] text-[#2E6E6C] dark:text-[#93D2CF] text-xs font-bold flex items-center gap-1.5 hover:brightness-95 transition-all whitespace-nowrap"
                     >
-                      <BookOpen className="w-4 h-4 text-[#c9a44c]" />
+                      <BookOpen className="w-4 h-4" />
                       <span>{lang === 'ar' ? 'فتح في المصحف' : 'Open in Mushaf'}</span>
                     </button>
-                  )}
-                </div>
-              </>
-            ) : (
-              <div className="rounded-2xl bg-black/15 border border-white/12 p-5 space-y-3">
-                <p className="text-xs sm:text-sm text-[#f7f3ea]/85 leading-relaxed">
-                  {lang === 'ar'
-                    ? 'لا توجد تلاوات مستمع لها بعد. اختر قارئًا أو شغّل أي آية من المصحف وسنحفظ موضع استماعك هنا تلقائيًا.'
-                    : 'No playback history yet. Play any Ayah or Surah and it will appear here automatically.'}
-                </p>
-                <button
-                  type="button"
-                  onClick={() => onNavigateTab('listen', '/recitations')}
-                  className="min-h-[44px] px-5 rounded-full bg-[#c9a44c] text-[#17211d] text-xs font-bold inline-flex items-center gap-2 whitespace-nowrap"
-                >
-                  <Headphones className="w-4 h-4" />
-                  <span>{lang === 'ar' ? 'تصفح القراء والتلاوات' : 'Browse Reciters'}</span>
-                </button>
+                  </div>
+                )}
               </div>
             )}
-          </section>
+          </article>
         </div>
       )}
 
@@ -583,15 +606,15 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
       {subTab === 'saved' && (
         <div className="space-y-5">
           {/* Favorites Section: Favorite Reciters & Favorite Live Radios */}
-          <section className="rounded-3xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-5 sm:p-6 space-y-4">
+          <section className="rounded-[28px] bg-white/85 dark:bg-[#1C1B1C]/86 backdrop-blur-xl border border-white/90 dark:border-white/12 shadow-[0_20px_50px_-12px_rgba(108,21,48,0.12)] dark:shadow-[0_20px_50px_-12px_rgba(0,0,0,0.5)] p-5 sm:p-6 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2.5">
-                <span className="w-9 h-9 rounded-full bg-[#c9a44c]/18 flex items-center justify-center shrink-0">
-                  <Star className="w-4 h-4 text-[#c9a44c]" />
+                <span className="w-10 h-10 rounded-full bg-[#F8DCDF]/75 dark:bg-[#8A2D46]/40 text-[#6C1530] dark:text-[#FFB2BF] flex items-center justify-center shrink-0">
+                  <Star className="w-4 h-4" />
                 </span>
                 <div>
-                  <h2 className="text-base font-bold">{copy.favorites}</h2>
-                  <p className="text-xs text-[#5c6862] dark:text-[#98a69f]">
+                  <h2 className="text-base font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">{copy.favorites}</h2>
+                  <p className="text-xs text-[#554245] dark:text-[#DBC0C3]">
                     {lang === 'ar' ? 'القراء والإذاعات المفضلة لديك' : 'Your favorite reciters and live radio stations'}
                   </p>
                 </div>
@@ -599,17 +622,23 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
               <button
                 type="button"
                 onClick={() => onNavigateTab('listen', '/recitations')}
-                className="min-h-[40px] px-4 rounded-full border border-[#0f6b4f]/25 text-xs font-semibold hover:bg-[#0f6b4f]/10 whitespace-nowrap"
+                className="min-h-[40px] px-4 rounded-full border border-[#DBC0C3]/75 dark:border-[#554245]/75 bg-white/80 dark:bg-[#2B292B]/80 text-xs font-bold text-[#6C1530] dark:text-[#FFB2BF] hover:border-[#6C1530] dark:hover:border-[#FFB2BF] whitespace-nowrap"
               >
                 {lang === 'ar' ? 'تصفح القراء' : 'Browse Reciters'}
               </button>
             </div>
 
             {favoriteRecitersList.length === 0 && favoriteRadios.length === 0 ? (
-              <div className="rounded-2xl bg-[#f7f3ea]/75 dark:bg-[#0b1411]/75 border border-[#0f6b4f]/10 p-6 text-center space-y-3">
-                <p className="text-xs sm:text-sm text-[#5c6862] dark:text-[#98a69f]">
+              <div className="rounded-2xl bg-[#F7F2F3]/85 dark:bg-[#201F20]/85 border border-[#DBC0C3]/40 dark:border-white/10 p-6 flex flex-col items-center text-center gap-2.5">
+                <span className="w-11 h-11 rounded-full bg-[#F8DCDF]/75 dark:bg-[#8A2D46]/40 text-[#6C1530] dark:text-[#FFB2BF] flex items-center justify-center">
+                  <Star className="w-5 h-5" />
+                </span>
+                <p className="text-sm font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">
+                  {lang === 'ar' ? 'لا توجد عناصر في المفضلة بعد' : 'No favorites yet'}
+                </p>
+                <p className="text-xs text-[#554245] dark:text-[#DBC0C3]">
                   {lang === 'ar'
-                    ? 'أضف سورة أو قارئًا إلى المفضلة ليظهر هنا'
+                    ? 'احفظ القراء أو الإذاعات المفضلة لديك لتظهر هنا وتصل إليها بسرعة.'
                     : 'Add a reciter or radio station to favorites so it appears here.'}
                 </p>
               </div>
@@ -618,7 +647,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                 {favoriteRecitersList.map((rec) => (
                   <div
                     key={`fav_rec_${rec.id}`}
-                    className="rounded-2xl card-lift border border-[#0f6b4f]/15 bg-[#f7f3ea]/75 dark:bg-[#0b1411]/75 p-3.5 flex items-center justify-between gap-3"
+                    className="rounded-2xl card-lift border border-white/90 dark:border-white/10 bg-white/88 dark:bg-[#201F20]/88 p-3.5 flex items-center justify-between gap-3 shadow-xs"
                   >
                     <button
                       type="button"
@@ -627,8 +656,8 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                     >
                       <ReciterAvatar name={rec.name} reciterId={rec.id} size="md" />
                       <div className="min-w-0">
-                        <p className="text-sm font-bold truncate">{rec.name}</p>
-                        <p className="text-xs text-[#5c6862] dark:text-[#98a69f] truncate">
+                        <p className="text-sm font-bold text-[#1C1B1C] dark:text-[#E6E1E2] truncate">{rec.name}</p>
+                        <p className="text-xs text-[#554245] dark:text-[#DBC0C3] truncate">
                           {rec.riwaya || (lang === 'ar' ? 'قارئ مفضل' : 'Favorite Reciter')}
                         </p>
                       </div>
@@ -638,9 +667,9 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                         type="button"
                         onClick={() => onToggleFavoriteReciter(rec.id)}
                         aria-label={lang === 'ar' ? 'إزالة من المفضلة' : 'Remove favorite reciter'}
-                        className="w-11 h-11 rounded-full flex items-center justify-center hover:bg-[#0f6b4f]/10"
+                        className="w-11 h-11 rounded-full flex items-center justify-center hover:bg-[#F8DCDF]/60 dark:hover:bg-white/10"
                       >
-                        <Star className="w-4 h-4 fill-[#c9a44c] text-[#c9a44c]" />
+                        <Star className="w-4 h-4 fill-[#6C1530] text-[#6C1530] dark:fill-[#FFB2BF] dark:text-[#FFB2BF]" />
                       </button>
                     )}
                   </div>
@@ -651,10 +680,10 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                   return (
                     <div
                       key={rad.id}
-                      className={`rounded-2xl card-lift border p-3.5 flex items-center justify-between gap-3 ${
+                      className={`rounded-2xl card-lift border p-3.5 flex items-center justify-between gap-3 transition-all ${
                         isThis
-                          ? 'border-[#0f6b4f] bg-[#0f6b4f]/10'
-                          : 'border-[#0f6b4f]/15 bg-[#f7f3ea]/75 dark:bg-[#0b1411]/75'
+                          ? 'border-[#6C1530]/45 dark:border-[#FFB2BF]/45 bg-[#F8DCDF]/40 dark:bg-[#8A2D46]/25'
+                          : 'border-white/90 dark:border-white/10 bg-white/88 dark:bg-[#201F20]/88'
                       }`}
                     >
                       <button
@@ -672,12 +701,12 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                         }}
                         className="flex items-center gap-3 min-w-0 flex-1 text-start"
                       >
-                        <span className="w-11 h-11 rounded-full bg-[#0f6b4f]/12 text-[#0f6b4f] dark:text-[#c9a44c] flex items-center justify-center shrink-0">
+                        <span className="w-11 h-11 rounded-full bg-[#AEEEEB]/75 dark:bg-[#00504E] text-[#2E6E6C] dark:text-[#93D2CF] flex items-center justify-center shrink-0">
                           {isThis && isPlaying ? <Pause className="w-4 h-4" /> : <Radio className="w-4 h-4" />}
                         </span>
                         <div className="min-w-0">
-                          <p className="text-sm font-bold truncate">{rad.name}</p>
-                          <p className="text-xs text-[#5c6862] dark:text-[#98a69f]">
+                          <p className="text-sm font-bold text-[#1C1B1C] dark:text-[#E6E1E2] truncate">{rad.name}</p>
+                          <p className="text-xs text-[#276866] dark:text-[#93D2CF]">
                             {lang === 'ar' ? 'إذاعة مباشرة' : 'Live Radio'}
                           </p>
                         </div>
@@ -687,9 +716,9 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                           type="button"
                           onClick={() => onToggleFavoriteRadio({ id: rad.radioId, name: rad.name, url: rad.url })}
                           aria-label={lang === 'ar' ? 'إزالة الإذاعة من المفضلة' : 'Remove favorite radio'}
-                          className="w-11 h-11 rounded-full flex items-center justify-center hover:bg-[#0f6b4f]/10"
+                          className="w-11 h-11 rounded-full flex items-center justify-center hover:bg-[#F8DCDF]/60 dark:hover:bg-white/10"
                         >
-                          <Heart className="w-4 h-4 fill-[#c9a44c] text-[#c9a44c]" />
+                          <Heart className="w-4 h-4 fill-[#6C1530] text-[#6C1530] dark:fill-[#FFB2BF] dark:text-[#FFB2BF]" />
                         </button>
                       )}
                     </div>
@@ -703,34 +732,37 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
             <section
               id="library-bookmarks-section"
-              className="lg:col-span-7 rounded-3xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-5 sm:p-6 space-y-4"
+              className="lg:col-span-7 rounded-[28px] bg-white/85 dark:bg-[#1C1B1C]/86 backdrop-blur-xl border border-white/90 dark:border-white/12 shadow-[0_20px_50px_-12px_rgba(108,21,48,0.12)] dark:shadow-[0_20px_50px_-12px_rgba(0,0,0,0.5)] p-5 sm:p-6 space-y-4"
             >
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5">
-                  <span className="w-9 h-9 rounded-full bg-[#0f6b4f]/12 flex items-center justify-center shrink-0">
-                    <Bookmark className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c]" />
+                  <span className="w-10 h-10 rounded-full bg-[#AEEEEB]/75 dark:bg-[#00504E] text-[#2E6E6C] dark:text-[#93D2CF] flex items-center justify-center shrink-0">
+                    <Bookmark className="w-4 h-4" />
                   </span>
                   <div>
-                    <h2 className="text-base font-bold">{lang === 'ar' ? 'العلامات والملاحظات' : 'Bookmarks & Notes'}</h2>
-                    <p className="text-xs text-[#5c6862] dark:text-[#98a69f]">
+                    <h2 className="text-base font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">{lang === 'ar' ? 'العلامات والملاحظات' : 'Bookmarks & Notes'}</h2>
+                    <p className="text-xs text-[#554245] dark:text-[#DBC0C3]">
                       {lang === 'ar' ? 'العلامات المرجعية وملاحظاتك على الآيات' : 'Saved verse bookmarks and study notes'}
                     </p>
                   </div>
                 </div>
-                <span className="text-xs font-bold text-[#0f6b4f] dark:text-[#c9a44c] tabular-nums">
+                <span className="px-2.5 py-0.5 rounded-full bg-[#F8DCDF]/75 dark:bg-[#8A2D46]/45 text-xs font-bold text-[#6C1530] dark:text-[#FFB2BF] tabular-nums">
                   {formatNumber(bookmarks.length, lang)}
                 </span>
               </div>
 
               {bookmarks.length === 0 ? (
-                <div className="rounded-2xl bg-[#f7f3ea]/75 dark:bg-[#0b1411]/75 border border-[#0f6b4f]/10 p-6 text-center space-y-2">
-                  <p className="text-xs sm:text-sm text-[#5c6862] dark:text-[#98a69f]">
+                <div className="rounded-2xl bg-[#F7F2F3]/85 dark:bg-[#201F20]/85 border border-[#DBC0C3]/40 dark:border-white/10 p-6 flex flex-col items-center text-center gap-2.5">
+                  <span className="w-11 h-11 rounded-full bg-[#F8DCDF]/75 dark:bg-[#8A2D46]/40 text-[#6C1530] dark:text-[#FFB2BF] flex items-center justify-center">
+                    <Bookmark className="w-5 h-5" />
+                  </span>
+                  <p className="text-xs sm:text-sm font-semibold text-[#554245] dark:text-[#DBC0C3]">
                     {lang === 'ar' ? 'لا توجد عناصر محفوظة بعد' : 'No saved items yet'}
                   </p>
                   <button
                     type="button"
                     onClick={() => onNavigateTab('quran', '/quran')}
-                    className="min-h-[40px] px-4 rounded-full bg-[#0f6b4f] text-white text-xs font-semibold"
+                    className="min-h-[40px] px-5 rounded-full bg-[#6C1530] hover:bg-[#8A2D46] text-white dark:bg-[#FFB2BF] dark:text-[#620C29] text-xs font-bold"
                   >
                     {lang === 'ar' ? 'فتح المصحف' : 'Open Mushaf'}
                   </button>
@@ -742,25 +774,25 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                     return (
                       <div
                         key={bm.id}
-                        className="rounded-2xl border border-[#0f6b4f]/15 bg-[#f7f3ea]/75 dark:bg-[#0b1411]/75 p-3.5 flex items-start justify-between gap-3"
+                        className="rounded-2xl border border-white/90 dark:border-white/10 bg-white/88 dark:bg-[#201F20]/88 p-3.5 flex items-start justify-between gap-3"
                       >
                         <button
                           type="button"
                           onClick={() => onOpenMushafPage(bm.pageNumber)}
                           className="flex-1 min-w-0 text-start space-y-1"
                         >
-                          <p className="text-sm font-bold text-[#0f6b4f] dark:text-[#c9a44c]">
+                          <p className="text-sm font-bold text-[#6C1530] dark:text-[#FFB2BF]">
                             {ch ? (lang === 'ar' ? `سورة ${ch.name_arabic}` : ch.name_simple) : bm.surahNumber} ·{' '}
                             {copy.ayah} {formatNumber(bm.ayahNumber, lang)} ({copy.page} {formatNumber(bm.pageNumber, lang)})
                           </p>
-                          {bm.note && <p className="text-xs text-[#5c6862] dark:text-[#98a69f]">{bm.note}</p>}
+                          {bm.note && <p className="text-xs text-[#554245] dark:text-[#DBC0C3]">{bm.note}</p>}
                         </button>
                         {onRemoveBookmark && (
                           <button
                             type="button"
                             onClick={() => onRemoveBookmark(bm.verseKey)}
                             aria-label={lang === 'ar' ? 'حذف العلامة' : 'Delete bookmark'}
-                            className="w-10 h-10 rounded-full flex items-center justify-center text-red-500 hover:bg-red-500/10 shrink-0"
+                            className="w-10 h-10 rounded-full flex items-center justify-center text-[#BA1A1A] dark:text-[#FFB4AB] hover:bg-[#FFDAD6]/60 dark:hover:bg-[#93000A]/30 shrink-0"
                           >
                             <Trash2 className="w-4 h-4" />
                           </button>
@@ -772,15 +804,15 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
               )}
             </section>
 
-            <section className="lg:col-span-5 rounded-3xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-5 sm:p-6 space-y-4">
+            <section className="lg:col-span-5 rounded-[28px] bg-white/85 dark:bg-[#1C1B1C]/86 backdrop-blur-xl border border-white/90 dark:border-white/12 shadow-[0_20px_50px_-12px_rgba(108,21,48,0.12)] dark:shadow-[0_20px_50px_-12px_rgba(0,0,0,0.5)] p-5 sm:p-6 space-y-4">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5">
-                  <span className="w-9 h-9 rounded-full bg-[#c9a44c]/18 flex items-center justify-center shrink-0">
-                    <Target className="w-4 h-4 text-[#c9a44c]" />
+                  <span className="w-10 h-10 rounded-full bg-[#F8DCDF]/75 dark:bg-[#8A2D46]/40 text-[#6C1530] dark:text-[#FFB2BF] flex items-center justify-center shrink-0">
+                    <Target className="w-4 h-4" />
                   </span>
                   <div>
-                    <h2 className="text-base font-bold">{copy.memorization}</h2>
-                    <p className="text-xs text-[#5c6862] dark:text-[#98a69f]">
+                    <h2 className="text-base font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">{copy.memorization}</h2>
+                    <p className="text-xs text-[#554245] dark:text-[#DBC0C3]">
                       {lang === 'ar' ? 'مقاطع الحفظ المجدولة للمراجعة' : 'Scheduled memorization ranges'}
                     </p>
                   </div>
@@ -788,21 +820,21 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                 <button
                   type="button"
                   onClick={() => onNavigateTab('home', '/')}
-                  className="text-xs font-bold text-[#0f6b4f] dark:text-[#c9a44c] hover:underline"
+                  className="text-xs font-bold text-[#6C1530] dark:text-[#FFB2BF] hover:underline"
                 >
                   {lang === 'ar' ? 'إدارة' : 'Manage'}
                 </button>
               </div>
 
               {memorizationItems.length === 0 ? (
-                <div className="rounded-2xl bg-[#f7f3ea]/75 dark:bg-[#0b1411]/75 border border-[#0f6b4f]/10 p-6 text-center space-y-2">
-                  <p className="text-xs sm:text-sm text-[#5c6862] dark:text-[#98a69f]">
+                <div className="rounded-2xl bg-[#F7F2F3]/85 dark:bg-[#201F20]/85 border border-[#DBC0C3]/40 dark:border-white/10 p-6 flex flex-col items-center text-center gap-2.5">
+                  <p className="text-xs sm:text-sm text-[#554245] dark:text-[#DBC0C3]">
                     {lang === 'ar' ? 'لا توجد عناصر محفوظة بعد' : 'No saved items yet'}
                   </p>
                   <button
                     type="button"
                     onClick={() => onNavigateTab('home', '/')}
-                    className="min-h-[40px] px-4 rounded-full border border-[#0f6b4f]/25 text-xs font-semibold"
+                    className="min-h-[40px] px-4 rounded-full border border-[#DBC0C3]/75 dark:border-[#554245]/75 bg-white/80 dark:bg-[#2B292B]/80 text-xs font-bold text-[#6C1530] dark:text-[#FFB2BF]"
                   >
                     {copy.addMemorization}
                   </button>
@@ -816,17 +848,17 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                         key={item.id}
                         type="button"
                         onClick={() => onOpenMushafPage(ch?.pages[0] || 1)}
-                        className="w-full rounded-2xl border border-[#0f6b4f]/15 bg-[#f7f3ea]/75 dark:bg-[#0b1411]/75 p-3.5 text-start flex items-center justify-between gap-2 hover:border-[#0f6b4f]"
+                        className="w-full rounded-2xl border border-white/90 dark:border-white/10 bg-white/88 dark:bg-[#201F20]/88 p-3.5 text-start flex items-center justify-between gap-2 hover:border-[#6C1530]/40 dark:hover:border-[#FFB2BF]/40"
                       >
                         <div>
-                          <p className="text-sm font-bold">
+                          <p className="text-sm font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">
                             {ch ? (lang === 'ar' ? `سورة ${ch.name_arabic}` : ch.name_simple) : item.surahNumber}
                           </p>
-                          <p className="text-xs text-[#5c6862] dark:text-[#98a69f] tabular-nums">
+                          <p className="text-xs text-[#554245] dark:text-[#DBC0C3] tabular-nums">
                             {copy.ayah} {formatNumber(item.startAyah, lang)}–{formatNumber(item.endAyah, lang)}
                           </p>
                         </div>
-                        <span className="text-xs font-semibold text-[#0f6b4f] dark:text-[#c9a44c] tabular-nums">
+                        <span className="text-xs font-bold text-[#276866] dark:text-[#93D2CF] tabular-nums">
                           {item.nextReviewDate}
                         </span>
                       </button>
@@ -843,45 +875,45 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
       {subTab === 'offline' && (
         <div className="space-y-5">
           {/* Compact Offline Storage Summary Strip */}
-          <section className="rounded-3xl crystal-card card-lift border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-4 sm:p-5 grid grid-cols-3 gap-3 text-center">
+          <section className="rounded-[28px] bg-white/85 dark:bg-[#1C1B1C]/86 backdrop-blur-xl border border-white/90 dark:border-white/12 shadow-[0_20px_50px_-12px_rgba(108,21,48,0.12)] dark:shadow-[0_20px_50px_-12px_rgba(0,0,0,0.5)] p-4 sm:p-5 grid grid-cols-3 gap-3 text-center">
             <div className="space-y-0.5">
-              <p className="text-base sm:text-lg font-extrabold text-[#0f6b4f] dark:text-[#c9a44c] tabular-nums">
+              <p className="text-base sm:text-lg font-extrabold text-[#6C1530] dark:text-[#FFB2BF] tabular-nums">
                 {formatNumber(cachedPagesCount, lang)} / {formatNumber(604, lang)}
               </p>
-              <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f]">
+              <p className="text-[11px] text-[#554245] dark:text-[#DBC0C3]">
                 {lang === 'ar' ? 'صفحات المصحف' : 'Mushaf Pages'}
               </p>
             </div>
-            <div className="space-y-0.5 border-x border-[#0f6b4f]/10">
-              <p className="text-base sm:text-lg font-extrabold tabular-nums">
+            <div className="space-y-0.5 border-x border-[#DBC0C3]/45 dark:border-[#554245]/45">
+              <p className="text-base sm:text-lg font-extrabold text-[#1C1B1C] dark:text-[#E6E1E2] tabular-nums">
                 {formatNumber(offlineTracks.length, lang)}
               </p>
-              <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f]">
+              <p className="text-[11px] text-[#554245] dark:text-[#DBC0C3]">
                 {lang === 'ar' ? 'تلاوة محفوظة' : 'Audio Tracks'}
               </p>
             </div>
             <div className="space-y-0.5">
-              <p className="text-base sm:text-lg font-extrabold text-[#0f6b4f] dark:text-[#c9a44c] tabular-nums">
+              <p className="text-base sm:text-lg font-extrabold text-[#276866] dark:text-[#93D2CF] tabular-nums">
                 {totalBytes > 0 ? formatBytes(totalBytes, lang) : builtInOfflineReady ? (lang === 'ar' ? 'جاهز' : 'Ready') : '0 KB'}
               </p>
-              <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f]">
+              <p className="text-[11px] text-[#554245] dark:text-[#DBC0C3]">
                 {lang === 'ar' ? 'حجم الصوتيات' : 'Audio Size'}
               </p>
             </div>
           </section>
 
           {/* Offline Mushaf Section */}
-          <section className="rounded-3xl crystal-card card-lift border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-5 sm:p-6 space-y-4">
+          <section className="rounded-[28px] bg-white/85 dark:bg-[#1C1B1C]/86 backdrop-blur-xl border border-white/90 dark:border-white/12 shadow-[0_20px_50px_-12px_rgba(108,21,48,0.12)] dark:shadow-[0_20px_50px_-12px_rgba(0,0,0,0.5)] p-5 sm:p-6 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-3">
-                <span className="w-10 h-10 rounded-full bg-[#0f6b4f]/12 flex items-center justify-center shrink-0">
-                  <BookOpen className="w-5 h-5 text-[#0f6b4f] dark:text-[#c9a44c]" />
+                <span className="w-10 h-10 rounded-full bg-[#AEEEEB]/75 dark:bg-[#00504E] text-[#2E6E6C] dark:text-[#93D2CF] flex items-center justify-center shrink-0">
+                  <BookOpen className="w-5 h-5" />
                 </span>
                 <div>
-                  <h2 className="text-base font-bold">
+                  <h2 className="text-base font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">
                     {lang === 'ar' ? 'المصحف الشريف بدون إنترنت' : 'Offline Quran Mushaf'}
                   </h2>
-                  <p className="text-xs text-[#5c6862] dark:text-[#98a69f]">
+                  <p className="text-xs text-[#554245] dark:text-[#DBC0C3]">
                     {builtInOfflineReady
                       ? lang === 'ar'
                         ? 'جميع صفحات المصحف (٦٠٤ صفحة) مدمجة داخل التطبيق وتعمل فوراً دون إنترنت، ويمكنك تخزين ألوان التجويد اختيارياً.'
@@ -893,21 +925,21 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                 </div>
               </div>
 
-              <span className="text-sm font-extrabold text-[#0f6b4f] dark:text-[#c9a44c] tabular-nums">
+              <span className="text-sm font-extrabold text-[#6C1530] dark:text-[#FFB2BF] tabular-nums">
                 {formatNumber(cachedPagesCount, lang)} / {formatNumber(604, lang)} {copy.page} ({formatNumber(mushafPct, lang)}%)
               </span>
             </div>
 
-            <div className="h-2.5 rounded-full bg-[#0f6b4f]/12 overflow-hidden">
-              <div
-                className="h-full rounded-full bg-gradient-to-l from-[#0f6b4f] to-[#c9a44c] transition-all duration-300"
-                style={{ width: `${mushafPct}%` }}
-              />
-            </div>
+            <progress
+              value={mushafPct}
+              max={100}
+              aria-label={lang === 'ar' ? 'تقدم تخزين المصحف' : 'Mushaf offline cache progress'}
+              className="crystal-download-progress w-full h-2 rounded-full overflow-hidden block"
+            />
 
             {downloadingPack ? (
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <span className="text-xs font-semibold text-[#0f6b4f] dark:text-[#c9a44c] tabular-nums">
+                <span className="text-xs font-semibold text-[#6C1530] dark:text-[#FFB2BF] tabular-nums">
                   {lang === 'ar'
                     ? `جارٍ التنزيل: ${formatNumber(downloadProgress.done, lang)} / ${formatNumber(downloadProgress.total, lang)} صفحة...`
                     : `Downloading ${downloadProgress.done} / ${downloadProgress.total} pages...`}
@@ -918,7 +950,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                     abortRef.current?.abort();
                     setDownloadingPack(null);
                   }}
-                  className="min-h-[42px] px-4 rounded-full border border-red-500/30 text-red-600 dark:text-red-400 text-xs font-semibold flex items-center gap-1.5"
+                  className="min-h-[42px] px-4 rounded-full border border-[#BA1A1A]/35 dark:border-[#FFB4AB]/35 text-[#BA1A1A] dark:text-[#FFB4AB] text-xs font-bold flex items-center gap-1.5"
                 >
                   <X className="w-3.5 h-3.5" />
                   <span>{lang === 'ar' ? 'إيقاف' : 'Cancel'}</span>
@@ -929,7 +961,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                 <button
                   type="button"
                   onClick={() => onNavigateTab('quran', '/quran')}
-                  className="min-h-[44px] px-5 rounded-full bg-[#c9a44c] text-[#17211d] text-xs font-bold flex items-center gap-2 hover:brightness-105 whitespace-nowrap"
+                  className="min-h-[44px] px-5 rounded-full bg-[#AEEEEB]/85 dark:bg-[#00504E] text-[#2E6E6C] dark:text-[#93D2CF] text-xs font-bold flex items-center gap-2 hover:brightness-95 whitespace-nowrap"
                 >
                   <BookOpen className="w-4 h-4" />
                   <span>{lang === 'ar' ? 'فتح المصحف' : 'Open Mushaf'}</span>
@@ -937,15 +969,15 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                 <button
                   type="button"
                   onClick={() => void handleDownloadPack('juz30')}
-                  className="min-h-[44px] px-4 rounded-full border border-[#0f6b4f]/25 text-xs font-semibold flex items-center gap-2 hover:bg-[#0f6b4f]/10 whitespace-nowrap"
+                  className="min-h-[44px] px-4 rounded-full border border-[#DBC0C3]/75 dark:border-[#554245]/75 bg-white/80 dark:bg-[#2B292B]/80 text-xs font-bold text-[#1C1B1C] dark:text-[#E6E1E2] flex items-center gap-2 hover:border-[#6C1530] dark:hover:border-[#FFB2BF] whitespace-nowrap"
                 >
-                  <Download className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c]" />
+                  <Download className="w-4 h-4 text-[#6C1530] dark:text-[#FFB2BF]" />
                   <span>{lang === 'ar' ? 'تخزين تجويد جزء عمّ' : 'Cache Tajweed Juz 30'}</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => void handleDownloadPack('full')}
-                  className="min-h-[44px] px-5 rounded-full bg-[#0f6b4f] text-white text-xs font-semibold flex items-center gap-2 hover:bg-[#0a4e39] whitespace-nowrap"
+                  className="min-h-[44px] px-5 rounded-full bg-[#6C1530] hover:bg-[#8A2D46] text-white dark:bg-[#FFB2BF] dark:hover:bg-[#FFA8B9] dark:text-[#620C29] text-xs font-bold flex items-center gap-2 shadow-[0_10px_24px_-6px_rgba(108,21,48,0.34)] whitespace-nowrap"
                 >
                   <HardDrive className="w-4 h-4" />
                   <span>{lang === 'ar' ? 'تخزين ألوان التجويد كاملة' : 'Cache Full Tajweed'}</span>
@@ -957,7 +989,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                       await clearCachedMushafPages();
                       await refreshOfflineState();
                     }}
-                    className="min-h-[44px] px-4 rounded-full border border-red-500/25 text-red-600 dark:text-red-400 text-xs font-semibold hover:bg-red-500/10 whitespace-nowrap"
+                    className="min-h-[44px] px-4 rounded-full border border-[#BA1A1A]/30 text-[#BA1A1A] dark:text-[#FFB4AB] text-xs font-semibold hover:bg-[#FFDAD6]/40 whitespace-nowrap"
                   >
                     {lang === 'ar' ? 'مسح صفحات المصحف' : 'Clear Pages'}
                   </button>
@@ -969,18 +1001,18 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
           {/* Downloaded Surahs & Ayahs Vault */}
           <section
             id="offline-audio-vault"
-            className="rounded-3xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-5 sm:p-6 space-y-4"
+            className="rounded-[28px] bg-white/85 dark:bg-[#1C1B1C]/86 backdrop-blur-xl border border-white/90 dark:border-white/12 shadow-[0_20px_50px_-12px_rgba(108,21,48,0.12)] dark:shadow-[0_20px_50px_-12px_rgba(0,0,0,0.5)] p-5 sm:p-6 space-y-4"
           >
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-3">
-                <span className="w-10 h-10 rounded-full bg-[#c9a44c]/18 flex items-center justify-center shrink-0">
-                  <WifiOff className="w-5 h-5 text-[#c9a44c]" />
+                <span className="w-10 h-10 rounded-full bg-[#F8DCDF]/75 dark:bg-[#8A2D46]/40 text-[#6C1530] dark:text-[#FFB2BF] flex items-center justify-center shrink-0">
+                  <WifiOff className="w-5 h-5" />
                 </span>
                 <div>
-                  <h2 className="text-base font-bold">
+                  <h2 className="text-base font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">
                     {lang === 'ar' ? 'التلاوات المحفوظة بدون إنترنت' : 'Downloaded Surahs & Ayahs'}
                   </h2>
-                  <p className="text-xs text-[#5c6862] dark:text-[#98a69f] tabular-nums">
+                  <p className="text-xs text-[#554245] dark:text-[#DBC0C3] tabular-nums">
                     {formatNumber(surahCount, lang)} {copy.surah} · {formatNumber(ayahCount, lang)} {copy.ayah}
                     {totalBytes > 0 ? ` · ${formatBytes(totalBytes, lang)}` : ''}
                   </p>
@@ -988,7 +1020,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
-                <div className="flex p-1 rounded-full bg-[#f7f3ea] dark:bg-[#0b1411] border border-[#0f6b4f]/10">
+                <div className="flex p-1 rounded-full bg-[#F1EDEE]/90 dark:bg-[#141314]/85 border border-[#DBC0C3]/55 dark:border-[#554245]/60">
                   {(
                     [
                       { id: 'all', label: lang === 'ar' ? `الكل (${formatNumber(offlineTracks.length, lang)})` : `All (${offlineTracks.length})` },
@@ -1000,8 +1032,10 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                       key={tab.id}
                       type="button"
                       onClick={() => setAudioFilter(tab.id)}
-                      className={`min-h-[36px] px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors whitespace-nowrap ${
-                        audioFilter === tab.id ? 'bg-[#0f6b4f] text-white' : 'text-[#5c6862] dark:text-[#98a69f]'
+                      className={`min-h-[36px] px-3.5 py-1.5 rounded-full text-xs font-bold transition-colors whitespace-nowrap ${
+                        audioFilter === tab.id
+                          ? 'bg-[#6C1530] text-white dark:bg-[#FFB2BF] dark:text-[#620C29]'
+                          : 'text-[#554245] dark:text-[#DBC0C3]'
                       }`}
                     >
                       {tab.label}
@@ -1013,7 +1047,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                   <button
                     type="button"
                     onClick={() => void clearAllOfflineAudio()}
-                    className="min-h-[42px] px-3.5 rounded-full border border-red-500/25 text-red-600 dark:text-red-400 text-xs font-semibold hover:bg-red-500/10 whitespace-nowrap"
+                    className="min-h-[42px] px-3.5 rounded-full border border-[#BA1A1A]/30 text-[#BA1A1A] dark:text-[#FFB4AB] text-xs font-semibold hover:bg-[#FFDAD6]/40 whitespace-nowrap"
                   >
                     {lang === 'ar' ? 'مسح الصوتيات' : 'Clear Audio'}
                   </button>
@@ -1023,7 +1057,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
 
             {offlineTracks.length > 0 && (
               <div className="relative max-w-md">
-                <Search className="w-4 h-4 text-[#5c6862] absolute top-1/2 -translate-y-1/2 start-3.5 pointer-events-none" />
+                <Search className="w-4 h-4 text-[#554245] dark:text-[#DBC0C3] absolute top-1/2 -translate-y-1/2 start-3.5 pointer-events-none" />
                 <input
                   type="text"
                   value={audioSearch}
@@ -1031,34 +1065,46 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                   placeholder={
                     lang === 'ar' ? 'ابحث في التنزيلات بالآية أو السورة أو القارئ...' : 'Search downloaded Surahs or Ayahs...'
                   }
-                  className="w-full min-h-[44px] ps-10 pe-4 rounded-full bg-[#f7f3ea]/85 dark:bg-[#0b1411]/85 border border-[#0f6b4f]/20 text-xs focus:outline-none focus:border-[#0f6b4f]"
+                  className="w-full min-h-[44px] ps-10 pe-4 rounded-full bg-white/92 dark:bg-[#141314]/85 border border-[#DBC0C3]/70 dark:border-[#554245]/75 text-xs text-[#1C1B1C] dark:text-[#E6E1E2] placeholder:text-[#554245]/75 dark:placeholder:text-[#DBC0C3]/65 focus:outline-none focus:border-[#6C1530] dark:focus:border-[#FFB2BF]"
                 />
               </div>
             )}
 
             {filteredAudio.length === 0 ? (
-              <div className="rounded-2xl bg-[#f7f3ea]/70 dark:bg-[#0b1411]/70 border border-[#0f6b4f]/10 p-8 text-center space-y-3">
-                <p className="text-xs sm:text-sm text-[#5c6862] dark:text-[#98a69f]">
+              <div className="rounded-2xl bg-[#F7F2F3]/85 dark:bg-[#201F20]/85 border border-[#DBC0C3]/40 dark:border-white/10 p-8 flex flex-col items-center text-center gap-3">
+                <span className="w-12 h-12 rounded-full bg-[#F8DCDF]/75 dark:bg-[#8A2D46]/40 text-[#6C1530] dark:text-[#FFB2BF] flex items-center justify-center">
+                  <Download className="w-5 h-5" />
+                </span>
+                <p className="text-sm font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">
                   {offlineTracks.length === 0
                     ? lang === 'ar'
-                      ? 'لا توجد عناصر محفوظة بعد. يمكنك تنزيل أي سورة أو آية من قسم «استماع» لتشغيلها دون إنترنت.'
-                      : 'No saved items yet. Download any Surah or Ayah from Recitations to play offline.'
+                      ? 'لا توجد تنزيلات صوتية بعد'
+                      : 'No offline downloads yet'
                     : lang === 'ar'
                     ? 'لا توجد نتائج مطابقة في التنزيلات.'
                     : 'No downloaded items match your filter.'}
                 </p>
-                <div className="flex flex-wrap justify-center gap-2">
+                <p className="text-xs text-[#554245] dark:text-[#DBC0C3] max-w-md">
+                  {offlineTracks.length === 0
+                    ? lang === 'ar'
+                      ? 'يمكنك تنزيل أي سورة أو آية من قسم «استماع» لتشغيلها دون إنترنت.'
+                      : 'Download any Surah or Ayah from Recitations to play offline.'
+                    : lang === 'ar'
+                    ? 'جرّب تغيير كلمة البحث أو تصفية النوع.'
+                    : 'Try adjusting your search or filter.'}
+                </p>
+                <div className="flex flex-wrap justify-center gap-2 pt-1">
                   <button
                     type="button"
                     onClick={() => onNavigateTab('listen', '/recitations')}
-                    className="min-h-[44px] px-5 rounded-full bg-[#0f6b4f] text-white text-xs font-semibold whitespace-nowrap"
+                    className="min-h-[44px] px-5 rounded-full bg-[#6C1530] hover:bg-[#8A2D46] text-white dark:bg-[#FFB2BF] dark:text-[#620C29] text-xs font-bold whitespace-nowrap"
                   >
                     {lang === 'ar' ? 'الذهاب إلى التلاوات' : 'Go to Recitations'}
                   </button>
                   <button
                     type="button"
                     onClick={() => onNavigateTab('quran', '/quran')}
-                    className="min-h-[44px] px-5 rounded-full border border-[#0f6b4f]/25 text-xs font-semibold whitespace-nowrap"
+                    className="min-h-[44px] px-5 rounded-full border border-[#DBC0C3]/75 dark:border-[#554245]/75 bg-white/80 dark:bg-[#2B292B]/80 text-xs font-bold text-[#1C1B1C] dark:text-[#E6E1E2] whitespace-nowrap"
                   >
                     {lang === 'ar' ? 'الذهاب إلى المصحف' : 'Go to Mushaf'}
                   </button>
@@ -1074,8 +1120,8 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                       key={item.url}
                       className={`rounded-2xl card-lift border p-4 flex flex-col justify-between gap-3 transition-colors ${
                         active
-                          ? 'border-[#0f6b4f] bg-[#0f6b4f]/10'
-                          : 'border-[#0f6b4f]/12 bg-[#f7f3ea]/75 dark:bg-[#0b1411]/75'
+                          ? 'border-[#6C1530]/45 dark:border-[#FFB2BF]/45 bg-[#F8DCDF]/40 dark:bg-[#8A2D46]/25'
+                          : 'border-white/90 dark:border-white/10 bg-white/88 dark:bg-[#201F20]/88'
                       }`}
                     >
                       <div className="flex items-start justify-between gap-3">
@@ -1087,8 +1133,8 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                             active={active}
                           />
                           <div className="min-w-0">
-                            <p className="text-sm font-bold truncate">{item.title}</p>
-                            <p className="text-xs text-[#5c6862] dark:text-[#98a69f] truncate">
+                            <p className="text-sm font-bold text-[#1C1B1C] dark:text-[#E6E1E2] truncate">{item.title}</p>
+                            <p className="text-xs text-[#554245] dark:text-[#DBC0C3] truncate">
                               {item.reciterName || item.subtitle} · {kind === 'ayah' ? copy.ayah : copy.surah}
                               {item.sizeBytes ? ` · ${formatBytes(item.sizeBytes, lang)}` : ''}
                             </p>
@@ -1100,7 +1146,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                             type="button"
                             onClick={() => playOfflineItem(item)}
                             aria-label={active && isPlaying ? (lang === 'ar' ? 'إيقاف مؤقت' : 'Pause') : lang === 'ar' ? 'تشغيل' : 'Play'}
-                            className="w-11 h-11 rounded-full bg-[#0f6b4f] text-white flex items-center justify-center hover:bg-[#0a4e39]"
+                            className="w-11 h-11 rounded-full bg-[#6C1530] hover:bg-[#8A2D46] text-white dark:bg-[#FFB2BF] dark:text-[#620C29] flex items-center justify-center shadow-[0_8px_20px_-6px_rgba(108,21,48,0.34)]"
                           >
                             {active && isPlaying ? (
                               <Pause className="w-4 h-4" />
@@ -1119,7 +1165,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                                 onOpenMushafPage(targetPage);
                               }}
                               aria-label={lang === 'ar' ? 'فتح في المصحف' : 'Open in Mushaf'}
-                              className="w-11 h-11 rounded-full border border-[#0f6b4f]/20 flex items-center justify-center hover:bg-[#0f6b4f]/10 text-[#0f6b4f] dark:text-[#c9a44c]"
+                              className="w-11 h-11 rounded-full border border-[#DBC0C3]/75 dark:border-[#554245]/75 bg-white/80 dark:bg-[#2B292B]/80 flex items-center justify-center hover:border-[#6C1530] dark:hover:border-[#FFB2BF] text-[#6C1530] dark:text-[#FFB2BF]"
                             >
                               <BookOpen className="w-4 h-4" />
                             </button>
@@ -1128,7 +1174,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                             type="button"
                             onClick={() => void removeOfflineAudio(item.url)}
                             aria-label={lang === 'ar' ? 'حذف من المكتبة' : 'Delete from library'}
-                            className="w-11 h-11 rounded-full flex items-center justify-center text-red-500 hover:bg-red-500/10"
+                            className="w-11 h-11 rounded-full flex items-center justify-center text-[#BA1A1A] dark:text-[#FFB4AB] hover:bg-[#FFDAD6]/60 dark:hover:bg-[#93000A]/30"
                           >
                             <Trash2 className="w-4 h-4" />
                           </button>
@@ -1137,7 +1183,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
 
                       {item.verseText && (
                         <p
-                          className="font-quran text-lg leading-[1.95] px-3 py-2 rounded-xl bg-white/70 dark:bg-[#121f1a]/80 border border-[#0f6b4f]/10"
+                          className="font-quran text-lg leading-[1.95] px-3 py-2 rounded-xl bg-[#F7F2F3]/85 dark:bg-[#141314]/80 border border-[#DBC0C3]/40 dark:border-white/10 text-[#1C1B1C] dark:text-[#E6E1E2]"
                           dir="rtl"
                         >
                           {item.verseText}

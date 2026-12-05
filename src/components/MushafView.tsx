@@ -78,13 +78,13 @@ const JUZ_START_PAGES = [
 function highlightBgClass(color?: HighlightColor): string {
   switch (color) {
     case 'gold':
-      return 'bg-[#c9a44c]/20 rounded-md';
+      return 'bg-[#c9a44c]/22 dark:bg-[#c9a44c]/20 rounded-md';
     case 'emerald':
-      return 'bg-[#0f6b4f]/15 rounded-md';
+      return 'bg-[#276866]/18 dark:bg-[#93D2CF]/18 rounded-md';
     case 'sky':
-      return 'bg-sky-500/15 rounded-md';
+      return 'bg-sky-500/16 rounded-md';
     case 'rose':
-      return 'bg-rose-500/15 rounded-md';
+      return 'bg-[#F8DCDF]/80 dark:bg-[#8A2D46]/35 rounded-md';
     default:
       return '';
   }
@@ -651,10 +651,10 @@ export const MushafView: React.FC<MushafViewProps> = ({
 
   const paperSurfaceClass =
     paperTone === 'ivory'
-      ? 'bg-[#ffffff]/96 dark:bg-[#0e1915]/96'
+      ? 'bg-[#FDF8F9]/95 dark:bg-[#161516]/95 backdrop-blur-xl'
       : paperTone === 'sepia'
-      ? 'bg-[#f2e4c8]/96 dark:bg-[#18211b]/96'
-      : 'bg-[#fcf5e5]/95 dark:bg-[#13201b]/95';
+      ? 'bg-[#F6EDE1]/95 dark:bg-[#1E1A16]/95 backdrop-blur-xl'
+      : 'bg-white/90 dark:bg-[#1C1B1C]/92 backdrop-blur-xl';
 
   const selectedVerseIndex = selectedVerse
     ? verses.findIndex((v) => v.verse_key === selectedVerse.verse_key)
@@ -774,7 +774,7 @@ export const MushafView: React.FC<MushafViewProps> = ({
     <div className="space-y-4">
       {!focusMode ? (
         <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-          <h1 className="text-lg sm:text-xl font-bold text-[#0f6b4f] dark:text-[#c9a44c]">
+          <h1 className="font-quran text-2xl sm:text-3xl font-bold text-[#6C1530] dark:text-[#FFB2BF]">
             {tafsirOpen
               ? lang === 'ar'
                 ? 'التفسير والقرآن الكريم'
@@ -789,7 +789,7 @@ export const MushafView: React.FC<MushafViewProps> = ({
               <button
                 type="button"
                 onClick={() => onChangePage(anchorSavedPage)}
-                className="min-h-[38px] px-3.5 rounded-full bg-[#c9a44c]/20 border border-[#c9a44c] text-[#7c5c16] dark:text-[#e5c16a] text-xs font-bold flex items-center gap-1.5 hover:bg-[#c9a44c]/30 transition-colors"
+                className="min-h-[38px] px-3.5 rounded-full bg-[#AEEEEB] dark:bg-[#00504E] border border-[#276866]/20 dark:border-[#93D2CF]/20 text-[#2E6E6C] dark:text-[#93D2CF] text-xs font-bold flex items-center gap-1.5 hover:brightness-95 transition-all"
               >
                 <BookOpen className="w-3.5 h-3.5" />
                 <span>
@@ -803,24 +803,24 @@ export const MushafView: React.FC<MushafViewProps> = ({
               type="button"
               onClick={() => setFocusMode(true)}
               title={lang === 'ar' ? 'وضع القراءة الهادئة' : 'Calm Focus Mode'}
-              className="min-h-[38px] px-3.5 rounded-full border border-[#0f6b4f]/20 dark:border-[#c9a44c]/25 crystal-card text-xs font-semibold flex items-center gap-1.5 hover:border-[#0f6b4f] transition-colors"
+              className="min-h-[38px] px-3.5 rounded-full border border-white/85 dark:border-white/15 crystal-card text-xs font-bold text-[#1C1B1C] dark:text-[#E6E1E2] flex items-center gap-1.5 hover:border-[#6C1530]/40 dark:hover:border-[#FFB2BF]/40 transition-colors"
             >
-              <Maximize2 className="w-3.5 h-3.5 text-[#0f6b4f] dark:text-[#c9a44c]" />
+              <Maximize2 className="w-3.5 h-3.5 text-[#6C1530] dark:text-[#FFB2BF]" />
               <span className="hidden sm:inline">{lang === 'ar' ? 'قراءة هادئة' : 'Focus'}</span>
             </button>
           </div>
         </div>
       ) : (
-        <div className="sticky top-16 lg:top-3 z-20 flex items-center justify-between gap-2 rounded-full crystal-card border border-[#c9a44c]/45 px-3 py-1.5 shadow-md">
+        <div className="sticky top-16 lg:top-3 z-20 flex items-center justify-between gap-2 rounded-full crystal-card border border-white/85 dark:border-white/15 px-3 py-1.5 shadow-[0_14px_32px_rgba(108,21,48,0.12)]">
           <button
             type="button"
             onClick={() => setFocusMode(false)}
-            className="min-h-[36px] px-3 rounded-full bg-[#0f6b4f] text-white text-xs font-bold flex items-center gap-1.5"
+            className="min-h-[36px] px-3.5 rounded-full bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29] text-xs font-bold flex items-center gap-1.5 shadow-xs"
           >
             <Minimize2 className="w-3.5 h-3.5" />
             <span>{lang === 'ar' ? 'إنهاء الهدوء' : 'Exit Focus'}</span>
           </button>
-          <span className="text-xs font-bold text-[#0f6b4f] dark:text-[#c9a44c] tabular-nums">
+          <span className="text-xs font-bold text-[#6C1530] dark:text-[#FFB2BF] tabular-nums">
             {primaryChapter ? (lang === 'ar' ? `سورة ${primaryChapter.name_arabic}` : primaryChapter.name_simple) : ''}{' '}
             · {copy.page} {formatNumber(currentPage, lang)}
           </span>
@@ -830,7 +830,7 @@ export const MushafView: React.FC<MushafViewProps> = ({
               disabled={currentPage <= 1}
               onClick={() => requestPageTurn(currentPage - 1, 'prev')}
               aria-label={lang === 'ar' ? 'السابقة' : 'Previous'}
-              className="w-9 h-9 rounded-full border border-[#0f6b4f]/20 flex items-center justify-center disabled:opacity-35"
+              className="w-9 h-9 rounded-full bg-white/85 dark:bg-[#201F20] border border-[#DBC0C3]/60 dark:border-white/15 text-[#1C1B1C] dark:text-[#E6E1E2] flex items-center justify-center disabled:opacity-35"
             >
               {lang === 'ar' ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
             </button>
@@ -839,7 +839,7 @@ export const MushafView: React.FC<MushafViewProps> = ({
               disabled={currentPage >= 604}
               onClick={() => requestPageTurn(currentPage + 1, 'next')}
               aria-label={lang === 'ar' ? 'التالية' : 'Next'}
-              className="w-9 h-9 rounded-full bg-[#0f6b4f] text-white flex items-center justify-center disabled:opacity-35"
+              className="w-9 h-9 rounded-full bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29] flex items-center justify-center disabled:opacity-35"
             >
               {lang === 'ar' ? <ChevronLeft className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
             </button>
@@ -847,7 +847,7 @@ export const MushafView: React.FC<MushafViewProps> = ({
         </div>
       )}
 
-      {/* Pure Sacred Madina Mushaf Leaf */}
+      {/* Pure Sacred Crystal Madina Mushaf Leaf */}
       <article
         ref={mushafLeafRef}
         onTouchStart={handleArticleTouchStart}
@@ -857,19 +857,19 @@ export const MushafView: React.FC<MushafViewProps> = ({
           touchSessionRef.current = null;
           resetTouchDragVisuals();
         }}
-        className={`touch-pan-y rounded-2xl sm:rounded-[28px] mushaf-frame crystal-card border-2 border-[#c9a44c]/55 p-1.5 sm:p-3.5 shadow-xl relative ${pageEnterAnim} ${
+        className={`touch-pan-y rounded-[28px] sm:rounded-[34px] mushaf-frame border border-[#DBC0C3]/65 dark:border-white/15 p-2 sm:p-4 shadow-[0_24px_60px_-14px_rgba(108,21,48,0.14)] dark:shadow-[0_24px_60px_-14px_rgba(0,0,0,0.5)] relative ${pageEnterAnim} ${
           tajweed ? 'tajweed-enabled' : ''
         } ${paperSurfaceClass}`}
       >
         {swipePreview && (
           <div
             aria-live="polite"
-            className={`pointer-events-none fixed top-1/2 -translate-y-1/2 z-30 px-3.5 py-2 rounded-full shadow-lg border text-xs font-bold flex items-center gap-1.5 transition-all ${
+            className={`pointer-events-none fixed top-1/2 -translate-y-1/2 z-30 px-3.5 py-2 rounded-full shadow-lg border text-xs font-bold flex items-center gap-1.5 transition-all backdrop-blur-md ${
               swipePreview.edge === 'left' ? 'left-3' : 'right-3'
             } ${
               swipePreview.ready
-                ? 'bg-[#0f6b4f] text-white border-[#c9a44c] scale-105'
-                : 'bg-[#fdfaf3]/95 dark:bg-[#121f1a]/95 text-[#0f6b4f] dark:text-[#c9a44c] border-[#c9a44c]/55'
+                ? 'bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29] border-[#8A2D46] dark:border-[#FFB2BF] scale-105'
+                : 'bg-white/95 dark:bg-[#1C1B1C]/95 text-[#6C1530] dark:text-[#FFB2BF] border-[#DBC0C3]/70 dark:border-white/15'
             }`}
           >
             <span>
@@ -883,25 +883,25 @@ export const MushafView: React.FC<MushafViewProps> = ({
             </span>
           </div>
         )}
-        <div className="rounded-xl sm:rounded-[22px] border border-[#c9a44c]/35 px-2.5 py-3.5 sm:px-9 sm:py-7 space-y-4 sm:space-y-5 relative overflow-hidden">
+        <div className="rounded-[22px] sm:rounded-[26px] border border-[#DBC0C3]/45 dark:border-white/10 px-3 py-4 sm:px-9 sm:py-7 space-y-4 sm:space-y-5 relative overflow-hidden">
           {/* Subtle Geometric Corner Ornaments */}
           <svg
             aria-hidden="true"
             viewBox="0 0 28 28"
-            className="w-5 h-5 absolute top-2 start-2 text-[#c9a44c]/45 pointer-events-none"
+            className="w-5 h-5 absolute top-2.5 start-2.5 text-[#6C1530]/28 dark:text-[#FFB2BF]/30 pointer-events-none"
           >
             <path d="M2 16V2h14M2 8h6V2" fill="none" stroke="currentColor" strokeWidth="1.5" />
           </svg>
           <svg
             aria-hidden="true"
             viewBox="0 0 28 28"
-            className="w-5 h-5 absolute top-2 end-2 text-[#c9a44c]/45 pointer-events-none -scale-x-100"
+            className="w-5 h-5 absolute top-2.5 end-2.5 text-[#6C1530]/28 dark:text-[#FFB2BF]/30 pointer-events-none -scale-x-100"
           >
             <path d="M2 16V2h14M2 8h6V2" fill="none" stroke="currentColor" strokeWidth="1.5" />
           </svg>
 
-          {/* Traditional Top Madina Running Header Inside the Mushaf Leaf */}
-          <div className="flex items-center justify-between gap-3 pb-3 border-b border-[#c9a44c]/30 text-xs font-bold text-[#0f6b4f] dark:text-[#c9a44c]">
+          {/* Top Madina Running Header Inside the Mushaf Leaf */}
+          <div className="flex items-center justify-between gap-3 pb-3 border-b border-[#DBC0C3]/40 dark:border-white/10 text-xs font-bold text-[#6C1530] dark:text-[#FFB2BF]">
             <button
               type="button"
               onClick={() => setJumpOpen(true)}
@@ -917,7 +917,7 @@ export const MushafView: React.FC<MushafViewProps> = ({
               </span>
             </button>
 
-            <span className="font-quran text-base sm:text-lg text-[#7c5c16] dark:text-[#e0bd66] tabular-nums">
+            <span className="font-quran text-base sm:text-lg text-[#276866] dark:text-[#93D2CF] tabular-nums">
               {copy.juz} {formatNumber(currentJuz, lang)}
               <span aria-hidden="true" className="mx-1.5 opacity-50">·</span>
               {lang === 'ar' ? 'الحزب' : 'Hizb'} {formatNumber(currentHizb, lang)}
@@ -930,7 +930,7 @@ export const MushafView: React.FC<MushafViewProps> = ({
                   setJumpTab('page');
                   setJumpOpen(true);
                 }}
-                className="tabular-nums text-[#5c6862] dark:text-[#98a69f] hover:text-[#0f6b4f] dark:hover:text-[#c9a44c] underline-offset-4 hover:underline"
+                className="tabular-nums text-[#554245] dark:text-[#DBC0C3] hover:text-[#6C1530] dark:hover:text-[#FFB2BF] underline-offset-4 hover:underline"
               >
                 {copy.page} {formatNumber(currentPage, lang)}
               </button>
@@ -940,8 +940,8 @@ export const MushafView: React.FC<MushafViewProps> = ({
                 aria-label={lang === 'ar' ? 'حفظ علامة لهذه الصفحة' : 'Bookmark this page'}
                 className={`w-9 h-9 rounded-full flex items-center justify-center border transition-colors ${
                   isFirstVerseBookmarked || pageBookmarkFeedback
-                    ? 'bg-[#c9a44c]/25 border-[#c9a44c] text-[#7c5c16] dark:text-[#e5c16a]'
-                    : 'border-[#c9a44c]/35 text-[#0f6b4f] dark:text-[#c9a44c] hover:bg-[#c9a44c]/15'
+                    ? 'bg-[#F8DCDF] dark:bg-[#8A2D46]/45 border-[#6C1530]/40 dark:border-[#FFB2BF]/45 text-[#6C1530] dark:text-[#FFB2BF]'
+                    : 'border-[#DBC0C3]/60 dark:border-white/15 text-[#554245] dark:text-[#DBC0C3] hover:bg-[#F7F2F3] dark:hover:bg-white/10'
                 }`}
               >
                 <Bookmark className={`w-4 h-4 ${isFirstVerseBookmarked || pageBookmarkFeedback ? 'fill-current' : ''}`} />
@@ -951,10 +951,10 @@ export const MushafView: React.FC<MushafViewProps> = ({
 
           {/* Compact Single-Line Verse Tracker Strip */}
           {!focusMode && !loading && !error && verses.length > 0 && activeTrackedVerse && (
-            <div className="rounded-2xl bg-[#f7f3ea]/85 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/12 dark:border-[#c9a44c]/20 px-3 py-2 flex items-center justify-between gap-2">
+            <div className="rounded-2xl bg-[#F7F2F3]/90 dark:bg-[#201F20]/90 border border-[#DBC0C3]/45 dark:border-white/10 px-3 py-2 flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
-                <LocateFixed className="w-3.5 h-3.5 text-[#0f6b4f] dark:text-[#c9a44c] shrink-0" />
-                <p className="text-xs font-semibold text-[#17211d] dark:text-[#ede7da] tabular-nums truncate">
+                <LocateFixed className="w-3.5 h-3.5 text-[#6C1530] dark:text-[#FFB2BF] shrink-0" />
+                <p className="text-xs font-semibold text-[#1C1B1C] dark:text-[#E6E1E2] tabular-nums truncate">
                   {activeTrackedSurah
                     ? lang === 'ar'
                       ? `سورة ${activeTrackedSurah.name_arabic}`
@@ -963,7 +963,7 @@ export const MushafView: React.FC<MushafViewProps> = ({
                   {' · '}
                   {copy.ayah} {formatNumber(activeTrackedVerse.verse_number, lang)}
                   {activePlayingVerseKey ? (
-                    <span className="text-[11px] font-bold text-[#0f6b4f] dark:text-[#c9a44c]">
+                    <span className="text-[11px] font-bold text-[#276866] dark:text-[#93D2CF]">
                       {' · '}
                       {lang === 'ar' ? 'تلاوة' : 'Audio'}
                     </span>
@@ -977,7 +977,7 @@ export const MushafView: React.FC<MushafViewProps> = ({
                   onClick={() => handleStepTrackedVerse(-1)}
                   disabled={currentPage <= 1 && trackedVerseIndex <= 0}
                   aria-label={lang === 'ar' ? 'الآية السابقة' : 'Previous verse'}
-                  className="w-8 h-8 rounded-full border border-[#0f6b4f]/20 flex items-center justify-center hover:bg-[#0f6b4f]/10 disabled:opacity-35"
+                  className="w-8 h-8 rounded-full border border-[#DBC0C3]/60 dark:border-white/15 bg-white/80 dark:bg-[#1C1B1C] text-[#1C1B1C] dark:text-[#E6E1E2] flex items-center justify-center hover:bg-[#F8DCDF]/55 dark:hover:bg-white/10 disabled:opacity-35"
                 >
                   {lang === 'ar' ? <ChevronRight className="w-3.5 h-3.5" /> : <ChevronLeft className="w-3.5 h-3.5" />}
                 </button>
@@ -986,7 +986,7 @@ export const MushafView: React.FC<MushafViewProps> = ({
                   onClick={() => handleStepTrackedVerse(1)}
                   disabled={currentPage >= 604 && trackedVerseIndex >= verses.length - 1}
                   aria-label={lang === 'ar' ? 'الآية التالية' : 'Next verse'}
-                  className="w-8 h-8 rounded-full border border-[#0f6b4f]/20 flex items-center justify-center hover:bg-[#0f6b4f]/10 disabled:opacity-35"
+                  className="w-8 h-8 rounded-full border border-[#DBC0C3]/60 dark:border-white/15 bg-white/80 dark:bg-[#1C1B1C] text-[#1C1B1C] dark:text-[#E6E1E2] flex items-center justify-center hover:bg-[#F8DCDF]/55 dark:hover:bg-white/10 disabled:opacity-35"
                 >
                   {lang === 'ar' ? <ChevronLeft className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
                 </button>
@@ -995,7 +995,7 @@ export const MushafView: React.FC<MushafViewProps> = ({
                   onClick={handleRestartFromFirstVerse}
                   title={lang === 'ar' ? 'من أول الآية' : 'First Verse'}
                   aria-label={lang === 'ar' ? 'من أول الآية' : 'First Verse'}
-                  className="w-8 h-8 rounded-full border border-[#c9a44c]/50 bg-[#c9a44c]/12 text-[#7c5c16] dark:text-[#e5c16a] flex items-center justify-center hover:bg-[#c9a44c]/25"
+                  className="w-8 h-8 rounded-full border border-[#6C1530]/20 dark:border-[#FFB2BF]/25 bg-[#F8DCDF]/65 dark:bg-[#8A2D46]/30 text-[#6C1530] dark:text-[#FFB2BF] flex items-center justify-center hover:brightness-95"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
                 </button>
@@ -1009,7 +1009,7 @@ export const MushafView: React.FC<MushafViewProps> = ({
                     }
                   }}
                   aria-label={lang === 'ar' ? 'تتبع صوتي من الأول' : 'Play From First'}
-                  className="min-h-[32px] px-2.5 rounded-full bg-[#0f6b4f] text-white text-[11px] font-bold flex items-center gap-1 hover:bg-[#0a4e39] whitespace-nowrap"
+                  className="min-h-[32px] px-2.5 rounded-full bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29] text-[11px] font-bold flex items-center gap-1 hover:brightness-105 whitespace-nowrap shadow-xs"
                 >
                   <Play className="w-3 h-3 fill-current" />
                   <span className="hidden sm:inline">{lang === 'ar' ? 'استماع' : 'Listen'}</span>
@@ -1019,10 +1019,10 @@ export const MushafView: React.FC<MushafViewProps> = ({
                   onClick={() => setAutoScrollTrack((prev) => !prev)}
                   aria-pressed={autoScrollTrack}
                   title={lang === 'ar' ? 'تتبع تلقائي' : 'Auto Track'}
-                  className={`min-h-[32px] px-2.5 rounded-full border text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                  className={`min-h-[32px] px-2.5 rounded-full border text-[11px] font-bold transition-colors whitespace-nowrap ${
                     autoScrollTrack
-                      ? 'border-[#0f6b4f] bg-[#0f6b4f]/12 text-[#0f6b4f] dark:text-[#c9a44c]'
-                      : 'border-[#0f6b4f]/20 text-[#5c6862] dark:text-[#98a69f]'
+                      ? 'border-[#276866]/25 dark:border-[#93D2CF]/25 bg-[#AEEEEB] dark:bg-[#00504E] text-[#2E6E6C] dark:text-[#93D2CF]'
+                      : 'border-[#DBC0C3]/50 dark:border-white/15 bg-white/75 dark:bg-white/5 text-[#554245] dark:text-[#DBC0C3]'
                   }`}
                 >
                   {lang === 'ar' ? 'تلقائي' : 'Auto'}
@@ -1032,17 +1032,17 @@ export const MushafView: React.FC<MushafViewProps> = ({
           )}
 
           {loading ? (
-            <div className="py-28 flex flex-col items-center justify-center gap-3 text-sm text-[#5c6862] dark:text-[#98a69f]">
-              <div className="w-12 h-12 rounded-full border-4 border-[#0f6b4f]/15 border-t-[#0f6b4f] dark:border-[#c9a44c]/20 dark:border-t-[#c9a44c] animate-spin" />
+            <div className="py-28 flex flex-col items-center justify-center gap-3 text-sm text-[#554245] dark:text-[#DBC0C3]">
+              <div className="w-12 h-12 rounded-full border-4 border-[#6C1530]/15 border-t-[#6C1530] dark:border-[#FFB2BF]/20 dark:border-t-[#FFB2BF] animate-spin" />
               <span>{lang === 'ar' ? 'جارٍ فتح صفحة المصحف...' : 'Opening Mushaf page...'}</span>
             </div>
           ) : error ? (
             <div className="py-20 text-center space-y-3" role="alert">
-              <p className="text-sm text-red-600 dark:text-red-400">{error}</p>
+              <p className="text-sm text-[#BA1A1A] dark:text-[#FFB4AB]">{error}</p>
               <button
                 type="button"
                 onClick={() => setRetryPageTick((n) => n + 1)}
-                className="min-h-[42px] px-5 py-2.5 rounded-full bg-[#0f6b4f] text-white text-xs font-semibold inline-flex items-center gap-2 hover:bg-[#0a4e39]"
+                className="min-h-[42px] px-5 py-2.5 rounded-full bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29] text-xs font-bold inline-flex items-center gap-2 hover:brightness-105"
               >
                 <RefreshCw className="w-3.5 h-3.5" />
                 <span>{lang === 'ar' ? 'إعادة المحاولة' : 'Retry'}</span>
@@ -1051,7 +1051,7 @@ export const MushafView: React.FC<MushafViewProps> = ({
           ) : viewMode === 'page' ? (
             <div className="max-w-3xl mx-auto py-1 space-y-5 sm:space-y-6" dir="rtl">
               <div
-                className="font-quran text-justify tracking-normal"
+                className="font-quran text-justify tracking-normal text-[#1C1B1C] dark:text-[#E6E1E2]"
                 style={{ fontSize: `${fontSize}px`, lineHeight: lineSpacing, overflowWrap: 'anywhere' }}
               >
                 {verses.map((v, idx) => {
@@ -1065,13 +1065,13 @@ export const MushafView: React.FC<MushafViewProps> = ({
                     <React.Fragment key={v.verse_key}>
                       {isFirstVerseOfSurah && (
                         <div className={`my-5 ${idx === 0 ? 'mt-0' : ''}`}>
-                          <div className="rounded-2xl surah-ornate-banner border border-[#c9a44c]/65 py-3 px-5 flex flex-wrap items-center justify-between gap-3">
-                            <span className="font-quran text-xl sm:text-2xl font-bold text-[#0f6b4f] dark:text-[#c9a44c]">
+                          <div className="rounded-2xl surah-ornate-banner py-3 px-5 flex flex-wrap items-center justify-between gap-3">
+                            <span className="font-quran text-xl sm:text-2xl font-bold text-[#6C1530] dark:text-[#FFB2BF]">
                               سورة {ch?.name_arabic || surahId}
                             </span>
                             <div className="flex items-center gap-2.5">
                               {ch && (
-                                <span className="font-ui text-[11px] text-[#5c6862] dark:text-[#98a69f]">
+                                <span className="font-ui text-[11px] font-medium text-[#554245] dark:text-[#DBC0C3]">
                                   {ch.revelation_place === 'makkah' ? 'مكية' : 'مدنية'} ·{' '}
                                   {ch.verses_count.toLocaleString('ar-EG')} آية
                                 </span>
@@ -1084,7 +1084,7 @@ export const MushafView: React.FC<MushafViewProps> = ({
                                 }}
                                 aria-label={lang === 'ar' ? 'تشغيل متتبع من أول آية' : 'Play tracked from Ayah 1'}
                                 title={lang === 'ar' ? 'تلاوة متتبعة من أول آية' : 'Tracked recitation from Ayah 1'}
-                                className="h-9 px-3 rounded-full bg-[#c9a44c] text-[#17211d] font-ui text-[11px] font-bold flex items-center gap-1 hover:brightness-105 transition-all"
+                                className="h-9 px-3 rounded-full bg-[#AEEEEB] dark:bg-[#00504E] text-[#2E6E6C] dark:text-[#93D2CF] font-ui text-[11px] font-bold flex items-center gap-1 hover:brightness-95 transition-all"
                               >
                                 <Play className="w-3.5 h-3.5 fill-current" />
                                 <span>{lang === 'ar' ? 'من آية ١' : 'Ayah 1'}</span>
@@ -1094,7 +1094,7 @@ export const MushafView: React.FC<MushafViewProps> = ({
                                 onClick={() => onPlaySurahFromMushaf(surahId)}
                                 aria-label={lang === 'ar' ? 'استماع للسورة كاملة' : 'Listen full Surah'}
                                 title={activeReciterName || (lang === 'ar' ? 'استماع للسورة كاملة' : 'Listen full Surah')}
-                                className="w-9 h-9 rounded-full bg-[#0f6b4f] text-white flex items-center justify-center hover:bg-[#0a4e39] transition-colors overflow-hidden p-0.5"
+                                className="w-9 h-9 rounded-full bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29] flex items-center justify-center hover:brightness-105 transition-all overflow-hidden p-0.5"
                               >
                                 {activeReciterId || activeReciterName ? (
                                   <ReciterAvatar
@@ -1110,7 +1110,7 @@ export const MushafView: React.FC<MushafViewProps> = ({
                             </div>
                           </div>
                           {ch?.bismillah_pre && (
-                            <p className="font-quran text-center text-xl sm:text-2xl my-3 text-[#17211d] dark:text-[#ede7da]">
+                            <p className="font-quran text-center text-xl sm:text-2xl my-3 text-[#1C1B1C] dark:text-[#E6E1E2]">
                               بِسْمِ ٱللَّهِ ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ
                             </p>
                           )}
@@ -1132,22 +1132,22 @@ export const MushafView: React.FC<MushafViewProps> = ({
                             setSelectedVerse(v);
                           }
                         }}
-                        className={`cursor-pointer px-1 transition-colors hover:bg-[#c9a44c]/20 ${highlightBgClass(
+                        className={`cursor-pointer px-1 transition-colors hover:bg-[#F8DCDF]/50 dark:hover:bg-[#8A2D46]/25 ${highlightBgClass(
                           bm?.highlightColor
                         )} ${
                           isPlaying
-                            ? 'ring-2 ring-[#0f6b4f] rounded-md bg-[#0f6b4f]/16'
+                            ? 'ring-2 ring-[#276866] dark:ring-[#93D2CF] rounded-md bg-[#AEEEEB]/35 dark:bg-[#00504E]/45'
                             : isTracked
-                            ? 'bg-[#c9a44c]/20 ring-1 ring-[#c9a44c]/80 rounded-md underline decoration-[#0f6b4f]/65 decoration-2 underline-offset-8'
+                            ? 'bg-[#F8DCDF]/60 dark:bg-[#8A2D46]/35 ring-1 ring-[#6C1530]/35 dark:ring-[#FFB2BF]/40 rounded-md underline decoration-[#6C1530]/45 dark:decoration-[#FFB2BF]/45 decoration-2 underline-offset-8'
                             : ''
                         }`}
                       >
                         {renderVerseContent(v)}
                         <span
                           className={`ayah-rosette text-[0.58em] font-bold ${
-                            isPlaying || isTracked
-                              ? 'text-[#0f6b4f] dark:text-[#34d399]'
-                              : 'text-[#0f6b4f] dark:text-[#c9a44c]'
+                            isPlaying
+                              ? 'text-[#276866] dark:text-[#93D2CF]'
+                              : 'text-[#6C1530] dark:text-[#FFB2BF]'
                           }`}
                         >
                           <svg
@@ -1157,8 +1157,14 @@ export const MushafView: React.FC<MushafViewProps> = ({
                           >
                             <polygon
                               points="18,2 22.8,6.2 29.2,6.8 29.8,13.2 34,18 29.8,22.8 29.2,29.2 22.8,29.8 18,34 13.2,29.8 6.8,29.2 6.2,22.8 2,18 6.2,13.2 6.8,6.8 13.2,6.2"
-                              fill={isPlaying || isTracked ? 'rgba(15, 107, 79, 0.16)' : 'rgba(201, 164, 76, 0.12)'}
-                              stroke={isPlaying || isTracked ? '#0f6b4f' : '#c9a44c'}
+                              fill={
+                                isPlaying
+                                  ? 'rgba(39, 104, 102, 0.16)'
+                                  : isTracked
+                                  ? 'rgba(108, 21, 48, 0.14)'
+                                  : 'rgba(248, 220, 223, 0.45)'
+                              }
+                              stroke={isPlaying ? '#276866' : isTracked ? '#6C1530' : '#887275'}
                               strokeWidth="1.6"
                             />
                             <circle
@@ -1166,7 +1172,7 @@ export const MushafView: React.FC<MushafViewProps> = ({
                               cy="18"
                               r="11"
                               fill="none"
-                              stroke={isPlaying || isTracked ? '#0f6b4f' : '#c9a44c'}
+                              stroke={isPlaying ? '#276866' : isTracked ? '#6C1530' : '#887275'}
                               strokeOpacity="0.45"
                               strokeWidth="0.9"
                             />
@@ -1199,29 +1205,35 @@ export const MushafView: React.FC<MushafViewProps> = ({
                       handleSelectTrackedVerse(v, false);
                       setSelectedVerse(v);
                     }}
-                    className={`cursor-pointer rounded-2xl border p-4 sm:p-5 transition-colors hover:border-[#0f6b4f]/40 ${highlightBgClass(
+                    className={`cursor-pointer rounded-2xl border p-4 sm:p-5 transition-colors hover:border-[#6C1530]/40 dark:hover:border-[#FFB2BF]/40 ${highlightBgClass(
                       bm?.highlightColor
                     )} ${
                       isPlaying
-                        ? 'ring-2 ring-[#0f6b4f] border-[#0f6b4f] bg-[#0f6b4f]/10'
+                        ? 'ring-2 ring-[#276866] dark:ring-[#93D2CF] border-[#276866] dark:border-[#93D2CF] bg-[#AEEEEB]/25 dark:bg-[#00504E]/35'
                         : isTracked
-                        ? 'ring-1 ring-[#c9a44c] border-[#c9a44c] bg-[#c9a44c]/12'
-                        : 'border-[#0f6b4f]/12 dark:border-[#c9a44c]/15'
+                        ? 'ring-1 ring-[#6C1530]/45 dark:ring-[#FFB2BF]/45 border-[#6C1530]/45 dark:border-[#FFB2BF]/45 bg-[#F8DCDF]/45 dark:bg-[#8A2D46]/25'
+                        : 'border-[#DBC0C3]/45 dark:border-white/12 bg-white/70 dark:bg-[#201F20]/70'
                     }`}
                   >
-                    <div className="flex items-center justify-between text-xs text-[#5c6862] dark:text-[#98a69f] mb-2">
+                    <div className="flex items-center justify-between text-xs text-[#554245] dark:text-[#DBC0C3] mb-2">
                       <span className="flex items-center gap-2">
                         {(isPlaying || isTracked) && (
-                          <span className="w-2 h-2 rounded-full bg-[#0f6b4f] dark:bg-[#c9a44c]" />
+                          <span
+                            className={`w-2 h-2 rounded-full ${
+                              isPlaying ? 'bg-[#276866] dark:bg-[#93D2CF]' : 'bg-[#6C1530] dark:bg-[#FFB2BF]'
+                            }`}
+                          />
                         )}
                         <span>
                           {ch?.name_arabic} · {copy.ayah} {v.verse_number.toLocaleString('ar-EG')}
                         </span>
                       </span>
-                      {bm?.note && <span className="text-[#0f6b4f] dark:text-[#c9a44c] font-semibold">★ ملاحظة</span>}
+                      {bm?.note && (
+                        <span className="text-[#6C1530] dark:text-[#FFB2BF] font-semibold">★ ملاحظة</span>
+                      )}
                     </div>
                     <p
-                      className="font-quran"
+                      className="font-quran text-[#1C1B1C] dark:text-[#E6E1E2]"
                       style={{ fontSize: `${fontSize}px`, lineHeight: lineSpacing - 0.1 }}
                     >
                       {renderVerseContent(v)}
@@ -1233,19 +1245,19 @@ export const MushafView: React.FC<MushafViewProps> = ({
           )}
 
           {/* Bottom Mushaf Progress + Page Turn Navigation */}
-          <div className="pt-4 border-t border-[#c9a44c]/25 space-y-3">
-            <div className="h-1.5 rounded-full bg-[#0f6b4f]/10 overflow-hidden">
-              <div
-                className="h-full rounded-full bg-gradient-to-l from-[#0f6b4f] to-[#c9a44c] transition-all duration-300"
-                style={{ width: `${mushafProgressPct}%` }}
-              />
-            </div>
+          <div className="pt-4 border-t border-[#DBC0C3]/35 dark:border-white/10 space-y-3">
+            <progress
+              value={mushafProgressPct}
+              max={100}
+              aria-label={lang === 'ar' ? 'التقدم في المصحف' : 'Mushaf reading progress'}
+              className="crystal-download-progress w-full h-2 rounded-full overflow-hidden block"
+            />
             <div className="flex items-center justify-between gap-3">
               <button
                 type="button"
                 disabled={currentPage <= 1}
                 onClick={() => requestPageTurn(currentPage - 1, 'prev')}
-                className="min-h-[44px] px-4 sm:px-5 rounded-full border border-[#0f6b4f]/20 text-xs font-semibold flex items-center gap-1.5 disabled:opacity-40 hover:bg-[#0f6b4f]/8 transition-colors"
+                className="min-h-[44px] px-4 sm:px-5 rounded-full bg-white/85 dark:bg-[#201F20] border border-[#DBC0C3]/60 dark:border-white/15 text-[#1C1B1C] dark:text-[#E6E1E2] text-xs font-bold flex items-center gap-1.5 disabled:opacity-40 hover:bg-[#F7F2F3] dark:hover:bg-white/10 transition-colors"
               >
                 {lang === 'ar' ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
                 <span>{lang === 'ar' ? 'السابقة' : 'Previous'}</span>
@@ -1269,12 +1281,12 @@ export const MushafView: React.FC<MushafViewProps> = ({
                     value={pageInput}
                     onChange={(e) => setPageInput(e.target.value)}
                     onBlur={() => setInlinePageJumpOpen(false)}
-                    className="w-16 min-h-[34px] px-2 rounded-full bg-[#f7f3ea] dark:bg-[#0b1411] border border-[#0f6b4f] text-xs font-bold text-center tabular-nums"
+                    className="w-16 min-h-[34px] px-2 rounded-full bg-[#F7F2F3] dark:bg-[#201F20] border border-[#6C1530] dark:border-[#FFB2BF] text-xs font-bold text-center text-[#1C1B1C] dark:text-[#E6E1E2] tabular-nums"
                   />
                   <button
                     type="submit"
                     onMouseDown={(e) => e.preventDefault()}
-                    className="min-h-[34px] px-2.5 rounded-full bg-[#0f6b4f] text-white text-[11px] font-bold"
+                    className="min-h-[34px] px-3 rounded-full bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29] text-[11px] font-bold"
                   >
                     {lang === 'ar' ? 'انتقال' : 'Go'}
                   </button>
@@ -1287,7 +1299,7 @@ export const MushafView: React.FC<MushafViewProps> = ({
                     setInlinePageJumpOpen(true);
                   }}
                   title={lang === 'ar' ? 'اضغط للانتقال السريع لأي صفحة' : 'Tap to jump to page'}
-                  className="min-h-[36px] px-3 rounded-full hover:bg-[#0f6b4f]/8 text-xs font-bold text-[#5c6862] dark:text-[#98a69f] tabular-nums transition-colors"
+                  className="min-h-[36px] px-3.5 rounded-full bg-[#F7F2F3]/85 dark:bg-[#201F20] hover:bg-[#F8DCDF]/60 dark:hover:bg-white/10 text-xs font-bold text-[#554245] dark:text-[#DBC0C3] tabular-nums transition-colors"
                 >
                   {formatNumber(currentPage, lang)} / {formatNumber(604, lang)}
                 </button>
@@ -1297,7 +1309,7 @@ export const MushafView: React.FC<MushafViewProps> = ({
                 type="button"
                 disabled={currentPage >= 604}
                 onClick={() => requestPageTurn(currentPage + 1, 'next')}
-                className="min-h-[44px] px-4 sm:px-5 rounded-full bg-[#0f6b4f] text-white text-xs font-semibold flex items-center gap-1.5 disabled:opacity-40 hover:bg-[#0a4e39] transition-colors"
+                className="min-h-[44px] px-4 sm:px-5 rounded-full bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29] text-xs font-bold flex items-center gap-1.5 disabled:opacity-40 hover:brightness-105 shadow-[0_8px_20px_rgba(108,21,48,0.22)] transition-all"
               >
                 <span>{lang === 'ar' ? 'التالية' : 'Next'}</span>
                 {lang === 'ar' ? <ChevronLeft className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
@@ -1307,13 +1319,13 @@ export const MushafView: React.FC<MushafViewProps> = ({
         </div>
       </article>
 
-      {/* Tidy 4-Action Mushaf Dock */}
+      {/* Tidy 4-Action Crystal Mushaf Dock */}
       {!focusMode && (
-      <div className="rounded-2xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-2 grid grid-cols-4 gap-1.5">
+      <div className="rounded-full crystal-card border border-white/90 dark:border-white/12 p-1.5 grid grid-cols-4 gap-1.5 shadow-[0_16px_40px_rgba(108,21,48,0.1)]">
         <button
           type="button"
           onClick={() => setJumpOpen(true)}
-          className="min-h-[42px] px-2 rounded-xl bg-[#0f6b4f] text-white text-xs font-semibold flex items-center justify-center gap-1.5 hover:bg-[#0a4e39] truncate"
+          className="min-h-[42px] px-2 rounded-full bg-[#276866] dark:bg-[#93D2CF] text-white dark:text-[#003736] text-xs font-bold flex items-center justify-center gap-1.5 hover:brightness-105 truncate shadow-xs"
         >
           <Compass className="w-4 h-4 shrink-0" />
           <span className="truncate">{lang === 'ar' ? 'الفهرس' : 'Index'}</span>
@@ -1323,10 +1335,10 @@ export const MushafView: React.FC<MushafViewProps> = ({
           type="button"
           onClick={() => setTafsirOpen((v) => !v)}
           aria-expanded={tafsirOpen}
-          className={`min-h-[42px] px-2 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors truncate ${
+          className={`min-h-[42px] px-2 rounded-full text-xs font-bold flex items-center justify-center gap-1.5 transition-colors truncate ${
             tafsirOpen
-              ? 'bg-[#0f6b4f] border-[#0f6b4f] text-white'
-              : 'border-[#0f6b4f]/20 hover:border-[#0f6b4f] text-[#0f6b4f] dark:text-[#c9a44c]'
+              ? 'bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29] shadow-xs'
+              : 'bg-[#F7F2F3]/90 dark:bg-white/8 text-[#6C1530] dark:text-[#FFB2BF] hover:bg-[#F8DCDF]/65 dark:hover:bg-white/12'
           }`}
         >
           <BookOpen className="w-4 h-4 shrink-0" />
@@ -1337,7 +1349,7 @@ export const MushafView: React.FC<MushafViewProps> = ({
           type="button"
           onClick={() => onPlaySurahFromMushaf(primarySurahId)}
           title={activeReciterName || undefined}
-          className="min-h-[42px] px-2 rounded-xl border border-[#c9a44c]/55 bg-[#c9a44c]/12 text-[#17211d] dark:text-[#ede7da] text-xs font-semibold flex items-center justify-center gap-1.5 hover:bg-[#c9a44c]/25 truncate"
+          className="min-h-[42px] px-2 rounded-full bg-[#F8DCDF]/70 dark:bg-[#8A2D46]/35 text-[#6C1530] dark:text-[#FFB2BF] text-xs font-bold flex items-center justify-center gap-1.5 hover:bg-[#F8DCDF] dark:hover:bg-[#8A2D46]/50 truncate transition-colors"
         >
           {activeReciterId || activeReciterName ? (
             <ReciterAvatar
@@ -1347,7 +1359,7 @@ export const MushafView: React.FC<MushafViewProps> = ({
               className="w-6 h-6 shrink-0"
             />
           ) : (
-            <Headphones className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c] shrink-0" />
+            <Headphones className="w-4 h-4 shrink-0" />
           )}
           <span className="truncate">{lang === 'ar' ? 'استماع' : 'Listen'}</span>
         </button>
@@ -1356,10 +1368,10 @@ export const MushafView: React.FC<MushafViewProps> = ({
           type="button"
           onClick={() => setControlsOpen((o) => !o)}
           aria-expanded={controlsOpen}
-          className={`min-h-[42px] px-2 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors truncate ${
+          className={`min-h-[42px] px-2 rounded-full text-xs font-bold flex items-center justify-center gap-1.5 transition-colors truncate ${
             controlsOpen
-              ? 'bg-[#0f6b4f]/12 border-[#0f6b4f] text-[#0f6b4f] dark:text-[#c9a44c]'
-              : 'border-[#0f6b4f]/20 hover:border-[#0f6b4f]'
+              ? 'bg-[#AEEEEB] dark:bg-[#00504E] text-[#2E6E6C] dark:text-[#93D2CF]'
+              : 'bg-[#F7F2F3]/90 dark:bg-white/8 text-[#554245] dark:text-[#DBC0C3] hover:bg-[#F8DCDF]/50 dark:hover:bg-white/12'
           }`}
         >
           <SlidersHorizontal className="w-4 h-4 shrink-0" />
@@ -1372,24 +1384,24 @@ export const MushafView: React.FC<MushafViewProps> = ({
       {tafsirOpen && (
         <section
           aria-label={copy.tafsir}
-          className="rounded-3xl crystal-card border border-[#0f6b4f]/20 dark:border-[#c9a44c]/30 p-5 sm:p-6 space-y-4"
+          className="rounded-3xl crystal-card border border-white/90 dark:border-white/12 p-5 sm:p-6 space-y-4 shadow-[0_20px_50px_-12px_rgba(108,21,48,0.12)]"
         >
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">
               {!tafsirIconSlot.hidden && (
-                <span className="w-10 h-10 rounded-full bg-[#fdfaf3] border border-[#c9a44c]/50 p-1.5 flex items-center justify-center shrink-0 shadow-xs">
+                <span className="w-10 h-10 rounded-full bg-[#F8DCDF]/80 dark:bg-[#8A2D46]/40 border border-white/80 dark:border-white/15 p-1.5 flex items-center justify-center shrink-0 shadow-xs">
                   {tafsirIconSlot.src ? (
                     <img src={tafsirIconSlot.src} alt="" referrerPolicy="no-referrer" className="w-full h-full object-contain" />
                   ) : (
-                    <BookOpen className="w-5 h-5 text-[#0f6b4f] dark:text-[#c9a44c]" />
+                    <BookOpen className="w-5 h-5 text-[#6C1530] dark:text-[#FFB2BF]" />
                   )}
                 </span>
               )}
               <div>
-                <h2 className="text-base font-bold text-[#0f6b4f] dark:text-[#c9a44c]">
+                <h2 className="text-base font-bold text-[#6C1530] dark:text-[#FFB2BF]">
                   {tafsirSlug === 'saadi' ? copy.tafsirSaadi : copy.tafsirMuyassar}
                 </h2>
-                <p className="text-xs text-[#5c6862] dark:text-[#98a69f]">
+                <p className="text-xs text-[#554245] dark:text-[#DBC0C3]">
                   {lang === 'ar'
                     ? 'اختر الآية ونوع التفسير لقراءة المعنى بوضوح'
                     : 'Select any verse from this page and switch between Tafsir sources'}
@@ -1397,12 +1409,14 @@ export const MushafView: React.FC<MushafViewProps> = ({
               </div>
             </div>
 
-            <div className="flex p-1 rounded-full bg-[#f7f3ea] dark:bg-[#0b1411] border border-[#0f6b4f]/15">
+            <div className="flex p-1 rounded-full bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/40 dark:border-white/10">
               <button
                 type="button"
                 onClick={() => setTafsirSlug('muyassar')}
                 className={`min-h-[38px] px-4 rounded-full text-xs font-bold transition-colors ${
-                  tafsirSlug === 'muyassar' ? 'bg-[#0f6b4f] text-white' : 'text-[#5c6862] dark:text-[#98a69f]'
+                  tafsirSlug === 'muyassar'
+                    ? 'bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29]'
+                    : 'text-[#554245] dark:text-[#DBC0C3]'
                 }`}
               >
                 {copy.tafsirMuyassar}
@@ -1411,7 +1425,9 @@ export const MushafView: React.FC<MushafViewProps> = ({
                 type="button"
                 onClick={() => setTafsirSlug('saadi')}
                 className={`min-h-[38px] px-4 rounded-full text-xs font-bold transition-colors ${
-                  tafsirSlug === 'saadi' ? 'bg-[#0f6b4f] text-white' : 'text-[#5c6862] dark:text-[#98a69f]'
+                  tafsirSlug === 'saadi'
+                    ? 'bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29]'
+                    : 'text-[#554245] dark:text-[#DBC0C3]'
                 }`}
               >
                 {copy.tafsirSaadi}
@@ -1421,14 +1437,14 @@ export const MushafView: React.FC<MushafViewProps> = ({
 
           {verses.length > 0 && (
             <div className="flex flex-wrap items-center gap-2">
-              <label htmlFor="tafsir-verse-select" className="text-xs font-bold text-[#5c6862] dark:text-[#98a69f]">
+              <label htmlFor="tafsir-verse-select" className="text-xs font-bold text-[#554245] dark:text-[#DBC0C3]">
                 {lang === 'ar' ? 'الآية:' : 'Verse:'}
               </label>
               <select
                 id="tafsir-verse-select"
                 value={tafsirVerseKey || verses[0]?.verse_key || ''}
                 onChange={(e) => setTafsirVerseKey(e.target.value)}
-                className="min-h-[40px] px-3.5 rounded-full bg-[#f7f3ea] dark:bg-[#0b1411] border border-[#0f6b4f]/20 text-xs font-semibold max-w-full"
+                className="min-h-[40px] px-3.5 rounded-full bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/55 dark:border-white/12 text-xs font-semibold text-[#1C1B1C] dark:text-[#E6E1E2] max-w-full"
               >
                 {verses.map((v) => {
                   const sId = Number(v.verse_key.split(':')[0]);
@@ -1444,38 +1460,38 @@ export const MushafView: React.FC<MushafViewProps> = ({
           )}
 
           {activeTafsirVerse && (
-            <p className="font-quran text-xl leading-[2.05] px-4 py-3 rounded-2xl bg-[#f7f3ea]/85 dark:bg-[#0b1411]/85 border border-[#c9a44c]/30" dir="rtl">
+            <p className="font-quran text-xl leading-[2.05] px-4 py-3 rounded-2xl bg-[#F7F2F3]/90 dark:bg-[#201F20]/90 border border-[#DBC0C3]/40 dark:border-white/10 text-[#1C1B1C] dark:text-[#E6E1E2]" dir="rtl">
               {activeTafsirVerse.text_uthmani}{' '}
-              <span className="text-sm font-ui font-bold text-[#0f6b4f] dark:text-[#c9a44c]">
+              <span className="text-sm font-ui font-bold text-[#6C1530] dark:text-[#FFB2BF]">
                 ({formatNumber(activeTafsirVerse.verse_number, lang)})
               </span>
             </p>
           )}
 
-          <div className="rounded-2xl bg-[#f7f3ea] dark:bg-[#0b1411] border border-[#0f6b4f]/15 p-4 sm:p-5 space-y-2 min-h-[110px]">
-            <p className="text-xs font-bold text-[#0f6b4f] dark:text-[#c9a44c]">
+          <div className="rounded-2xl bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/40 dark:border-white/10 p-4 sm:p-5 space-y-2 min-h-[110px]">
+            <p className="text-xs font-bold text-[#276866] dark:text-[#93D2CF]">
               {tafsirContent?.resourceName || (tafsirSlug === 'saadi' ? copy.tafsirSaadi : copy.tafsirMuyassar)}
             </p>
             {loadingTafsir ? (
-              <div className="flex items-center gap-2.5 text-xs text-[#5c6862] dark:text-[#98a69f] py-3">
-                <Loader2 className="w-4 h-4 animate-spin text-[#0f6b4f] dark:text-[#c9a44c]" />
+              <div className="flex items-center gap-2.5 text-xs text-[#554245] dark:text-[#DBC0C3] py-3">
+                <Loader2 className="w-4 h-4 animate-spin text-[#6C1530] dark:text-[#FFB2BF]" />
                 <span>{lang === 'ar' ? 'جارٍ تحميل التفسير...' : 'Loading Tafsir...'}</span>
               </div>
             ) : tafsirError ? (
               <div className="flex flex-wrap items-center justify-between gap-2 py-2" role="alert">
-                <span className="text-xs text-red-600 dark:text-red-400">
+                <span className="text-xs text-[#BA1A1A] dark:text-[#FFB4AB]">
                   {lang === 'ar' ? 'تعذر تحميل التفسير حالياً.' : 'Unable to load Tafsir right now.'}
                 </span>
                 <button
                   type="button"
                   onClick={() => setTafsirRetryTick((n) => n + 1)}
-                  className="min-h-[38px] px-4 rounded-full bg-[#0f6b4f] text-white text-xs font-semibold hover:bg-[#0a4e39]"
+                  className="min-h-[38px] px-4 rounded-full bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29] text-xs font-bold hover:brightness-105"
                 >
                   {lang === 'ar' ? 'إعادة المحاولة' : 'Retry'}
                 </button>
               </div>
             ) : (
-              <p className="text-sm sm:text-base leading-[1.95] text-[#17211d] dark:text-[#ede7da]">
+              <p className="text-sm sm:text-base leading-[1.95] text-[#1C1B1C] dark:text-[#E6E1E2]">
                 {tafsirContent?.text || (lang === 'ar' ? 'اختر آية لعرض تفسيرها.' : 'Select a verse to read Tafsir.')}
               </p>
             )}
@@ -1485,14 +1501,16 @@ export const MushafView: React.FC<MushafViewProps> = ({
 
       {/* Display & Comfortable Reading Settings */}
       {controlsOpen && (
-        <div className="rounded-2xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-4 space-y-3">
+        <div className="rounded-3xl crystal-card border border-white/90 dark:border-white/12 p-4 space-y-3 shadow-[0_16px_40px_rgba(108,21,48,0.1)]">
           <div className="flex flex-wrap items-center justify-between gap-2.5">
-            <div className="flex p-1 rounded-full bg-[#f7f3ea] dark:bg-[#0b1411]">
+            <div className="flex p-1 rounded-full bg-[#F7F2F3] dark:bg-[#201F20]">
               <button
                 type="button"
                 onClick={() => setViewMode('page')}
-                className={`px-3.5 py-1.5 rounded-full text-xs font-semibold ${
-                  viewMode === 'page' ? 'bg-[#0f6b4f] text-white' : 'text-[#5c6862] dark:text-[#98a69f]'
+                className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition-colors ${
+                  viewMode === 'page'
+                    ? 'bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29]'
+                    : 'text-[#554245] dark:text-[#DBC0C3]'
                 }`}
               >
                 {copy.mushafPageMode}
@@ -1500,8 +1518,10 @@ export const MushafView: React.FC<MushafViewProps> = ({
               <button
                 type="button"
                 onClick={() => setViewMode('verse')}
-                className={`px-3.5 py-1.5 rounded-full text-xs font-semibold ${
-                  viewMode === 'verse' ? 'bg-[#0f6b4f] text-white' : 'text-[#5c6862] dark:text-[#98a69f]'
+                className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition-colors ${
+                  viewMode === 'verse'
+                    ? 'bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29]'
+                    : 'text-[#554245] dark:text-[#DBC0C3]'
                 }`}
               >
                 {copy.mushafVerseMode}
@@ -1512,18 +1532,18 @@ export const MushafView: React.FC<MushafViewProps> = ({
               <button
                 type="button"
                 onClick={() => setTajweed(!tajweed)}
-                className={`min-h-[40px] px-3.5 rounded-full border text-xs font-semibold flex items-center gap-1.5 ${
+                className={`min-h-[40px] px-3.5 rounded-full border text-xs font-bold flex items-center gap-1.5 transition-colors ${
                   tajweed
-                    ? 'border-[#c9a44c] bg-[#c9a44c]/15 text-[#8a681c] dark:text-[#d8b55f]'
-                    : 'border-[#0f6b4f]/20 text-[#5c6862]'
+                    ? 'border-[#276866]/25 dark:border-[#93D2CF]/25 bg-[#AEEEEB] dark:bg-[#00504E] text-[#2E6E6C] dark:text-[#93D2CF]'
+                    : 'border-[#DBC0C3]/55 dark:border-white/15 bg-white/80 dark:bg-[#201F20] text-[#554245] dark:text-[#DBC0C3]'
                 }`}
               >
                 <Sparkles className="w-3.5 h-3.5" />
                 <span>{copy.tajweedColors}</span>
               </button>
 
-              <div className="flex items-center gap-1 border border-[#0f6b4f]/20 dark:border-[#c9a44c]/20 rounded-full p-1 bg-[#f7f3ea] dark:bg-[#0b1411]">
-                <span className="text-[11px] font-semibold text-[#5c6862] dark:text-[#98a69f] px-2">
+              <div className="flex items-center gap-1 border border-[#DBC0C3]/50 dark:border-white/12 rounded-full p-1 bg-[#F7F2F3] dark:bg-[#201F20]">
+                <span className="text-[11px] font-semibold text-[#554245] dark:text-[#DBC0C3] px-2">
                   {lang === 'ar' ? 'الورق' : 'Paper'}
                 </span>
                 {(
@@ -1537,10 +1557,10 @@ export const MushafView: React.FC<MushafViewProps> = ({
                     key={tone.id}
                     type="button"
                     onClick={() => updatePaperTone(tone.id)}
-                    className={`px-2.5 py-1 rounded-full text-[11px] font-semibold transition-colors ${
+                    className={`px-2.5 py-1 rounded-full text-[11px] font-bold transition-colors ${
                       paperTone === tone.id
-                        ? 'bg-[#0f6b4f] text-white'
-                        : 'text-[#5c6862] dark:text-[#98a69f]'
+                        ? 'bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29]'
+                        : 'text-[#554245] dark:text-[#DBC0C3]'
                     }`}
                   >
                     {lang === 'ar' ? tone.labelAr : tone.labelEn}
@@ -1552,41 +1572,41 @@ export const MushafView: React.FC<MushafViewProps> = ({
                 <button
                   type="button"
                   onClick={onToggleTheme}
-                  className="min-h-[40px] px-3.5 rounded-full border border-[#0f6b4f]/20 text-xs font-semibold flex items-center gap-1.5 hover:bg-[#0f6b4f]/8"
+                  className="min-h-[40px] px-3.5 rounded-full border border-[#DBC0C3]/55 dark:border-white/15 bg-white/85 dark:bg-[#201F20] text-[#1C1B1C] dark:text-[#E6E1E2] text-xs font-bold flex items-center gap-1.5 hover:bg-[#F7F2F3] dark:hover:bg-white/10"
                 >
                   {theme === 'light' ? (
-                    <Moon className="w-3.5 h-3.5 text-[#0f6b4f]" />
+                    <Moon className="w-3.5 h-3.5 text-[#6C1530]" />
                   ) : (
-                    <Sun className="w-3.5 h-3.5 text-[#c9a44c]" />
+                    <Sun className="w-3.5 h-3.5 text-[#FFB2BF]" />
                   )}
                   <span>{theme === 'light' ? copy.darkMode : copy.lightMode}</span>
                 </button>
               )}
 
               {/* Font size stepper */}
-              <div className="flex items-center gap-1 border border-[#0f6b4f]/20 dark:border-[#c9a44c]/20 rounded-full px-1.5 py-1 bg-[#f7f3ea] dark:bg-[#0b1411]">
+              <div className="flex items-center gap-1 border border-[#DBC0C3]/50 dark:border-white/12 rounded-full px-1.5 py-1 bg-[#F7F2F3] dark:bg-[#201F20]">
                 <button
                   type="button"
                   aria-label={lang === 'ar' ? 'تصغير الخط' : 'Decrease font'}
                   onClick={() => updateFontSize(fontSize - 2)}
-                  className="w-8 h-8 rounded-full flex items-center justify-center hover:bg-[#0f6b4f]/10"
+                  className="w-8 h-8 rounded-full flex items-center justify-center hover:bg-[#F8DCDF]/60 dark:hover:bg-white/10"
                 >
                   <Minus className="w-3.5 h-3.5" />
                 </button>
-                <span className="text-xs font-semibold w-7 text-center tabular-nums">{fontSize}</span>
+                <span className="text-xs font-bold w-7 text-center tabular-nums text-[#1C1B1C] dark:text-[#E6E1E2]">{fontSize}</span>
                 <button
                   type="button"
                   aria-label={lang === 'ar' ? 'تكبير الخط' : 'Increase font'}
                   onClick={() => updateFontSize(fontSize + 2)}
-                  className="w-8 h-8 rounded-full flex items-center justify-center hover:bg-[#0f6b4f]/10"
+                  className="w-8 h-8 rounded-full flex items-center justify-center hover:bg-[#F8DCDF]/60 dark:hover:bg-white/10"
                 >
                   <Plus className="w-3.5 h-3.5" />
                 </button>
               </div>
 
               {/* Line spacing control */}
-              <div className="flex items-center gap-1 border border-[#0f6b4f]/20 dark:border-[#c9a44c]/20 rounded-full p-1 bg-[#f7f3ea] dark:bg-[#0b1411]">
-                <span className="text-[11px] font-semibold text-[#5c6862] dark:text-[#98a69f] px-2">
+              <div className="flex items-center gap-1 border border-[#DBC0C3]/50 dark:border-white/12 rounded-full p-1 bg-[#F7F2F3] dark:bg-[#201F20]">
+                <span className="text-[11px] font-semibold text-[#554245] dark:text-[#DBC0C3] px-2">
                   {lang === 'ar' ? 'التباعد' : 'Spacing'}
                 </span>
                 {(
@@ -1600,10 +1620,10 @@ export const MushafView: React.FC<MushafViewProps> = ({
                     key={opt.val}
                     type="button"
                     onClick={() => setLineSpacing(opt.val)}
-                    className={`px-2.5 py-1 rounded-full text-[11px] font-semibold transition-colors ${
+                    className={`px-2.5 py-1 rounded-full text-[11px] font-bold transition-colors ${
                       lineSpacing === opt.val
-                        ? 'bg-[#0f6b4f] text-white'
-                        : 'text-[#5c6862] dark:text-[#98a69f]'
+                        ? 'bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29]'
+                        : 'text-[#554245] dark:text-[#DBC0C3]'
                     }`}
                   >
                     {lang === 'ar' ? opt.labelAr : opt.labelEn}
@@ -1612,8 +1632,8 @@ export const MushafView: React.FC<MushafViewProps> = ({
               </div>
 
               {lang === 'ar' && (
-                <div className="flex items-center gap-1 border border-[#0f6b4f]/20 dark:border-[#c9a44c]/20 rounded-full p-1 bg-[#f7f3ea] dark:bg-[#0b1411]">
-                  <span className="text-[11px] font-semibold text-[#5c6862] dark:text-[#98a69f] px-2">
+                <div className="flex items-center gap-1 border border-[#DBC0C3]/50 dark:border-white/12 rounded-full p-1 bg-[#F7F2F3] dark:bg-[#201F20]">
+                  <span className="text-[11px] font-semibold text-[#554245] dark:text-[#DBC0C3] px-2">
                     التقليب باللمس
                   </span>
                   {(
@@ -1626,10 +1646,10 @@ export const MushafView: React.FC<MushafViewProps> = ({
                       key={opt.id}
                       type="button"
                       onClick={() => updateSwipeMode(opt.id)}
-                      className={`px-2.5 py-1 rounded-full text-[11px] font-semibold transition-colors ${
+                      className={`px-2.5 py-1 rounded-full text-[11px] font-bold transition-colors ${
                         swipeMode === opt.id
-                          ? 'bg-[#0f6b4f] text-white'
-                          : 'text-[#5c6862] dark:text-[#98a69f]'
+                          ? 'bg-[#276866] dark:bg-[#93D2CF] text-white dark:text-[#003736]'
+                          : 'text-[#554245] dark:text-[#DBC0C3]'
                       }`}
                     >
                       {opt.label}
@@ -1641,9 +1661,9 @@ export const MushafView: React.FC<MushafViewProps> = ({
           </div>
 
           {tajweed && (
-            <div className="pt-2 border-t border-[#0f6b4f]/10 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-[11px] text-[#5c6862] dark:text-[#98a69f]">
+            <div className="pt-2 border-t border-[#DBC0C3]/35 dark:border-white/10 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-[11px] text-[#554245] dark:text-[#DBC0C3]">
               <span>
-                <span className="font-bold text-[#0f6b4f] dark:text-[#34d399]">●</span>{' '}
+                <span className="font-bold text-[#005C26] dark:text-[#83D38F]">●</span>{' '}
                 {lang === 'ar' ? 'إخفاء وغنة' : 'Ikhafa / Ghunnah'}
               </span>
               <span>
@@ -1673,33 +1693,35 @@ export const MushafView: React.FC<MushafViewProps> = ({
           role="dialog"
           aria-modal="true"
           aria-label={copy.jumpTo}
-          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-[#1C1B1C]/50 backdrop-blur-sm flex items-center justify-center p-4"
         >
-          <div className="w-full max-w-lg max-h-[82vh] flex flex-col rounded-3xl crystal-card border border-[#0f6b4f]/20 dark:border-[#c9a44c]/25 p-5 space-y-4">
+          <div className="w-full max-w-lg max-h-[82vh] flex flex-col rounded-3xl bg-[#FDF8F9]/96 dark:bg-[#1C1B1C]/96 backdrop-blur-2xl border border-white/90 dark:border-white/12 p-5 space-y-4 shadow-[0_24px_60px_rgba(108,21,48,0.2)]">
             <div className="flex items-center justify-between">
-              <h3 className="font-bold text-base flex items-center gap-2.5">
-                <span className="w-8 h-8 rounded-full bg-[#0f6b4f]/12 flex items-center justify-center">
-                  <BookOpen className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c]" />
+              <h3 className="font-bold text-base text-[#1C1B1C] dark:text-[#E6E1E2] flex items-center gap-2.5">
+                <span className="w-8 h-8 rounded-full bg-[#F8DCDF] dark:bg-[#8A2D46]/40 flex items-center justify-center">
+                  <BookOpen className="w-4 h-4 text-[#6C1530] dark:text-[#FFB2BF]" />
                 </span>
                 <span>{copy.jumpTo}</span>
               </h3>
               <button
                 type="button"
                 onClick={() => setJumpOpen(false)}
-                className="min-h-[36px] px-4 py-1.5 rounded-full text-xs font-semibold bg-[#f7f3ea] dark:bg-[#0b1411]"
+                className="min-h-[36px] px-4 py-1.5 rounded-full text-xs font-bold bg-[#F7F2F3] dark:bg-[#201F20] text-[#554245] dark:text-[#DBC0C3]"
               >
                 {lang === 'ar' ? 'إغلاق' : 'Close'}
               </button>
             </div>
 
-            <div className="grid grid-cols-3 gap-1 p-1 rounded-full bg-[#f7f3ea] dark:bg-[#0b1411]">
+            <div className="grid grid-cols-3 gap-1 p-1 rounded-full bg-[#F7F2F3] dark:bg-[#201F20]">
               {(['surah', 'juz', 'page'] as const).map((tab) => (
                 <button
                   key={tab}
                   type="button"
                   onClick={() => setJumpTab(tab)}
-                  className={`min-h-[38px] rounded-full text-xs font-semibold transition-colors ${
-                    jumpTab === tab ? 'bg-[#0f6b4f] text-white' : 'text-[#5c6862]'
+                  className={`min-h-[38px] rounded-full text-xs font-bold transition-colors ${
+                    jumpTab === tab
+                      ? 'bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29]'
+                      : 'text-[#554245] dark:text-[#DBC0C3]'
                   }`}
                 >
                   {tab === 'surah' ? copy.surahsTab : tab === 'juz' ? copy.juzsTab : copy.pagesTab}
@@ -1715,7 +1737,7 @@ export const MushafView: React.FC<MushafViewProps> = ({
                     value={surahFilter}
                     onChange={(e) => setSurahFilter(e.target.value)}
                     placeholder={lang === 'ar' ? 'ابحث باسم السورة أو رقمها...' : 'Filter by surah name or number...'}
-                    className="flex-1 min-w-[160px] min-h-[42px] px-3.5 rounded-xl bg-[#f7f3ea] dark:bg-[#0b1411] border border-[#0f6b4f]/20 text-xs"
+                    className="flex-1 min-w-[160px] min-h-[42px] px-4 rounded-full bg-white dark:bg-[#201F20] border border-[#DBC0C3]/55 dark:border-white/12 text-xs text-[#1C1B1C] dark:text-[#E6E1E2] focus:outline-none focus:border-[#6C1530]"
                   />
                   <select
                     value={surahSortMode}
@@ -1723,7 +1745,7 @@ export const MushafView: React.FC<MushafViewProps> = ({
                       setSurahSortMode(e.target.value as 'mushaf' | 'alpha' | 'longest' | 'shortest')
                     }
                     aria-label={lang === 'ar' ? 'ترتيب السور' : 'Sort surahs'}
-                    className="min-h-[42px] px-3 rounded-xl bg-[#f7f3ea] dark:bg-[#0b1411] border border-[#0f6b4f]/20 text-xs font-semibold"
+                    className="min-h-[42px] px-3.5 rounded-full bg-white dark:bg-[#201F20] border border-[#DBC0C3]/55 dark:border-white/12 text-xs font-semibold text-[#1C1B1C] dark:text-[#E6E1E2]"
                   >
                     <option value="mushaf">{lang === 'ar' ? 'ترتيب المصحف (١–١١٤)' : 'Mushaf Order (1–114)'}</option>
                     <option value="alpha">{lang === 'ar' ? 'أبجدي (أ–ي)' : 'Alphabetical'}</option>
@@ -1734,7 +1756,7 @@ export const MushafView: React.FC<MushafViewProps> = ({
                     type="button"
                     onClick={() => setSurahIndexLayout((m) => (m === 'list' ? 'cards' : 'list'))}
                     aria-label={lang === 'ar' ? 'تبديل طريقة العرض' : 'Toggle layout'}
-                    className="w-10 h-10 rounded-xl border border-[#0f6b4f]/20 bg-[#f7f3ea] dark:bg-[#0b1411] flex items-center justify-center text-[#0f6b4f] dark:text-[#c9a44c]"
+                    className="w-10 h-10 rounded-full border border-[#DBC0C3]/55 dark:border-white/12 bg-white dark:bg-[#201F20] flex items-center justify-center text-[#6C1530] dark:text-[#FFB2BF]"
                   >
                     {surahIndexLayout === 'list' ? (
                       <LayoutGrid className="w-4 h-4" />
@@ -1744,7 +1766,7 @@ export const MushafView: React.FC<MushafViewProps> = ({
                   </button>
                 </div>
 
-                {/* Filter Chips matching Revelation & Length */}
+                {/* Filter Chips */}
                 <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
                   {(
                     [
@@ -1762,8 +1784,8 @@ export const MushafView: React.FC<MushafViewProps> = ({
                       onClick={() => setSurahCategoryFilter(chip.id)}
                       className={`min-h-[34px] px-3 rounded-full text-[11px] font-bold shrink-0 transition-colors whitespace-nowrap ${
                         surahCategoryFilter === chip.id
-                          ? 'bg-[#0f6b4f] text-white'
-                          : 'bg-[#f7f3ea] dark:bg-[#0b1411] border border-[#0f6b4f]/15 text-[#5c6862] dark:text-[#98a69f]'
+                          ? 'bg-[#276866] dark:bg-[#93D2CF] text-white dark:text-[#003736]'
+                          : 'bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/45 dark:border-white/10 text-[#554245] dark:text-[#DBC0C3]'
                       }`}
                     >
                       {lang === 'ar' ? chip.ar : chip.en}
@@ -1775,7 +1797,7 @@ export const MushafView: React.FC<MushafViewProps> = ({
                   className={
                     surahIndexLayout === 'cards'
                       ? 'overflow-y-auto grid grid-cols-2 gap-2.5 max-h-[40vh] pe-1'
-                      : 'overflow-y-auto divide-y divide-[#0f6b4f]/10 max-h-[40vh]'
+                      : 'overflow-y-auto divide-y divide-[#DBC0C3]/35 dark:divide-white/10 max-h-[40vh]'
                   }
                 >
                   {filteredChapters.map((c) =>
@@ -1787,10 +1809,10 @@ export const MushafView: React.FC<MushafViewProps> = ({
                           onChangePage(c.pages[0], c.id, 1);
                           setJumpOpen(false);
                         }}
-                        className="rounded-2xl border border-[#0f6b4f]/15 bg-[#f7f3ea] dark:bg-[#0b1411] p-3 text-start hover:border-[#c9a44c] transition-colors space-y-1.5"
+                        className="rounded-2xl border border-[#DBC0C3]/45 dark:border-white/10 bg-white dark:bg-[#201F20] p-3 text-start hover:border-[#6C1530] dark:hover:border-[#FFB2BF] transition-colors space-y-1.5"
                       >
-                        <div className="flex items-center justify-between text-[11px] text-[#5c6862] dark:text-[#98a69f] tabular-nums">
-                          <span className="font-bold text-[#0f6b4f] dark:text-[#c9a44c]">
+                        <div className="flex items-center justify-between text-[11px] text-[#554245] dark:text-[#DBC0C3] tabular-nums">
+                          <span className="font-bold text-[#6C1530] dark:text-[#FFB2BF]">
                             {formatNumber(c.id, lang)}
                           </span>
                           <span>
@@ -1803,10 +1825,10 @@ export const MushafView: React.FC<MushafViewProps> = ({
                               : 'Madani'}
                           </span>
                         </div>
-                        <p className="font-quran text-xl font-bold text-[#17211d] dark:text-[#ede7da] truncate">
+                        <p className="font-quran text-xl font-bold text-[#1C1B1C] dark:text-[#E6E1E2] truncate">
                           {lang === 'ar' ? c.name_arabic : c.name_simple}
                         </p>
-                        <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f] tabular-nums">
+                        <p className="text-[11px] text-[#554245] dark:text-[#DBC0C3] tabular-nums">
                           {formatNumber(c.verses_count, lang)} {copy.ayah} · {copy.page} {formatNumber(c.pages[0], lang)}
                         </p>
                       </button>
@@ -1818,13 +1840,13 @@ export const MushafView: React.FC<MushafViewProps> = ({
                           onChangePage(c.pages[0], c.id, 1);
                           setJumpOpen(false);
                         }}
-                        className="w-full py-3 px-2 flex items-center justify-between text-start hover:bg-[#0f6b4f]/8 rounded-lg"
+                        className="w-full py-3 px-2.5 flex items-center justify-between text-start hover:bg-[#F7F2F3] dark:hover:bg-white/5 rounded-xl transition-colors"
                       >
                         <div>
-                          <p className="font-bold text-sm">
+                          <p className="font-bold text-sm text-[#1C1B1C] dark:text-[#E6E1E2]">
                             {formatNumber(c.id, lang)}. {lang === 'ar' ? c.name_arabic : c.name_simple}
                           </p>
-                          <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f] tabular-nums">
+                          <p className="text-[11px] text-[#554245] dark:text-[#DBC0C3] tabular-nums">
                             {c.revelation_place === 'makkah'
                               ? lang === 'ar'
                                 ? 'مكية'
@@ -1835,7 +1857,7 @@ export const MushafView: React.FC<MushafViewProps> = ({
                             · {formatNumber(c.verses_count, lang)} {copy.ayah} · {copy.page} {formatNumber(c.pages[0], lang)}
                           </p>
                         </div>
-                        <span className="font-quran text-lg text-[#0f6b4f] dark:text-[#c9a44c]">{c.name_arabic}</span>
+                        <span className="font-quran text-lg text-[#6C1530] dark:text-[#FFB2BF]">{c.name_arabic}</span>
                       </button>
                     )
                   )}
@@ -1853,7 +1875,7 @@ export const MushafView: React.FC<MushafViewProps> = ({
                         setJumpOpen(false);
                       }
                     }}
-                    className="w-full min-h-[44px] rounded-2xl bg-[#c9a44c] text-[#17211d] text-xs font-bold flex items-center justify-center gap-2 hover:brightness-105 transition-all"
+                    className="w-full min-h-[44px] rounded-full bg-[#AEEEEB] dark:bg-[#00504E] text-[#2E6E6C] dark:text-[#93D2CF] text-xs font-bold flex items-center justify-center gap-2 hover:brightness-95 transition-all"
                   >
                     <Shuffle className="w-4 h-4" />
                     <span>{lang === 'ar' ? 'تشغيل عشوائي لكامل المصحف' : 'Shuffle Play Entire Quran'}</span>
@@ -1872,12 +1894,12 @@ export const MushafView: React.FC<MushafViewProps> = ({
                       onChangePage(startPage);
                       setJumpOpen(false);
                     }}
-                    className="p-3 rounded-xl border border-[#0f6b4f]/15 bg-[#f7f3ea] dark:bg-[#0b1411] hover:border-[#0f6b4f] text-center"
+                    className="p-3 rounded-2xl border border-[#DBC0C3]/45 dark:border-white/10 bg-white dark:bg-[#201F20] hover:border-[#6C1530] dark:hover:border-[#FFB2BF] text-center transition-colors"
                   >
-                    <p className="font-bold text-xs">
+                    <p className="font-bold text-xs text-[#1C1B1C] dark:text-[#E6E1E2]">
                       {copy.juz} {formatNumber(i + 1, lang)}
                     </p>
-                    <p className="text-[11px] text-[#5c6862] tabular-nums">
+                    <p className="text-[11px] text-[#554245] dark:text-[#DBC0C3] tabular-nums">
                       {copy.page} {formatNumber(startPage, lang)}
                     </p>
                   </button>
@@ -1901,11 +1923,11 @@ export const MushafView: React.FC<MushafViewProps> = ({
                   max={604}
                   value={pageInput}
                   onChange={(e) => setPageInput(e.target.value)}
-                  className="w-full min-h-[46px] px-4 rounded-xl bg-[#f7f3ea] dark:bg-[#0b1411] border border-[#0f6b4f]/20 text-sm tabular-nums"
+                  className="w-full min-h-[46px] px-4 rounded-full bg-white dark:bg-[#201F20] border border-[#DBC0C3]/55 dark:border-white/12 text-sm text-[#1C1B1C] dark:text-[#E6E1E2] tabular-nums focus:outline-none focus:border-[#6C1530]"
                 />
                 <button
                   type="submit"
-                  className="w-full min-h-[44px] rounded-xl bg-[#0f6b4f] text-white text-sm font-semibold"
+                  className="w-full min-h-[44px] rounded-full bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29] text-sm font-bold"
                 >
                   {lang === 'ar' ? 'انتقال إلى الصفحة' : 'Go to Page'}
                 </button>

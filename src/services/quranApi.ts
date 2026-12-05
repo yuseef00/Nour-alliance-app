@@ -295,6 +295,38 @@ export async function downloadMushafRangeOffline(
   return { downloaded: completed, total };
 }
 
+const chapterVersesMemoryCache = new Map<number, Verse[]>();
+
+export async function fetchAllChapterVersesFromBundle(chapterId: number): Promise<Verse[]> {
+  const safeId = Math.max(1, Math.min(114, chapterId));
+  const mem = chapterVersesMemoryCache.get(safeId);
+  if (mem && mem.length > 0) return mem;
+
+  const pages = await loadBundledMushafPages();
+  if (pages) {
+    const allSurahVerses: Verse[] = [];
+    const prefix = `${safeId}:`;
+    for (let p = 1; p <= 604; p++) {
+      const list = pages[String(p)];
+      if (!list) continue;
+      for (const v of list) {
+        if (v.verse_key.startsWith(prefix)) allSurahVerses.push(v);
+      }
+    }
+    if (allSurahVerses.length > 0) {
+      allSurahVerses.sort((a, b) => a.verse_number - b.verse_number);
+      chapterVersesMemoryCache.set(safeId, allSurahVerses);
+      return allSurahVerses;
+    }
+  }
+
+  const fallback = await fetchVersesByChapter(safeId, 1, 300);
+  if (fallback.verses.length > 0) {
+    chapterVersesMemoryCache.set(safeId, fallback.verses);
+  }
+  return fallback.verses;
+}
+
 export async function fetchVersesByChapter(chapterId: number, page = 1, perPage = 50): Promise<{ verses: Verse[]; totalPages: number }> {
   const cacheKey = `chapter_${chapterId}_p${page}_pp${perPage}`;
   const cached = await readCache<{ verses: Verse[]; totalPages: number }>(cacheKey);

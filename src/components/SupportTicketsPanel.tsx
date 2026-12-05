@@ -115,18 +115,18 @@ export function getTicketStatusMeta(
   if (status === 'answered') {
     return {
       label: lang === 'ar' ? 'تم رد الإدارة' : 'Answered',
-      className: 'bg-[#0f6b4f]/14 text-[#0f6b4f] dark:text-[#34d399] border-[#0f6b4f]/30',
+      className: 'bg-[#AEEEEB]/75 dark:bg-[#00504E]/60 text-[#2E6E6C] dark:text-[#93D2CF] border-[#276866]/25',
     };
   }
   if (status === 'closed') {
     return {
       label: lang === 'ar' ? 'مغلقة' : 'Closed',
-      className: 'bg-neutral-500/15 text-[#5c6862] dark:text-[#98a69f] border-neutral-500/30',
+      className: 'bg-[#F7F2F3] dark:bg-[#201F20] text-[#554245] dark:text-[#DBC0C3] border-[#DBC0C3]/45 dark:border-white/15',
     };
   }
   return {
     label: lang === 'ar' ? 'مفتوحة' : 'Open',
-    className: 'bg-[#c9a44c]/18 text-[#9a7622] dark:text-[#e6c773] border-[#c9a44c]/40',
+    className: 'bg-[#F8DCDF]/85 dark:bg-[#8A2D46]/45 text-[#6C1530] dark:text-[#FFB2BF] border-[#6C1530]/25 dark:border-[#FFB2BF]/30',
   };
 }
 
@@ -321,16 +321,16 @@ export const SupportTicketsPanel: React.FC<SupportTicketsPanelProps> = ({
 
   if (!isVerifiedUser) {
     return (
-      <div className="crystal-card rounded-3xl border border-[#c9a44c]/35 overflow-hidden">
-        <div className="hero-emerald-surface text-[#f7f3ea] p-6 sm:p-8 text-center space-y-4">
-          <div className="w-14 h-14 mx-auto rounded-2xl bg-white/12 border border-[#c9a44c]/55 flex items-center justify-center shadow-lg">
-            <LifeBuoy className="w-7 h-7 text-[#c9a44c]" />
+      <div className="crystal-card rounded-3xl border border-white/90 dark:border-white/12 overflow-hidden shadow-[0_20px_50px_-16px_rgba(108,21,48,0.16)]">
+        <div className="bg-[#6C1530] dark:bg-[#8A2D46] text-white p-6 sm:p-8 text-center space-y-4">
+          <div className="w-14 h-14 mx-auto rounded-full bg-white/15 border border-white/25 flex items-center justify-center shadow-lg">
+            <LifeBuoy className="w-7 h-7 text-[#FFA8B9]" />
           </div>
           <div className="space-y-2 max-w-md mx-auto">
             <h3 className="text-lg font-bold text-balance">
               {isAr ? 'مركز مساعدة نور والتواصل المباشر' : 'Nour Direct Support Desk'}
             </h3>
-            <p className="text-xs sm:text-sm text-[#f7f3ea]/85 leading-relaxed">
+            <p className="text-xs sm:text-sm text-[#FFA8B9] leading-relaxed">
               {profile.isGuest
                 ? isAr
                   ? 'سجّل الدخول بحسابك أو بحساب Google لفتح تذاكر الدعم ومتابعة ردود الإدارة في محادثة فورية وبخصوصية تامة.'
@@ -344,7 +344,7 @@ export const SupportTicketsPanel: React.FC<SupportTicketsPanelProps> = ({
             <button
               type="button"
               onClick={onRequestSignIn}
-              className="min-h-[46px] px-6 rounded-full bg-gradient-to-r from-[#f2dc9b] to-[#c9a44c] text-[#11221b] text-xs sm:text-sm font-bold hover:brightness-105 transition-all shadow-md"
+              className="min-h-[46px] px-6 rounded-full bg-white text-[#6C1530] text-xs sm:text-sm font-bold hover:bg-[#F8DCDF] transition-colors shadow-md"
             >
               {isAr ? 'تسجيل الدخول / إنشاء حساب' : 'Sign In / Create Account'}
             </button>
@@ -356,23 +356,23 @@ export const SupportTicketsPanel: React.FC<SupportTicketsPanelProps> = ({
 
   return (
     <div className="space-y-4">
-      {/* Sanctuary Support Desk Header */}
-      <div className="rounded-3xl hero-emerald-surface text-[#f7f3ea] border border-[#c9a44c]/45 p-5 sm:p-6 flex flex-wrap items-center justify-between gap-4 shadow-md">
+      {/* Pomegranate Crystal Support Desk Hero Header */}
+      <div className="rounded-3xl bg-[#6C1530] dark:bg-[#8A2D46] text-white border border-white/20 p-5 sm:p-6 flex flex-wrap items-center justify-between gap-4 shadow-[0_18px_44px_-14px_rgba(108,21,48,0.45)]">
         <div className="flex items-start gap-3.5 min-w-0">
-          <div className="w-12 h-12 rounded-2xl bg-white/12 border border-[#c9a44c]/55 flex items-center justify-center shrink-0">
-            <LifeBuoy className="w-6 h-6 text-[#c9a44c]" />
+          <div className="w-12 h-12 rounded-full bg-white/15 border border-white/25 flex items-center justify-center shrink-0">
+            <LifeBuoy className="w-6 h-6 text-[#FFA8B9]" />
           </div>
           <div className="min-w-0 space-y-1">
             <h3 className="text-base sm:text-lg font-bold truncate">
               {isAr ? 'مركز دعم نور المباشر' : 'Nour Direct Support Desk'}
             </h3>
-            <p className="text-xs text-[#f7f3ea]/80">
+            <p className="text-xs text-white/85">
               {isAr
                 ? 'تواصل مباشرة مع مشرفي تطبيق نور لحل المشاكل وتقديم المقترحات'
                 : 'Reach Nour admins directly for troubleshooting and feature ideas'}
             </p>
             {tickets.length > 0 && (
-              <p className="text-[11px] font-semibold text-[#e8c872] pt-0.5 tabular-nums">
+              <p className="text-[11px] font-bold text-[#FFA8B9] pt-0.5 tabular-nums">
                 {isAr
                   ? `مفتوحة: ${formatNumber(ticketStats.open, lang)} · مجابة: ${formatNumber(
                       ticketStats.answered,
@@ -390,7 +390,7 @@ export const SupportTicketsPanel: React.FC<SupportTicketsPanelProps> = ({
             setShowNewForm((v) => !v);
             setFormNotice(null);
           }}
-          className="min-h-[44px] px-5 rounded-full bg-gradient-to-r from-[#f2dc9b] to-[#c9a44c] text-[#11221b] text-xs font-bold flex items-center gap-2 hover:brightness-105 transition-all shadow-sm whitespace-nowrap shrink-0"
+          className="min-h-[44px] px-5 rounded-full bg-white text-[#6C1530] text-xs font-bold flex items-center gap-2 hover:bg-[#F8DCDF] transition-colors shadow-sm whitespace-nowrap shrink-0"
         >
           <MessageSquarePlus className="w-4 h-4" />
           <span>
@@ -410,8 +410,8 @@ export const SupportTicketsPanel: React.FC<SupportTicketsPanelProps> = ({
           role="status"
           className={`rounded-2xl px-4 py-3 text-xs font-semibold border flex items-center gap-2.5 ${
             formNotice.type === 'ok'
-              ? 'bg-[#0f6b4f]/12 border-[#0f6b4f]/30 text-[#0f6b4f] dark:text-[#34d399]'
-              : 'bg-red-500/10 border-red-500/30 text-red-600 dark:text-red-300'
+              ? 'bg-[#AEEEEB]/55 dark:bg-[#00504E]/50 border-[#276866]/30 text-[#2E6E6C] dark:text-[#93D2CF]'
+              : 'bg-[#FFDAD6]/65 dark:bg-[#93000A]/35 border-[#BA1A1A]/30 text-[#BA1A1A] dark:text-[#FFB4AB]'
           }`}
         >
           {formNotice.type === 'ok' ? (
@@ -427,28 +427,28 @@ export const SupportTicketsPanel: React.FC<SupportTicketsPanelProps> = ({
       {(showNewForm || tickets.length === 0) && (
         <form
           onSubmit={handleCreateTicket}
-          className="crystal-card rounded-3xl border border-[#0f6b4f]/15 dark:border-[#c9a44c]/25 p-5 sm:p-6 space-y-5"
+          className="crystal-card rounded-3xl border border-white/90 dark:border-white/12 p-5 sm:p-6 space-y-5"
         >
-          <div className="flex flex-wrap items-start justify-between gap-2 pb-3 border-b border-[#0f6b4f]/10 dark:border-[#c9a44c]/15">
+          <div className="flex flex-wrap items-start justify-between gap-2 pb-3 border-b border-[#DBC0C3]/35 dark:border-white/10">
             <div className="space-y-1">
-              <h4 className="text-base font-bold text-[#17211d] dark:text-[#ede7da]">
+              <h4 className="text-base font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">
                 {isAr ? 'إرسال طلب دعم فني أو اقتراح' : 'Submit Support Request or Feedback'}
               </h4>
-              <p className="text-xs text-[#5c6862] dark:text-[#98a69f]">
+              <p className="text-xs text-[#554245] dark:text-[#DBC0C3]">
                 {isAr
                   ? 'اختر نوع الطلب ثم اكتب عنواناً واضحاً ووصفاً مفصلاً ليتم الرد عليك سريعاً.'
                   : 'Pick a category, give it a clear title, and add details so our team can assist promptly.'}
               </p>
             </div>
-            <span className="text-[11px] font-semibold text-[#0f6b4f] dark:text-[#c9a44c] flex items-center gap-1">
+            <span className="px-3 py-1 rounded-full bg-[#AEEEEB]/65 dark:bg-[#00504E]/55 text-[11px] font-bold text-[#2E6E6C] dark:text-[#93D2CF] flex items-center gap-1.5">
               <Sparkles className="w-3.5 h-3.5" />
               <span>{isAr ? 'مشمول مجاناً للحسابات' : 'Free for all accounts'}</span>
             </span>
           </div>
 
           {/* Step 1: Visual Category Cards */}
-          <div className="space-y-2">
-            <p className="text-xs font-bold text-[#17211d] dark:text-[#ede7da]">
+          <div className="space-y-2.5">
+            <p className="text-xs font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">
               {isAr ? '١. ما موضوع طلبك؟ *' : '1. Choose Request Topic *'}
             </p>
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
@@ -460,17 +460,17 @@ export const SupportTicketsPanel: React.FC<SupportTicketsPanelProps> = ({
                     type="button"
                     onClick={() => setCategory(c.id)}
                     aria-pressed={selected}
-                    className={`min-h-[82px] rounded-2xl p-3 border text-start flex flex-col justify-between gap-2 transition-all ${
+                    className={`min-h-[86px] rounded-2xl p-3 border text-start flex flex-col justify-between gap-2 transition-all ${
                       selected
-                        ? 'bg-[#0f6b4f] border-[#0f6b4f] text-white shadow-sm'
-                        : 'bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 text-[#17211d] dark:text-[#ede7da] hover:border-[#0f6b4f]/50 dark:hover:border-[#c9a44c]/50'
+                        ? 'bg-[#276866] dark:bg-[#93D2CF] border-[#276866] dark:border-[#93D2CF] text-white dark:text-[#003736] shadow-sm'
+                        : 'bg-[#F7F2F3]/90 dark:bg-[#201F20]/90 border-[#DBC0C3]/40 dark:border-white/10 text-[#1C1B1C] dark:text-[#E6E1E2] hover:border-[#6C1530]/40 dark:hover:border-[#FFB2BF]/40'
                     }`}
                   >
                     <span
-                      className={`w-8 h-8 rounded-xl flex items-center justify-center ${
+                      className={`w-8 h-8 rounded-full flex items-center justify-center ${
                         selected
-                          ? 'bg-white/18 text-[#f2dc9b]'
-                          : 'bg-[#0f6b4f]/10 dark:bg-[#c9a44c]/15 text-[#0f6b4f] dark:text-[#c9a44c]'
+                          ? 'bg-white/20 dark:bg-black/15 text-white dark:text-[#003736]'
+                          : 'bg-[#F8DCDF]/80 dark:bg-[#8A2D46]/35 text-[#6C1530] dark:text-[#FFB2BF]'
                       }`}
                     >
                       <TicketCategoryIcon category={c.id} className="w-4 h-4" />
@@ -481,7 +481,7 @@ export const SupportTicketsPanel: React.FC<SupportTicketsPanelProps> = ({
                       </p>
                       <p
                         className={`text-[10px] leading-tight line-clamp-1 mt-0.5 ${
-                          selected ? 'text-white/80' : 'text-[#5c6862] dark:text-[#98a69f]'
+                          selected ? 'text-white/85 dark:text-[#003736]/80' : 'text-[#554245] dark:text-[#DBC0C3]'
                         }`}
                       >
                         {isAr ? c.hintAr : c.hintEn}
@@ -495,7 +495,7 @@ export const SupportTicketsPanel: React.FC<SupportTicketsPanelProps> = ({
 
           {/* Step 2: Title */}
           <label className="space-y-1.5 text-xs block">
-            <span className="font-bold text-[#17211d] dark:text-[#ede7da] block">
+            <span className="font-bold text-[#1C1B1C] dark:text-[#E6E1E2] block">
               {isAr ? '٢. عنوان الطلب باختصار *' : '2. Short Request Title *'}
             </span>
             <input
@@ -510,14 +510,14 @@ export const SupportTicketsPanel: React.FC<SupportTicketsPanelProps> = ({
                   ? 'مثال: توقف تلاوة سورة البقرة عند الخروج من الشاشة'
                   : 'e.g., Audio playback stops when locking screen'
               }
-              className="w-full min-h-[46px] px-4 rounded-2xl bg-[#f7f3ea]/85 dark:bg-[#0b1411]/85 border border-[#0f6b4f]/20 dark:border-[#c9a44c]/25 text-xs sm:text-sm focus:outline-none focus:border-[#0f6b4f] dark:focus:border-[#c9a44c]"
+              className="w-full min-h-[46px] px-4 rounded-2xl bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/55 dark:border-white/15 text-xs sm:text-sm focus:outline-none focus:border-[#6C1530] dark:focus:border-[#FFB2BF]"
             />
           </label>
 
           {/* Step 3: Guided Description + Completeness Bar */}
           <div className="space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-              <label htmlFor="support-desc-input" className="font-bold text-[#17211d] dark:text-[#ede7da]">
+              <label htmlFor="support-desc-input" className="font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">
                 {isAr
                   ? '٣. تفاصيل الطلب (٥٠ حرفاً على الأقل) *'
                   : '3. Detailed Explanation (50+ characters) *'}
@@ -525,8 +525,8 @@ export const SupportTicketsPanel: React.FC<SupportTicketsPanelProps> = ({
               <span
                 className={`font-bold tabular-nums ${
                   charCount >= 50
-                    ? 'text-[#0f6b4f] dark:text-[#34d399]'
-                    : 'text-[#9a7622] dark:text-[#e6c773]'
+                    ? 'text-[#276866] dark:text-[#93D2CF]'
+                    : 'text-[#6C1530] dark:text-[#FFB2BF]'
                 }`}
               >
                 {isAr
@@ -541,12 +541,12 @@ export const SupportTicketsPanel: React.FC<SupportTicketsPanelProps> = ({
               value={progressValue}
               max={50}
               aria-hidden="true"
-              className="nour-support-meter w-full h-1.5 rounded-full overflow-hidden block"
+              className="crystal-download-progress w-full h-2 rounded-full overflow-hidden block"
             />
 
             {!description.trim() && (
               <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                <span className="text-[11px] text-[#5c6862] dark:text-[#98a69f]">
+                <span className="text-[11px] text-[#554245] dark:text-[#DBC0C3]">
                   {isAr ? 'قالب سريع:' : 'Starter template:'}
                 </span>
                 {SUPPORT_STARTER_SNIPPETS[category].map((snippet, idx) => (
@@ -554,7 +554,7 @@ export const SupportTicketsPanel: React.FC<SupportTicketsPanelProps> = ({
                     key={idx}
                     type="button"
                     onClick={() => setDescription(isAr ? snippet.ar : snippet.en)}
-                    className="text-[11px] font-semibold text-[#0f6b4f] dark:text-[#c9a44c] underline hover:opacity-80"
+                    className="text-[11px] font-bold text-[#6C1530] dark:text-[#FFB2BF] underline hover:opacity-80"
                   >
                     {isAr ? 'إدراج صياغة جاهزة' : 'Insert starter text'}
                   </button>
@@ -574,12 +574,12 @@ export const SupportTicketsPanel: React.FC<SupportTicketsPanelProps> = ({
                   ? 'اشرح خطوات حدوث المشكلة، نوع جهازك، ومتى ظهرت بالتفصيل (لا يقل عن ٥٠ حرفاً)...'
                   : 'Explain what happened, your device, and exact steps to reproduce (at least 50 characters)...'
               }
-              className="w-full p-4 rounded-2xl bg-[#f7f3ea]/85 dark:bg-[#0b1411]/85 border border-[#0f6b4f]/20 dark:border-[#c9a44c]/25 text-xs sm:text-sm leading-relaxed focus:outline-none focus:border-[#0f6b4f] dark:focus:border-[#c9a44c]"
+              className="w-full p-4 rounded-2xl bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/55 dark:border-white/15 text-xs sm:text-sm leading-relaxed focus:outline-none focus:border-[#6C1530] dark:focus:border-[#FFB2BF]"
             />
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[#0f6b4f]/10 dark:border-[#c9a44c]/15">
-            <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f]">
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[#DBC0C3]/35 dark:border-white/10">
+            <p className="text-[11px] text-[#554245] dark:text-[#DBC0C3]">
               {isAr
                 ? `سيُرسل الطلب باسم: ${profile.displayName}`
                 : `Submitting as: ${profile.displayName}`}
@@ -589,7 +589,7 @@ export const SupportTicketsPanel: React.FC<SupportTicketsPanelProps> = ({
                 <button
                   type="button"
                   onClick={() => setShowNewForm(false)}
-                  className="min-h-[44px] px-4 rounded-full border border-[#0f6b4f]/20 text-xs font-semibold hover:bg-[#0f6b4f]/10 transition-colors"
+                  className="min-h-[44px] px-4 rounded-full border border-[#DBC0C3]/70 dark:border-white/15 text-xs font-semibold hover:bg-[#F8DCDF]/50 transition-colors"
                 >
                   {isAr ? 'إلغاء' : 'Cancel'}
                 </button>
@@ -597,7 +597,7 @@ export const SupportTicketsPanel: React.FC<SupportTicketsPanelProps> = ({
               <button
                 type="submit"
                 disabled={submittingTicket || charCount < 50 || title.trim().length < 3}
-                className="min-h-[44px] px-6 rounded-full bg-[#0f6b4f] text-white text-xs sm:text-sm font-bold flex items-center gap-2 hover:bg-[#0a4e39] disabled:opacity-45 shadow-sm transition-colors"
+                className="min-h-[44px] px-6 rounded-full bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29] text-xs sm:text-sm font-bold flex items-center gap-2 hover:brightness-105 disabled:opacity-45 shadow-sm transition-all"
               >
                 {submittingTicket ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
                 <span>{isAr ? 'إرسال الطلب للإدارة' : 'Submit Support Request'}</span>
@@ -611,9 +611,9 @@ export const SupportTicketsPanel: React.FC<SupportTicketsPanelProps> = ({
       {tickets.length > 0 && !showNewForm && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
           {/* Ticket Selector Sidebar */}
-          <div className="lg:col-span-5 crystal-card rounded-3xl border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-4 space-y-3">
+          <div className="lg:col-span-5 crystal-card rounded-3xl border border-white/90 dark:border-white/12 p-4 space-y-3">
             <div className="flex items-center justify-between px-1">
-              <h4 className="text-xs font-bold text-[#5c6862] dark:text-[#98a69f]">
+              <h4 className="text-xs font-bold text-[#554245] dark:text-[#DBC0C3]">
                 {isAr
                   ? `طلباتك السابقة (${formatNumber(tickets.length, lang)})`
                   : `Your Requests (${tickets.length})`}
@@ -630,23 +630,23 @@ export const SupportTicketsPanel: React.FC<SupportTicketsPanelProps> = ({
                     onClick={() => setSelectedTicketId(tkt.id)}
                     className={`w-full text-start rounded-2xl p-3.5 border transition-all space-y-2 ${
                       selected
-                        ? 'bg-[#0f6b4f]/10 border-[#0f6b4f] dark:border-[#c9a44c]/70 shadow-xs'
-                        : 'bg-[#f7f3ea]/75 dark:bg-[#0b1411]/75 border-[#0f6b4f]/12 hover:border-[#0f6b4f]/35'
+                        ? 'bg-[#F8DCDF]/55 dark:bg-[#8A2D46]/30 border-[#6C1530] dark:border-[#FFB2BF] shadow-xs'
+                        : 'bg-[#F7F2F3]/85 dark:bg-[#201F20]/85 border-[#DBC0C3]/40 dark:border-white/10 hover:border-[#6C1530]/40 dark:hover:border-[#FFB2BF]/40'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-semibold text-[#5c6862] dark:text-[#98a69f] flex items-center gap-1.5 truncate">
-                        <TicketCategoryIcon category={tkt.category} className="w-3.5 h-3.5 text-[#0f6b4f] dark:text-[#c9a44c] shrink-0" />
+                      <span className="text-[11px] font-semibold text-[#554245] dark:text-[#DBC0C3] flex items-center gap-1.5 truncate">
+                        <TicketCategoryIcon category={tkt.category} className="w-3.5 h-3.5 text-[#6C1530] dark:text-[#FFB2BF] shrink-0" />
                         <span className="truncate">{getTicketCategoryLabel(tkt.category, lang)}</span>
                       </span>
-                      <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold border shrink-0 ${statusMeta.className}`}>
+                      <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border shrink-0 ${statusMeta.className}`}>
                         {statusMeta.label}
                       </span>
                     </div>
-                    <p className="text-xs sm:text-sm font-bold truncate text-[#17211d] dark:text-[#ede7da]">
+                    <p className="text-xs sm:text-sm font-bold truncate text-[#1C1B1C] dark:text-[#E6E1E2]">
                       {tkt.title}
                     </p>
-                    <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f] truncate">
+                    <p className="text-[11px] text-[#554245] dark:text-[#DBC0C3] truncate">
                       {tkt.lastMessagePreview}
                     </p>
                   </button>
@@ -657,24 +657,24 @@ export const SupportTicketsPanel: React.FC<SupportTicketsPanelProps> = ({
 
           {/* Active Ticket Conversation */}
           {selectedTicket && (
-            <div className="lg:col-span-7 crystal-card rounded-3xl border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 flex flex-col overflow-hidden min-h-[450px] max-h-[600px]">
-              <div className="px-4 sm:px-5 py-3.5 border-b border-[#0f6b4f]/12 flex items-start justify-between gap-3 bg-[#f7f3ea]/75 dark:bg-[#0b1411]/75">
+            <div className="lg:col-span-7 crystal-card rounded-3xl border border-white/90 dark:border-white/12 flex flex-col overflow-hidden min-h-[450px] max-h-[600px]">
+              <div className="px-4 sm:px-5 py-3.5 border-b border-[#DBC0C3]/35 dark:border-white/10 flex items-start justify-between gap-3 bg-[#F7F2F3]/85 dark:bg-[#201F20]/85">
                 <div className="flex items-start gap-3 min-w-0">
-                  <div className="w-9 h-9 rounded-xl bg-[#0f6b4f]/12 dark:bg-[#c9a44c]/15 text-[#0f6b4f] dark:text-[#c9a44c] flex items-center justify-center shrink-0 mt-0.5">
+                  <div className="w-10 h-10 rounded-full bg-[#F8DCDF]/80 dark:bg-[#8A2D46]/35 text-[#6C1530] dark:text-[#FFB2BF] flex items-center justify-center shrink-0 mt-0.5">
                     <TicketCategoryIcon category={selectedTicket.category} className="w-4 h-4" />
                   </div>
                   <div className="min-w-0 space-y-1">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <h4 className="text-sm font-bold truncate">{selectedTicket.title}</h4>
+                      <h4 className="text-sm font-bold truncate text-[#1C1B1C] dark:text-[#E6E1E2]">{selectedTicket.title}</h4>
                       <span
-                        className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${
+                        className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${
                           getTicketStatusMeta(selectedTicket.status, lang).className
                         }`}
                       >
                         {getTicketStatusMeta(selectedTicket.status, lang).label}
                       </span>
                     </div>
-                    <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f] flex items-center gap-1.5 tabular-nums">
+                    <p className="text-[11px] text-[#554245] dark:text-[#DBC0C3] flex items-center gap-1.5 tabular-nums">
                       <span>{getTicketCategoryLabel(selectedTicket.category, lang)}</span>
                       <span aria-hidden="true">·</span>
                       <Clock className="w-3 h-3 inline shrink-0" />
@@ -685,7 +685,7 @@ export const SupportTicketsPanel: React.FC<SupportTicketsPanelProps> = ({
                 <button
                   type="button"
                   onClick={() => setSelectedTicketId(null)}
-                  className="lg:hidden w-9 h-9 rounded-full border border-[#0f6b4f]/20 flex items-center justify-center shrink-0"
+                  className="lg:hidden w-9 h-9 rounded-full border border-[#DBC0C3]/60 dark:border-white/15 flex items-center justify-center shrink-0"
                   aria-label={isAr ? 'رجوع' : 'Back'}
                 >
                   {isAr ? <ArrowRight className="w-4 h-4" /> : <ArrowLeft className="w-4 h-4" />}
@@ -706,9 +706,9 @@ export const SupportTicketsPanel: React.FC<SupportTicketsPanelProps> = ({
                       key={msg.id}
                       className={`flex flex-col ${isMine ? 'items-end' : 'items-start'} gap-1`}
                     >
-                      <div className="flex items-center gap-1.5 px-1 text-[10px] font-bold text-[#5c6862] dark:text-[#98a69f]">
+                      <div className="flex items-center gap-1.5 px-1 text-[10px] font-bold text-[#554245] dark:text-[#DBC0C3]">
                         {msg.senderRole === 'admin' && (
-                          <span className="w-5 h-5 rounded-full bg-[#0f6b4f] text-[#f2dc9b] flex items-center justify-center shrink-0">
+                          <span className="w-5 h-5 rounded-full bg-[#276866] dark:bg-[#93D2CF] text-white dark:text-[#003736] flex items-center justify-center shrink-0">
                             <ShieldCheck className="w-3 h-3" />
                           </span>
                         )}
@@ -729,8 +729,8 @@ export const SupportTicketsPanel: React.FC<SupportTicketsPanelProps> = ({
                       <div
                         className={`max-w-[88%] rounded-2xl px-4 py-2.5 text-xs sm:text-sm leading-relaxed whitespace-pre-wrap shadow-xs ${
                           isMine
-                            ? 'bg-[#0f6b4f] text-white rounded-ee-sm'
-                            : 'bg-[#f7f3ea] dark:bg-[#0b1411] border border-[#c9a44c]/40 text-[#17211d] dark:text-[#ede7da] rounded-es-sm'
+                            ? 'bg-[#6C1530] dark:bg-[#8A2D46] text-white rounded-ee-sm'
+                            : 'bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/50 dark:border-white/12 text-[#1C1B1C] dark:text-[#E6E1E2] rounded-es-sm'
                         }`}
                       >
                         {msg.text}
@@ -742,14 +742,14 @@ export const SupportTicketsPanel: React.FC<SupportTicketsPanelProps> = ({
               </div>
 
               {replyError && (
-                <div className="px-4 py-2 bg-red-500/10 text-red-600 dark:text-red-300 text-xs">
+                <div className="px-4 py-2 bg-[#FFDAD6]/60 dark:bg-[#93000A]/30 text-[#BA1A1A] dark:text-[#FFB4AB] text-xs">
                   {replyError}
                 </div>
               )}
 
               {selectedTicket.status === 'closed' ? (
-                <div className="p-3.5 bg-[#f7f3ea] dark:bg-[#0b1411] border-t border-[#0f6b4f]/15 text-xs text-[#5c6862] dark:text-[#98a69f] flex items-center justify-center gap-2 font-semibold">
-                  <Lock className="w-4 h-4 text-[#c9a44c]" />
+                <div className="p-3.5 bg-[#F7F2F3] dark:bg-[#201F20] border-t border-[#DBC0C3]/35 dark:border-white/10 text-xs text-[#554245] dark:text-[#DBC0C3] flex items-center justify-center gap-2 font-semibold">
+                  <Lock className="w-4 h-4 text-[#6C1530] dark:text-[#FFB2BF]" />
                   <span>
                     {isAr
                       ? 'تم إغلاق هذه التذكرة من قبل المشرف. يمكنك فتح تذكرة جديدة لأي استفسار آخر.'
@@ -759,7 +759,7 @@ export const SupportTicketsPanel: React.FC<SupportTicketsPanelProps> = ({
               ) : (
                 <form
                   onSubmit={handleSendReply}
-                  className="p-3 bg-[#f7f3ea]/85 dark:bg-[#0b1411]/85 border-t border-[#0f6b4f]/12 flex items-center gap-2"
+                  className="p-3 bg-[#F7F2F3]/90 dark:bg-[#201F20]/90 border-t border-[#DBC0C3]/35 dark:border-white/10 flex items-center gap-2"
                 >
                   <input
                     type="text"
@@ -768,13 +768,13 @@ export const SupportTicketsPanel: React.FC<SupportTicketsPanelProps> = ({
                     onChange={(e) => setReplyText(e.target.value)}
                     disabled={sendingReply}
                     placeholder={isAr ? 'اكتب ردك هنا للمشرف...' : 'Write your reply to admin...'}
-                    className="flex-1 min-h-[44px] px-4 rounded-full bg-white dark:bg-[#13201b] border border-[#0f6b4f]/20 text-xs sm:text-sm focus:outline-none focus:border-[#0f6b4f]"
+                    className="flex-1 min-h-[44px] px-4 rounded-full bg-white dark:bg-[#1C1B1C] border border-[#DBC0C3]/55 dark:border-white/15 text-xs sm:text-sm focus:outline-none focus:border-[#6C1530] dark:focus:border-[#FFB2BF]"
                   />
                   <button
                     type="submit"
                     disabled={sendingReply || !replyText.trim()}
                     aria-label={isAr ? 'إرسال' : 'Send'}
-                    className="min-h-[44px] px-5 rounded-full bg-[#0f6b4f] text-white text-xs font-bold flex items-center gap-1.5 hover:bg-[#0a4e39] disabled:opacity-50 shrink-0 transition-colors"
+                    className="min-h-[44px] px-5 rounded-full bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29] text-xs font-bold flex items-center gap-1.5 hover:brightness-105 disabled:opacity-50 shrink-0 transition-all"
                   >
                     {sendingReply ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
                     <span>{isAr ? 'إرسال' : 'Send'}</span>

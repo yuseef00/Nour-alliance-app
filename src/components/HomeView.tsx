@@ -450,22 +450,22 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
   return (
     <div className="space-y-5">
-      {/* 1. Compact Header & Clean Search Bar */}
-      <header className="space-y-3 px-1">
+      {/* 1. Crystal Compact Header & Search Bar */}
+      <header className="space-y-3.5 px-0.5">
         <div className="flex items-center justify-between gap-3">
           <div className="space-y-0.5 min-w-0">
-            <p className="text-xs font-semibold text-[#0f6b4f] dark:text-[#c9a44c] truncate">
+            <p className="text-xs font-semibold text-[#554245] dark:text-[#DBC0C3] truncate">
               {greeting}، {profile.displayName}
               {hijriToday ? ` · ${hijriToday}` : ''}
             </p>
-            <h1 className="text-xl sm:text-2xl font-bold text-[#17211d] dark:text-[#ede7da] truncate">
+            <h1 className="font-quran text-2xl sm:text-3xl font-bold text-[#1C1B1C] dark:text-[#E6E1E2] truncate">
               {lang === 'ar' ? 'الرئيسية' : 'Home'}
             </h1>
           </div>
 
-          <div className="flex items-center gap-3 text-xs text-[#5c6862] dark:text-[#98a69f] shrink-0">
-            <span className="inline-flex items-center gap-1 font-bold text-[#17211d] dark:text-[#ede7da] tabular-nums">
-              <Flame className="w-4 h-4 text-[#c9a44c]" />
+          <div className="flex items-center gap-2 shrink-0">
+            <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#AEEEEB] dark:bg-[#00504E] text-[#2E6E6C] dark:text-[#93D2CF] text-xs font-bold shadow-xs tabular-nums">
+              <Flame className="w-4 h-4 fill-current" />
               <span>
                 {formatNumber(profile.streakDays, lang)} {copy.streakDays}
               </span>
@@ -473,7 +473,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </div>
         </div>
 
-        {/* Clean Top Quran Search */}
+        {/* Frosted Pill Quran Search */}
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -482,7 +482,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
           className="flex items-center gap-2"
         >
           <div className="relative flex-1">
-            <Search className="w-4 h-4 text-[#5c6862] absolute top-1/2 -translate-y-1/2 start-3.5 pointer-events-none" />
+            <Search className="w-4 h-4 text-[#554245] dark:text-[#DBC0C3] absolute top-1/2 -translate-y-1/2 start-4 pointer-events-none" />
             <input
               type="text"
               value={searchText}
@@ -494,7 +494,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 if (!v.trim()) setSearchResults([]);
               }}
               placeholder={copy.searchPlaceholder}
-              className="w-full min-h-[44px] ps-10 pe-10 rounded-2xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 text-sm focus:outline-none focus:border-[#0f6b4f]"
+              className="w-full min-h-[48px] ps-11 pe-10 rounded-full bg-white/86 dark:bg-[#1C1B1C]/86 backdrop-blur-xl border border-white/90 dark:border-white/12 shadow-[0_8px_24px_-8px_rgba(108,21,48,0.1)] text-sm text-[#1C1B1C] dark:text-[#E6E1E2] placeholder:text-[#887275] focus:outline-none focus:border-[#6C1530]/45 dark:focus:border-[#FFB2BF]/45"
             />
             {searchText && (
               <button
@@ -504,7 +504,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   setSearchText('');
                   setSearchResults([]);
                 }}
-                className="w-8 h-8 rounded-full flex items-center justify-center absolute top-1/2 -translate-y-1/2 end-1.5 text-[#5c6862] hover:bg-[#0f6b4f]/10"
+                className="w-8 h-8 rounded-full flex items-center justify-center absolute top-1/2 -translate-y-1/2 end-2 text-[#554245] dark:text-[#DBC0C3] hover:bg-[#F8DCDF]/60"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -513,14 +513,14 @@ export const HomeView: React.FC<HomeViewProps> = ({
           <button
             type="submit"
             disabled={searching}
-            className="min-h-[44px] px-4 rounded-2xl bg-[#0f6b4f] text-white text-xs font-bold hover:bg-[#0a4e39] whitespace-nowrap shrink-0"
+            className="min-h-[48px] px-5 rounded-full bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29] text-xs font-bold hover:brightness-105 shadow-[0_12px_24px_-8px_rgba(108,21,48,0.35)] whitespace-nowrap shrink-0 transition-all"
           >
             {searching ? <RefreshCw className="w-4 h-4 animate-spin" /> : lang === 'ar' ? 'بحث' : 'Search'}
           </button>
         </form>
 
         {searchFocused && searchResults.length === 0 && searchHistory.length > 0 && (
-          <div className="flex flex-wrap items-center gap-2 text-xs text-[#5c6862] dark:text-[#98a69f] px-1">
+          <div className="flex flex-wrap items-center gap-2 text-xs text-[#554245] dark:text-[#DBC0C3] px-2">
             <span>{copy.recentSearches}:</span>
             {searchHistory.map((h) => (
               <button
@@ -530,7 +530,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   setSearchText(h);
                   void runSearch(h);
                 }}
-                className="underline hover:text-[#0f6b4f] dark:hover:text-[#c9a44c]"
+                className="px-2.5 py-0.5 rounded-full bg-white/75 dark:bg-white/10 border border-[#DBC0C3]/40 dark:border-white/10 hover:text-[#6C1530] dark:hover:text-[#FFB2BF]"
               >
                 {h}
               </button>
@@ -539,7 +539,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
         )}
 
         {searchResults.length > 0 && (
-          <div className="rounded-2xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-3 max-h-64 overflow-y-auto divide-y divide-[#0f6b4f]/10">
+          <div className="rounded-[24px] bg-white/92 dark:bg-[#1C1B1C]/92 backdrop-blur-xl border border-white/90 dark:border-white/12 shadow-[0_20px_50px_-12px_rgba(108,21,48,0.16)] p-3 max-h-64 overflow-y-auto divide-y divide-[#DBC0C3]/35 dark:divide-white/10">
             {searchResults.map((hit) => {
               const surahId = Number(hit.verse_key.split(':')[0]);
               const ch = chapters.find((c) => c.id === surahId);
@@ -550,10 +550,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   onClick={() => {
                     if (ch) onOpenMushafPage(ch.pages[0]);
                   }}
-                  className="w-full py-2.5 px-2 text-start hover:bg-[#0f6b4f]/8 rounded-xl flex items-start justify-between gap-3"
+                  className="w-full py-2.5 px-2.5 text-start hover:bg-[#F8DCDF]/45 dark:hover:bg-white/8 rounded-2xl flex items-start justify-between gap-3 transition-colors"
                 >
                   <p className="font-quran text-lg leading-relaxed">{hit.text}</p>
-                  <span className="text-xs font-semibold text-[#0f6b4f] dark:text-[#c9a44c] shrink-0 tabular-nums">
+                  <span className="text-xs font-bold text-[#6C1530] dark:text-[#FFB2BF] shrink-0 tabular-nums">
                     {ch?.name_arabic || surahId} · {hit.verse_key}
                   </span>
                 </button>
@@ -563,28 +563,28 @@ export const HomeView: React.FC<HomeViewProps> = ({
         )}
       </header>
 
-      {/* Distinctive Sanctuary Welcome Card for First-Time Users */}
+      {/* Distinctive Crystal Welcome Card for First-Time Users */}
       {showNewUserWelcome && (
-        <section className="rounded-3xl crystal-card border border-[#c9a44c]/45 overflow-hidden grid grid-cols-1 md:grid-cols-12 items-stretch">
-          <div className="relative md:col-span-4 min-h-[150px] bg-[#06291d] overflow-hidden">
+        <section className="rounded-[28px] bg-white/86 dark:bg-[#1C1B1C]/88 backdrop-blur-xl border border-white/90 dark:border-white/12 shadow-[0_20px_50px_-12px_rgba(108,21,48,0.14)] overflow-hidden grid grid-cols-1 md:grid-cols-12 items-stretch">
+          <div className="relative md:col-span-4 min-h-[156px] bg-[#6C1530] overflow-hidden">
             <img
               src={openingMihrabUrl}
               alt={lang === 'ar' ? 'رحاب تطبيق نور للقرآن الكريم' : 'Nour Quran Sanctuary'}
               referrerPolicy="no-referrer"
               className="w-full h-full object-cover object-center"
             />
-            <div className="absolute inset-0 bg-gradient-to-t from-[#052318]/85 via-[#052318]/25 to-transparent" />
-            <p className="font-quran text-lg font-bold text-[#f4e6c2] absolute bottom-3 start-4 end-4">
+            <div className="absolute inset-0 bg-gradient-to-t from-[#6C1530]/90 via-[#6C1530]/35 to-transparent" />
+            <p className="font-quran text-lg font-bold text-white absolute bottom-3 start-4 end-4">
               {lang === 'ar' ? 'بدايةٌ هادئة بنور القرآن' : 'A Serene Start in Light'}
             </p>
           </div>
           <div className="md:col-span-8 p-5 sm:p-6 flex flex-col justify-between gap-4">
             <div className="flex items-start justify-between gap-3">
               <div className="space-y-1.5 max-w-xl">
-                <p className="text-xs font-bold text-[#0f6b4f] dark:text-[#c9a44c]">
+                <p className="text-xs font-bold text-[#276866] dark:text-[#93D2CF]">
                   {lang === 'ar' ? 'مرحباً بك في نور' : 'Welcome to Nour'}
                 </p>
-                <p className="text-sm font-semibold leading-relaxed text-[#17211d] dark:text-[#ede7da]">
+                <p className="text-sm font-semibold leading-relaxed text-[#1C1B1C] dark:text-[#E6E1E2]">
                   {lang === 'ar'
                     ? 'اقرأ مصحف المدينة، استمع لأعذب التلاوات، وتابع أذكارك ومواقيت الصلاة مع رفيق نور الذكي في مكان واحد.'
                     : 'Read the Madina Mushaf, listen to recitations, and follow prayers with Nour Companion in one tranquil sanctuary.'}
@@ -594,7 +594,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 type="button"
                 onClick={dismissWelcome}
                 aria-label={lang === 'ar' ? 'إغلاق' : 'Dismiss'}
-                className="w-10 h-10 rounded-full border border-[#0f6b4f]/20 flex items-center justify-center text-[#5c6862] hover:bg-[#0f6b4f]/10 shrink-0"
+                className="w-10 h-10 rounded-full border border-[#DBC0C3]/45 dark:border-white/12 flex items-center justify-center text-[#554245] dark:text-[#DBC0C3] hover:bg-[#F8DCDF]/45 shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -606,9 +606,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   dismissWelcome();
                   onOpenMushafPage(1);
                 }}
-                className="min-h-[44px] px-5 rounded-full bg-[#0f6b4f] text-white text-xs font-bold whitespace-nowrap hover:bg-[#0a4e39] transition-colors inline-flex items-center gap-2"
+                className="min-h-[44px] px-5 rounded-full bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29] text-xs font-bold whitespace-nowrap hover:brightness-105 transition-all inline-flex items-center gap-2 shadow-sm"
               >
-                <BookOpen className="w-4 h-4 text-[#c9a44c]" />
+                <BookOpen className="w-4 h-4" />
                 <span>{lang === 'ar' ? 'ابدأ القراءة الآن' : 'Start Reading Now'}</span>
               </button>
               {onOpenAiAssistant && (
@@ -618,9 +618,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
                     dismissWelcome();
                     onOpenAiAssistant();
                   }}
-                  className="min-h-[44px] px-4 rounded-full border border-[#c9a44c]/55 bg-[#c9a44c]/12 text-[#0f6b4f] dark:text-[#e8c872] text-xs font-bold whitespace-nowrap hover:bg-[#c9a44c]/22 transition-colors inline-flex items-center gap-2"
+                  className="min-h-[44px] px-4 rounded-full bg-[#AEEEEB] dark:bg-[#00504E] text-[#2E6E6C] dark:text-[#93D2CF] text-xs font-bold whitespace-nowrap hover:brightness-105 transition-all inline-flex items-center gap-2"
                 >
-                  <Sparkles className="w-4 h-4 text-[#c9a44c]" />
+                  <Sparkles className="w-4 h-4" />
                   <span>{lang === 'ar' ? 'جرّب رفيق نور' : 'Meet Nour Companion'}</span>
                 </button>
               )}
@@ -629,8 +629,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
         </section>
       )}
 
-      {/* 2. Slim Next Prayer Strip */}
-      <section className="rounded-2xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+      {/* 2. Slim Crystal Next Prayer & GPS Pill */}
+      <section className="rounded-full bg-white/86 dark:bg-[#1C1B1C]/86 backdrop-blur-xl border border-white/90 dark:border-white/12 shadow-[0_12px_30px_-10px_rgba(108,21,48,0.1)] px-3.5 sm:px-4 py-2 flex flex-wrap items-center justify-between gap-2">
         <button
           type="button"
           onClick={() =>
@@ -638,15 +638,15 @@ export const HomeView: React.FC<HomeViewProps> = ({
           }
           className="flex items-center gap-2.5 text-start min-w-0 flex-1 hover:opacity-85 transition-opacity min-h-[38px]"
         >
-          <span className="w-7 h-7 rounded-xl bg-[#0f6b4f]/10 dark:bg-[#c9a44c]/15 flex items-center justify-center shrink-0">
-            <Clock className="w-3.5 h-3.5 text-[#0f6b4f] dark:text-[#c9a44c]" />
+          <span className="w-8 h-8 rounded-full bg-[#F8DCDF] dark:bg-[#8A2D46]/45 flex items-center justify-center shrink-0">
+            <Clock className="w-4 h-4 text-[#6C1530] dark:text-[#FFB2BF]" />
           </span>
-          <span className="text-xs sm:text-sm font-bold truncate">
+          <span className="text-xs sm:text-sm font-bold text-[#1C1B1C] dark:text-[#E6E1E2] truncate">
             {lang === 'ar'
               ? `صلاة ${prayerLabelMap[prayerInfo.nextPrayerName]} ${nextPrayerTimeLabel}`
               : `${prayerLabelMap[prayerInfo.nextPrayerName]} ${nextPrayerTimeLabel}`}
           </span>
-          <span className="text-xs font-mono font-bold text-[#0f6b4f] dark:text-[#c9a44c] tabular-nums shrink-0">
+          <span className="text-xs font-mono font-bold text-[#6C1530] dark:text-[#FFB2BF] tabular-nums shrink-0">
             · {activePrayerCountdown}
           </span>
         </button>
@@ -656,20 +656,18 @@ export const HomeView: React.FC<HomeViewProps> = ({
           onClick={() => void handleQuickDetectLocation()}
           disabled={locatingHome}
           title={lang === 'ar' ? 'تحديث الموقع بدقة GPS' : 'Update location via GPS'}
-          className="min-h-[38px] px-2.5 rounded-xl text-[11px] font-semibold text-[#5c6862] dark:text-[#98a69f] hover:bg-[#0f6b4f]/8 hover:text-[#0f6b4f] dark:hover:text-[#c9a44c] flex items-center gap-1.5 shrink-0 transition-colors"
+          className="min-h-[36px] px-3 rounded-full bg-[#F7F2F3] dark:bg-white/8 text-[11px] font-bold text-[#276866] dark:text-[#93D2CF] hover:bg-[#AEEEEB]/55 dark:hover:bg-[#00504E]/55 flex items-center gap-1.5 shrink-0 transition-colors"
         >
           {locatingHome ? (
-            <Loader2 className="w-3.5 h-3.5 animate-spin text-[#0f6b4f]" />
+            <Loader2 className="w-3.5 h-3.5 animate-spin" />
           ) : (
-            <MapPin className="w-3.5 h-3.5 text-[#0f6b4f] dark:text-[#c9a44c]" />
+            <MapPin className="w-3.5 h-3.5" />
           )}
-          <span className="max-w-[140px] truncate">
+          <span className="max-w-[130px] truncate">
             {lang === 'ar' ? savedLocation.labelAr : savedLocation.labelEn}
           </span>
           {savedLocation.source === 'gps' && (
-            <span className="text-[10px] font-bold text-[#0f6b4f] dark:text-[#34d399] shrink-0">
-              · GPS
-            </span>
+            <span className="text-[10px] font-bold shrink-0">· GPS</span>
           )}
         </button>
       </section>
@@ -678,45 +676,44 @@ export const HomeView: React.FC<HomeViewProps> = ({
         appDownloadConfig &&
         isAppDownloadAvailable(appDownloadConfig) &&
         onDownloadApp && (
-          <section className="rounded-3xl hero-emerald-surface text-[#f7f3ea] border border-[#c9a44c]/55 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-md">
+          <section className="rounded-[28px] bg-[#276866] dark:bg-[#00504E] text-white border border-white/20 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-[0_20px_50px_-14px_rgba(39,104,102,0.35)]">
             <div className="flex items-start gap-3 min-w-0">
               {(() => {
                 const appDlIcon = resolveAppIconSlot(navIcons, customIcons, 'appDownload', '');
                 if (appDlIcon.hidden) return null;
                 return (
-                  <div className="w-11 h-11 rounded-2xl bg-white/12 border border-[#c9a44c]/55 flex items-center justify-center shrink-0 overflow-hidden p-1.5">
+                  <div className="w-11 h-11 rounded-2xl bg-white/15 border border-white/25 flex items-center justify-center shrink-0 overflow-hidden p-1.5">
                     {appDlIcon.src ? (
                       <img src={appDlIcon.src} alt="" referrerPolicy="no-referrer" className="w-full h-full object-contain" />
                     ) : (
-                      <Smartphone className="w-5 h-5 text-[#c9a44c]" />
+                      <Smartphone className="w-5 h-5 text-[#AEEEEB]" />
                     )}
                   </div>
                 );
               })()}
-              <div className="space-y-1 min-w-0">
+              <div className="space-y-1 min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <h2 className="text-sm font-bold">
                     {lang === 'ar' ? 'تطبيق نور للأندرويد (APK)' : 'Nour Android App (APK)'}
                   </h2>
-                  <span className="text-[11px] font-bold text-[#c9a44c] tabular-nums">
+                  <span className="text-[11px] font-bold text-[#AEEEEB] tabular-nums">
                     v{appDownloadConfig.versionLabel}
                     {appDownloadConfig.sourceType === 'file' && appDownloadConfig.fileSizeBytes > 0
                       ? ` · ${formatApkSizeMb(appDownloadConfig.fileSizeBytes)}`
                       : ''}
                   </span>
                 </div>
-                <p className="text-xs text-[#f7f3ea]/85 leading-relaxed">
+                <p className="text-xs text-white/85 leading-relaxed">
                   {lang === 'ar' ? appDownloadConfig.notesAr : appDownloadConfig.notesEn}
                 </p>
                 {downloadingApp && appDownloadConfig.sourceType === 'file' && (
                   <div className="pt-1 space-y-1 max-w-xs">
-                    <div className="w-full h-2 rounded-full bg-white/15 overflow-hidden">
-                      <div
-                        className="h-full bg-[#c9a44c] transition-all duration-200"
-                        style={{ width: `${downloadAppProgress}%` }}
-                      />
-                    </div>
-                    <p className="text-[10px] text-[#c9a44c] font-bold tabular-nums">
+                    <progress
+                      value={downloadAppProgress}
+                      max={100}
+                      className="crystal-download-progress w-full h-2 rounded-full overflow-hidden block"
+                    />
+                    <p className="text-[10px] text-[#AEEEEB] font-bold tabular-nums">
                       {lang === 'ar'
                         ? `جاري تجهيز الملف... ${downloadAppProgress}%`
                         : `Preparing APK... ${downloadAppProgress}%`}
@@ -724,7 +721,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   </div>
                 )}
                 {downloadAppError && (
-                  <p className="text-[11px] text-amber-300 font-semibold">{downloadAppError}</p>
+                  <p className="text-[11px] text-[#FFA8B9] font-semibold">{downloadAppError}</p>
                 )}
               </div>
             </div>
@@ -734,7 +731,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 type="button"
                 disabled={downloadingApp}
                 onClick={onDownloadApp}
-                className="min-h-[44px] px-5 rounded-full bg-[#c9a44c] text-[#17211d] text-xs font-bold flex items-center justify-center gap-2 hover:brightness-105 transition-all shrink-0 disabled:opacity-70 shadow-sm"
+                className="min-h-[44px] px-5 rounded-full bg-white text-[#276866] text-xs font-bold flex items-center justify-center gap-2 hover:brightness-105 transition-all shrink-0 disabled:opacity-70 shadow-sm"
               >
                 {downloadingApp ? (
                   <Loader2 className="w-4 h-4 animate-spin" />
@@ -754,9 +751,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
               <button
                 type="button"
                 onClick={() => void shareNourApp(lang, appDownloadConfig)}
-                className="min-h-[44px] px-4 rounded-full bg-white/14 border border-white/25 text-[#f7f3ea] text-xs font-bold flex items-center justify-center gap-1.5 hover:bg-white/22 transition-colors shrink-0"
+                className="min-h-[44px] px-4 rounded-full bg-white/15 border border-white/25 text-white text-xs font-bold flex items-center justify-center gap-1.5 hover:bg-white/25 transition-colors shrink-0"
               >
-                <Share2 className="w-4 h-4 text-[#c9a44c]" />
+                <Share2 className="w-4 h-4 text-[#AEEEEB]" />
                 <span>{lang === 'ar' ? 'مشاركة التطبيق' : 'Share App'}</span>
               </button>
             </div>
@@ -766,29 +763,29 @@ export const HomeView: React.FC<HomeViewProps> = ({
       {locationError && (
         <div
           role="alert"
-          className="rounded-xl bg-amber-500/12 border border-amber-500/30 px-3 py-2 flex items-center justify-between gap-2 text-[11px]"
+          className="rounded-2xl bg-[#FFDAD6]/80 dark:bg-[#93000A]/35 border border-[#BA1A1A]/25 px-3.5 py-2.5 flex items-center justify-between gap-2 text-[11px]"
         >
-          <span className="flex items-center gap-1.5 text-amber-800 dark:text-amber-300">
+          <span className="flex items-center gap-1.5 text-[#93000A] dark:text-[#FFDAD6] font-semibold">
             <AlertCircle className="w-3.5 h-3.5 shrink-0" />
             <span>{locationError}</span>
           </span>
           <button
             type="button"
             onClick={() => void handleQuickDetectLocation()}
-            className="font-bold text-[#0f6b4f] dark:text-[#c9a44c] underline shrink-0 whitespace-nowrap"
+            className="font-bold text-[#6C1530] dark:text-[#FFB2BF] underline shrink-0 whitespace-nowrap"
           >
             {lang === 'ar' ? 'إعادة المحاولة' : 'Retry'}
           </button>
         </div>
       )}
 
-      {/* 3. Primary Fold: Continue Reading Hero + Verse of the Day & Last Listened */}
+      {/* 3. Primary Fold: Continue Reading Crystal Hero + Last Listened & Verse of the Day */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
-        <div className="relative overflow-hidden lg:col-span-7 rounded-3xl hero-emerald-surface card-lift text-[#f7f3ea] border border-[#c9a44c]/45 p-5 sm:p-7 flex flex-col justify-between gap-5">
+        <div className="relative overflow-hidden lg:col-span-7 rounded-[28px] bg-[#6C1530] dark:bg-[#8A2D46] card-lift text-white border border-white/20 shadow-[0_24px_50px_-12px_rgba(108,21,48,0.38)] p-5 sm:p-7 flex flex-col justify-between gap-5">
           <svg
             viewBox="0 0 120 120"
             aria-hidden="true"
-            className="w-40 h-40 text-[#c9a44c]/15 absolute -top-10 -end-10 pointer-events-none"
+            className="w-44 h-44 text-white/10 absolute -top-10 -end-10 pointer-events-none"
             fill="none"
             stroke="currentColor"
             strokeWidth="1.2"
@@ -799,8 +796,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </svg>
           <div className="relative z-10 flex items-start justify-between gap-4">
             <div className="space-y-1.5 min-w-0">
-              <p className="text-xs font-semibold text-[#c9a44c]">{copy.continueReading}</p>
-              <h2 className="text-2xl sm:text-3xl font-bold text-balance leading-snug">
+              <p className="text-xs font-bold text-[#FFA8B9]">{copy.continueReading}</p>
+              <h2 className="font-quran text-3xl sm:text-4xl font-bold text-balance leading-snug">
                 {currentChapter
                   ? lang === 'ar'
                     ? `سورة ${currentChapter.name_arabic}`
@@ -809,7 +806,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   ? 'سورة الفاتحة'
                   : 'Surah Al-Fatihah'}
               </h2>
-              <p className="text-xs sm:text-sm text-[#f7f3ea]/85 tabular-nums">
+              <p className="text-xs sm:text-sm text-white/85 tabular-nums">
                 {copy.page} {formatNumber(profile.lastReadPage, lang)} · {copy.ayah}{' '}
                 {formatNumber(profile.lastReadAyah, lang)} ·{' '}
                 {lang === 'ar'
@@ -818,33 +815,33 @@ export const HomeView: React.FC<HomeViewProps> = ({
               </p>
             </div>
 
-            <div className="relative w-15 h-15 shrink-0 flex items-center justify-center">
-              <svg className="w-15 h-15 -rotate-90" viewBox="0 0 64 64" aria-hidden="true">
-                <circle cx="32" cy="32" r="26" fill="none" stroke="rgba(247,243,234,0.16)" strokeWidth="5" />
+            <div className="relative w-16 h-16 shrink-0 flex items-center justify-center">
+              <svg className="w-16 h-16 -rotate-90" viewBox="0 0 64 64" aria-hidden="true">
+                <circle cx="32" cy="32" r="26" fill="none" stroke="rgba(255,255,255,0.18)" strokeWidth="5" />
                 <circle
                   cx="32"
                   cy="32"
                   r="26"
                   fill="none"
-                  stroke="#c9a44c"
+                  stroke="#FFA8B9"
                   strokeWidth="5"
                   strokeDasharray={2 * Math.PI * 26}
                   strokeDashoffset={2 * Math.PI * 26 * (1 - khatmaPct / 100)}
                   strokeLinecap="round"
                 />
               </svg>
-              <span className="absolute text-xs font-bold text-[#f7f3ea] tabular-nums">
+              <span className="absolute text-xs font-bold text-white tabular-nums">
                 {formatNumber(khatmaPct, lang)}%
               </span>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-white/15">
+          <div className="relative z-10 flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-white/15">
             <div className="flex flex-wrap items-center gap-2.5">
               <button
                 type="button"
                 onClick={() => onOpenMushafPage(profile.lastReadPage)}
-                className="min-h-[46px] px-5 rounded-full bg-[#c9a44c] text-[#17211d] text-xs sm:text-sm font-bold flex items-center gap-2 hover:brightness-105 transition-all shadow-md whitespace-nowrap"
+                className="min-h-[46px] px-5 rounded-full bg-white text-[#6C1530] text-xs sm:text-sm font-bold flex items-center gap-2 hover:brightness-105 transition-all shadow-md whitespace-nowrap"
               >
                 <BookOpen className="w-4 h-4" />
                 <span>{lang === 'ar' ? 'ابدأ القراءة' : 'Start Reading'}</span>
@@ -854,9 +851,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
               <button
                 type="button"
                 onClick={() => onOpenMushafPage(Math.max(1, profile.khatmaCurrentPage))}
-                className="min-h-[46px] px-4 rounded-full bg-white/12 hover:bg-white/20 text-[#f7f3ea] text-xs font-semibold flex items-center gap-2 transition-colors whitespace-nowrap"
+                className="min-h-[46px] px-4 rounded-full bg-white/15 hover:bg-white/22 text-white border border-white/20 text-xs font-semibold flex items-center gap-2 transition-colors whitespace-nowrap"
               >
-                <Calendar className="w-4 h-4 text-[#c9a44c]" />
+                <Calendar className="w-4 h-4 text-[#FFA8B9]" />
                 <span>
                   {lang === 'ar'
                     ? `ورد اليوم (ص ${formatNumber(profile.khatmaCurrentPage, lang)})`
@@ -867,10 +864,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </div>
         </div>
 
-        {/* Paired Secondary Card: Last Listened + Verse of the Day */}
-        <div className="lg:col-span-5 rounded-3xl crystal-card card-lift border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-5 sm:p-6 flex flex-col justify-between gap-4">
+        {/* Paired Secondary Crystal Card: Last Listened + Verse of the Day */}
+        <div className="lg:col-span-5 rounded-[28px] bg-white/86 dark:bg-[#1C1B1C]/88 backdrop-blur-xl card-lift border border-white/90 dark:border-white/12 shadow-[0_20px_50px_-12px_rgba(108,21,48,0.12)] p-5 sm:p-6 flex flex-col justify-between gap-4">
           {lastListened && (
-            <div className="flex items-center justify-between gap-3 pb-4 border-b border-[#0f6b4f]/10 dark:border-[#c9a44c]/15">
+            <div className="flex items-center justify-between gap-3 pb-4 border-b border-[#DBC0C3]/40 dark:border-white/10">
               <div className="flex items-center gap-3 min-w-0">
                 <ReciterAvatar
                   name={lastListened.reciterName || lastListened.subtitle}
@@ -879,11 +876,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   active
                 />
                 <div className="min-w-0">
-                  <p className="text-[11px] font-bold text-[#0f6b4f] dark:text-[#c9a44c]">
+                  <p className="text-[11px] font-bold text-[#276866] dark:text-[#93D2CF]">
                     {lang === 'ar' ? 'آخر استماع' : 'Last Listened'}
                   </p>
-                  <p className="text-sm font-bold truncate">{lastListened.title}</p>
-                  <p className="text-xs text-[#5c6862] dark:text-[#98a69f] truncate">
+                  <p className="text-sm font-bold text-[#1C1B1C] dark:text-[#E6E1E2] truncate">{lastListened.title}</p>
+                  <p className="text-xs text-[#554245] dark:text-[#DBC0C3] truncate">
                     {lastListened.reciterName || lastListened.subtitle}
                   </p>
                 </div>
@@ -892,7 +889,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 type="button"
                 onClick={() => onResumeLastListened(lastListened)}
                 aria-label={lang === 'ar' ? 'متابعة الاستماع' : 'Resume'}
-                className="w-11 h-11 rounded-full bg-[#0f6b4f] text-white flex items-center justify-center shrink-0 hover:bg-[#0a4e39] transition-colors"
+                className="w-11 h-11 rounded-full bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29] flex items-center justify-center shrink-0 hover:brightness-105 shadow-md transition-all"
               >
                 <Play className="w-4 h-4 fill-current" />
               </button>
@@ -900,23 +897,23 @@ export const HomeView: React.FC<HomeViewProps> = ({
           )}
 
           <div className="space-y-2 flex-1 flex flex-col justify-center">
-            <p className="text-xs font-bold text-[#0f6b4f] dark:text-[#c9a44c]">{copy.verseOfTheDay}</p>
+            <p className="text-xs font-bold text-[#276866] dark:text-[#93D2CF]">{copy.verseOfTheDay}</p>
             {votd ? (
               <button
                 type="button"
                 onClick={() => onOpenMushafPage(votd.pageNumber)}
                 className="text-start space-y-2 group w-full"
               >
-                <p className="font-quran text-xl leading-[2.05] group-hover:text-[#0f6b4f] dark:group-hover:text-[#c9a44c] transition-colors">
+                <p className="font-quran text-xl leading-[2.05] text-[#1C1B1C] dark:text-[#E6E1E2] group-hover:text-[#6C1530] dark:group-hover:text-[#FFB2BF] transition-colors">
                   {votd.text}
                 </p>
-                <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f] tabular-nums">
+                <p className="text-[11px] text-[#554245] dark:text-[#DBC0C3] tabular-nums">
                   {votd.verseKey} · {copy.page} {formatNumber(votd.pageNumber, lang)}
                 </p>
               </button>
             ) : (
-              <div className="flex items-center gap-2 text-xs text-[#5c6862] dark:text-[#98a69f]">
-                <Loader2 className="w-4 h-4 animate-spin text-[#0f6b4f] dark:text-[#c9a44c] shrink-0" />
+              <div className="flex items-center gap-2 text-xs text-[#554245] dark:text-[#DBC0C3]">
+                <Loader2 className="w-4 h-4 animate-spin text-[#6C1530] dark:text-[#FFB2BF] shrink-0" />
                 <span>{lang === 'ar' ? 'جارٍ تحميل آية اليوم...' : 'Loading verse of the day...'}</span>
               </div>
             )}
@@ -926,20 +923,20 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
       {/* 4. Top Reciters Carousel */}
       {featuredReciters.length > 0 && (
-        <section className="space-y-2.5">
+        <section className="space-y-3">
           <div className="flex items-center justify-between px-1">
-            <h2 className="text-base font-bold text-[#0f6b4f] dark:text-[#c9a44c]">
+            <h2 className="text-base font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">
               {lang === 'ar' ? 'أشهر القراء' : 'Top Reciters'}
             </h2>
             <a
               href="/recitations"
               onClick={(e) => handleLinkNav(e, 'listen', '/recitations')}
-              className="text-xs font-semibold text-[#5c6862] dark:text-[#98a69f] hover:text-[#0f6b4f] dark:hover:text-[#c9a44c]"
+              className="text-xs font-bold text-[#6C1530] dark:text-[#FFB2BF] hover:underline"
             >
               {lang === 'ar' ? 'عرض الكل ←' : 'View All →'}
             </a>
           </div>
-          <div className="flex items-start gap-3.5 overflow-x-auto pb-1 px-1">
+          <div className="flex items-start gap-3.5 overflow-x-auto pb-1 px-1 no-scrollbar">
             {featuredReciters.map((rec) => {
               const shortName = rec.name.replace(/^(الشيخ|القارئ)\s+/, '').trim();
               return (
@@ -957,9 +954,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
                     name={rec.name}
                     reciterId={rec.id}
                     size="lg"
-                    className="group-hover:scale-105 group-hover:border-[#0f6b4f] dark:group-hover:border-[#c9a44c]"
+                    className="group-hover:scale-105 group-hover:border-[#6C1530] dark:group-hover:border-[#FFB2BF]"
                   />
-                  <span className="text-[11px] font-semibold leading-snug line-clamp-2 text-[#17211d] dark:text-[#ede7da] group-hover:text-[#0f6b4f] dark:group-hover:text-[#c9a44c]">
+                  <span className="text-[11px] font-semibold leading-snug line-clamp-2 text-[#1C1B1C] dark:text-[#E6E1E2] group-hover:text-[#6C1530] dark:group-hover:text-[#FFB2BF]">
                     {shortName}
                   </span>
                 </button>
@@ -969,22 +966,22 @@ export const HomeView: React.FC<HomeViewProps> = ({
         </section>
       )}
 
-      {/* 5. Single Unified Quick Access & Selected Surahs Row */}
-      <section className="space-y-2.5">
+      {/* 5. Crystal Quick Access & Selected Surahs Row */}
+      <section className="space-y-3">
         <div className="flex items-center justify-between px-1">
-          <h2 className="text-base font-bold text-[#0f6b4f] dark:text-[#c9a44c]">
+          <h2 className="text-base font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">
             {lang === 'ar' ? 'وصول سريع وسور مختارة' : 'Quick Access & Surahs'}
           </h2>
           <a
             href="/quran"
             onClick={(e) => handleLinkNav(e, 'quran', '/quran')}
-            className="text-xs font-semibold text-[#5c6862] dark:text-[#98a69f] hover:text-[#0f6b4f]"
+            className="text-xs font-bold text-[#6C1530] dark:text-[#FFB2BF] hover:underline"
           >
             {lang === 'ar' ? 'فهرس السور ←' : 'All Surahs →'}
           </a>
         </div>
-        <div className="flex items-stretch gap-2.5 overflow-x-auto pb-1 px-1 lg:grid lg:grid-cols-4 lg:overflow-visible">
-          {quickDestinations.map((item) => {
+        <div className="flex items-stretch gap-2.5 overflow-x-auto pb-1 px-1 no-scrollbar lg:grid lg:grid-cols-4 lg:overflow-visible">
+          {quickDestinations.map((item, idx) => {
             const ItemIcon = item.Icon;
             const iconKeyMap: Record<string, string> = {
               tafsir: 'tafsir',
@@ -1011,17 +1008,22 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 ? '/src/assets/images/icons/book.png'
                 : '';
             const slot = resolveAppIconSlot(navIcons, customIcons, iconKeyMap[item.id] || item.id, defaultQuickImg);
+            const isTealTile = idx % 2 === 1;
             return (
               <button
                 key={item.id}
                 type="button"
                 onClick={item.action}
-                className="min-w-[155px] lg:min-w-0 min-h-[72px] rounded-2xl crystal-card card-lift border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 px-3.5 py-3 flex items-center gap-3 text-start hover:border-[#0f6b4f] dark:hover:border-[#c9a44c] transition-colors shrink-0"
+                className="min-w-[162px] lg:min-w-0 min-h-[74px] rounded-[24px] bg-white/86 dark:bg-[#1C1B1C]/86 backdrop-blur-xl card-lift border border-white/90 dark:border-white/12 shadow-[0_12px_30px_-12px_rgba(108,21,48,0.1)] px-3.5 py-3 flex items-center gap-3 text-start hover:border-[#6C1530]/40 dark:hover:border-[#FFB2BF]/40 transition-colors shrink-0"
               >
                 {!slot.hidden && (
                   <span
-                    className={`w-10 h-10 rounded-2xl bg-[#fdfaf3] dark:bg-[#0f6b4f]/20 border border-[#c9a44c]/35 flex items-center justify-center shrink-0 overflow-hidden ${
+                    className={`w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 overflow-hidden ${
                       item.id === 'ai_assistant' ? '' : 'p-1.5'
+                    } ${
+                      isTealTile
+                        ? 'bg-[#AEEEEB] dark:bg-[#00504E]/65 text-[#2E6E6C] dark:text-[#93D2CF]'
+                        : 'bg-[#F8DCDF] dark:bg-[#8A2D46]/55 text-[#6C1530] dark:text-[#FFB2BF]'
                     }`}
                   >
                     {slot.src ? (
@@ -1032,13 +1034,13 @@ export const HomeView: React.FC<HomeViewProps> = ({
                         className={`w-full h-full ${item.id === 'ai_assistant' ? 'object-cover' : 'object-contain'}`}
                       />
                     ) : (
-                      <ItemIcon className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c]" />
+                      <ItemIcon className="w-4 h-4" />
                     )}
                   </span>
                 )}
                 <div className="min-w-0">
-                  <p className="text-xs sm:text-sm font-bold truncate">{item.title}</p>
-                  <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f] truncate">{item.meta}</p>
+                  <p className="text-xs sm:text-sm font-bold text-[#1C1B1C] dark:text-[#E6E1E2] truncate">{item.title}</p>
+                  <p className="text-[11px] text-[#554245] dark:text-[#DBC0C3] truncate">{item.meta}</p>
                 </div>
               </button>
             );
@@ -1046,13 +1048,18 @@ export const HomeView: React.FC<HomeViewProps> = ({
         </div>
       </section>
 
-      {/* 6. Unified Daily Tracker Card (Khatma / Memorization / Weekly Activity) */}
-      <section className="rounded-3xl crystal-card card-lift border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-5 sm:p-6 space-y-4">
+      {/* 6. Unified Crystal Daily Tracker Card (Khatma / Memorization / Weekly Activity) */}
+      <section className="rounded-[28px] bg-white/86 dark:bg-[#1C1B1C]/88 backdrop-blur-xl card-lift border border-white/90 dark:border-white/12 shadow-[0_20px_50px_-12px_rgba(108,21,48,0.12)] p-5 sm:p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-base font-bold text-[#0f6b4f] dark:text-[#c9a44c]">
-            {lang === 'ar' ? 'متابعة الختمة والحفظ والنشاط' : 'Khatma, Memorization & Activity'}
-          </h2>
-          <div className="flex p-1 rounded-xl bg-[#f7f3ea] dark:bg-[#0b1411] border border-[#0f6b4f]/10">
+          <div className="flex items-center gap-2.5">
+            <h2 className="text-base font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">
+              {lang === 'ar' ? 'متابعة الختمة والنشاط' : 'Khatma, Memorization & Activity'}
+            </h2>
+            <span className="px-2.5 py-0.5 rounded-full bg-[#AEEEEB] dark:bg-[#00504E] text-[#2E6E6C] dark:text-[#93D2CF] text-[11px] font-bold">
+              {lang === 'ar' ? `خطة ${formatNumber(profile.khatmaTargetDays, lang)} يوم` : `${profile.khatmaTargetDays}d Plan`}
+            </span>
+          </div>
+          <div className="flex p-1 rounded-full bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/35 dark:border-white/10">
             {(
               [
                 { id: 'khatma', label: copy.khatmaPlan },
@@ -1064,10 +1071,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 key={tab.id}
                 type="button"
                 onClick={() => setTrackerTab(tab.id)}
-                className={`min-h-[36px] px-3 py-1 rounded-lg text-xs font-bold transition-colors whitespace-nowrap ${
+                className={`min-h-[36px] px-3.5 py-1 rounded-full text-xs font-bold transition-all whitespace-nowrap ${
                   trackerTab === tab.id
-                    ? 'bg-[#0f6b4f] text-white'
-                    : 'text-[#5c6862] dark:text-[#98a69f] hover:text-[#17211d]'
+                    ? 'bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29] shadow-xs'
+                    : 'text-[#554245] dark:text-[#DBC0C3] hover:text-[#6C1530] dark:hover:text-[#FFB2BF]'
                 }`}
               >
                 {tab.label}
@@ -1078,56 +1085,58 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
         {trackerTab === 'khatma' && (
           <div className="space-y-4">
-            <div className="h-2 rounded-full bg-[#0f6b4f]/12 overflow-hidden">
-              <div className="h-full rounded-full bg-[#0f6b4f] dark:bg-[#c9a44c] transition-all" style={{ width: `${khatmaPct}%` }} />
-            </div>
+            <progress
+              value={khatmaPct}
+              max={100}
+              className="crystal-download-progress w-full h-2.5 rounded-full overflow-hidden block"
+            />
 
-            <div className="grid grid-cols-3 divide-x rtl:divide-x-reverse divide-[#0f6b4f]/12 dark:divide-[#c9a44c]/15 py-1 text-center">
-              <div className="px-2">
-                <p className="text-lg font-bold tabular-nums">{formatNumber(dailyPortion, lang)}</p>
-                <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f]">{copy.pagesPerDay}</p>
+            <div className="grid grid-cols-3 gap-2.5 text-center">
+              <div className="p-3 rounded-2xl bg-[#F7F2F3] dark:bg-[#201F20]">
+                <p className="text-lg font-bold text-[#6C1530] dark:text-[#FFB2BF] tabular-nums">{formatNumber(dailyPortion, lang)}</p>
+                <p className="text-[11px] text-[#554245] dark:text-[#DBC0C3]">{copy.pagesPerDay}</p>
               </div>
-              <div className="flex flex-col items-center px-2">
+              <div className="p-3 rounded-2xl bg-[#F7F2F3] dark:bg-[#201F20] flex flex-col items-center">
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
                     onClick={() => onUpdateKhatma(profile.khatmaTargetDays, -1)}
                     disabled={profile.khatmaCurrentPage <= 1}
                     aria-label={lang === 'ar' ? 'إنقاص صفحة' : 'Previous page'}
-                    className="w-8 h-8 rounded-full border border-[#0f6b4f]/20 text-sm font-bold disabled:opacity-35 hover:bg-[#0f6b4f]/10"
+                    className="w-7 h-7 rounded-full border border-[#DBC0C3]/55 dark:border-white/15 text-sm font-bold disabled:opacity-35 hover:bg-[#F8DCDF]/60"
                   >
                     -
                   </button>
-                  <p className="text-lg font-bold tabular-nums">{formatNumber(profile.khatmaCurrentPage, lang)}</p>
+                  <p className="text-lg font-bold text-[#1C1B1C] dark:text-[#E6E1E2] tabular-nums">{formatNumber(profile.khatmaCurrentPage, lang)}</p>
                   <button
                     type="button"
                     onClick={() => onUpdateKhatma(profile.khatmaTargetDays, 1)}
                     disabled={profile.khatmaCurrentPage >= 604}
                     aria-label={lang === 'ar' ? 'زيادة صفحة' : 'Next page'}
-                    className="w-8 h-8 rounded-full border border-[#0f6b4f]/20 text-sm font-bold disabled:opacity-35 hover:bg-[#0f6b4f]/10"
+                    className="w-7 h-7 rounded-full border border-[#DBC0C3]/55 dark:border-white/15 text-sm font-bold disabled:opacity-35 hover:bg-[#F8DCDF]/60"
                   >
                     +
                   </button>
                 </div>
-                <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f]">{copy.page}</p>
+                <p className="text-[11px] text-[#554245] dark:text-[#DBC0C3]">{copy.page}</p>
               </div>
-              <div className="px-2">
-                <p className="text-lg font-bold tabular-nums">{formatNumber(daysRemaining, lang)}</p>
-                <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f]">{copy.daysRemaining}</p>
+              <div className="p-3 rounded-2xl bg-[#F7F2F3] dark:bg-[#201F20]">
+                <p className="text-lg font-bold text-[#276866] dark:text-[#93D2CF] tabular-nums">{formatNumber(daysRemaining, lang)}</p>
+                <p className="text-[11px] text-[#554245] dark:text-[#DBC0C3]">{copy.daysRemaining}</p>
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[#0f6b4f]/10">
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[#DBC0C3]/35 dark:border-white/10">
               <div className="flex flex-wrap items-center gap-1.5">
                 {[15, 30, 60, 90].map((d) => (
                   <button
                     key={d}
                     type="button"
                     onClick={() => onUpdateKhatma(d)}
-                    className={`min-h-[36px] px-3 rounded-full text-xs font-semibold transition-colors whitespace-nowrap ${
+                    className={`min-h-[36px] px-3.5 rounded-full text-xs font-bold transition-colors whitespace-nowrap ${
                       profile.khatmaTargetDays === d
-                        ? 'bg-[#0f6b4f] text-white'
-                        : 'bg-[#f7f3ea] dark:bg-[#0b1411] text-[#5c6862] dark:text-[#98a69f] hover:bg-[#0f6b4f]/10'
+                        ? 'bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29]'
+                        : 'bg-[#F7F2F3] dark:bg-[#201F20] text-[#554245] dark:text-[#DBC0C3] hover:bg-[#F8DCDF]/55'
                     }`}
                   >
                     {formatNumber(d, lang)} {lang === 'ar' ? 'يوم' : 'd'}
@@ -1138,14 +1147,14 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 <button
                   type="button"
                   onClick={() => onOpenMushafPage(Math.max(1, profile.khatmaCurrentPage))}
-                  className="min-h-[40px] px-4 rounded-full border border-[#0f6b4f]/25 text-xs font-bold hover:bg-[#0f6b4f]/10 whitespace-nowrap"
+                  className="min-h-[42px] px-4 rounded-full border border-[#DBC0C3]/55 dark:border-white/15 bg-white/80 dark:bg-white/5 text-xs font-bold hover:bg-[#F8DCDF]/45 whitespace-nowrap"
                 >
                   {lang === 'ar' ? `ص ${formatNumber(profile.khatmaCurrentPage, lang)}–${formatNumber(khatmaWirdEnd, lang)}` : `p. ${profile.khatmaCurrentPage}–${khatmaWirdEnd}`}
                 </button>
                 <button
                   type="button"
                   onClick={() => onUpdateKhatma(profile.khatmaTargetDays, dailyPortion)}
-                  className="min-h-[40px] px-4 rounded-full bg-[#c9a44c] text-[#17211d] text-xs font-bold hover:opacity-90 transition-opacity whitespace-nowrap"
+                  className="min-h-[42px] px-5 rounded-full bg-[#276866] dark:bg-[#93D2CF] text-white dark:text-[#003736] text-xs font-bold hover:brightness-105 transition-all whitespace-nowrap shadow-sm"
                 >
                   {copy.logTodayPages} (+{formatNumber(dailyPortion, lang)})
                 </button>
@@ -1157,13 +1166,13 @@ export const HomeView: React.FC<HomeViewProps> = ({
         {trackerTab === 'memorization' && (
           <div className="space-y-3">
             <div className="flex items-center justify-between gap-2">
-              <p className="text-xs text-[#5c6862] dark:text-[#98a69f] tabular-nums">
+              <p className="text-xs text-[#554245] dark:text-[#DBC0C3] tabular-nums">
                 {copy.reviewDue}: {formatNumber(memorizationItems.length, lang)}
               </p>
               <button
                 type="button"
                 onClick={() => setMemOpen(!memOpen)}
-                className="min-h-[40px] px-4 rounded-full bg-[#0f6b4f] text-white text-xs font-semibold flex items-center gap-1.5 hover:bg-[#0a4e39] whitespace-nowrap"
+                className="min-h-[40px] px-4 rounded-full bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29] text-xs font-bold flex items-center gap-1.5 hover:brightness-105 whitespace-nowrap"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>{memOpen ? (lang === 'ar' ? 'إغلاق' : 'Close') : copy.addMemorization}</span>
@@ -1171,13 +1180,13 @@ export const HomeView: React.FC<HomeViewProps> = ({
             </div>
 
             {memOpen ? (
-              <div className="space-y-3 p-4 rounded-2xl bg-[#f7f3ea] dark:bg-[#0b1411]">
+              <div className="space-y-3 p-4 rounded-2xl bg-[#F7F2F3] dark:bg-[#201F20]">
                 <div className="grid grid-cols-3 gap-2">
                   <select
                     value={memSurah}
                     onChange={(e) => setMemSurah(Number(e.target.value))}
                     aria-label={lang === 'ar' ? 'اختر السورة للحفظ' : 'Select surah for memorization'}
-                    className="col-span-3 sm:col-span-1 min-h-[42px] px-2.5 rounded-xl bg-[#fdfaf3] dark:bg-[#121f1a] border border-[#0f6b4f]/20 text-xs"
+                    className="col-span-3 sm:col-span-1 min-h-[42px] px-2.5 rounded-xl bg-white dark:bg-[#1C1B1C] border border-[#DBC0C3]/50 dark:border-white/12 text-xs"
                   >
                     {chapters.map((c) => (
                       <option key={c.id} value={c.id}>
@@ -1191,7 +1200,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                     value={memStart}
                     onChange={(e) => setMemStart(Math.max(1, Number(e.target.value)))}
                     aria-label={lang === 'ar' ? 'من آية' : 'From Ayah'}
-                    className="min-h-[42px] px-3 rounded-xl bg-[#fdfaf3] dark:bg-[#121f1a] border border-[#0f6b4f]/20 text-xs tabular-nums"
+                    className="min-h-[42px] px-3 rounded-xl bg-white dark:bg-[#1C1B1C] border border-[#DBC0C3]/50 dark:border-white/12 text-xs tabular-nums"
                   />
                   <input
                     type="number"
@@ -1199,7 +1208,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                     value={memEnd}
                     onChange={(e) => setMemEnd(Math.max(memStart, Number(e.target.value)))}
                     aria-label={lang === 'ar' ? 'إلى آية' : 'To Ayah'}
-                    className="min-h-[42px] px-3 rounded-xl bg-[#fdfaf3] dark:bg-[#121f1a] border border-[#0f6b4f]/20 text-xs tabular-nums"
+                    className="min-h-[42px] px-3 rounded-xl bg-white dark:bg-[#1C1B1C] border border-[#DBC0C3]/50 dark:border-white/12 text-xs tabular-nums"
                   />
                 </div>
 
@@ -1207,7 +1216,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setHideVerses(!hideVerses)}
-                    className="min-h-[38px] px-3 rounded-xl border border-[#0f6b4f]/25 text-xs font-semibold flex items-center gap-1.5"
+                    className="min-h-[38px] px-3 rounded-full border border-[#DBC0C3]/55 dark:border-white/15 bg-white/80 dark:bg-white/5 text-xs font-semibold flex items-center gap-1.5"
                   >
                     {hideVerses ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
                     <span>{hideVerses ? copy.showVerses : copy.hideVerses}</span>
@@ -1215,9 +1224,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setRepeatCount((c) => c + 1)}
-                    className="min-h-[38px] px-3 rounded-xl border border-[#c9a44c]/40 text-xs font-semibold flex items-center gap-1.5 tabular-nums"
+                    className="min-h-[38px] px-3 rounded-full border border-[#276866]/35 dark:border-[#93D2CF]/35 text-xs font-semibold text-[#276866] dark:text-[#93D2CF] flex items-center gap-1.5 tabular-nums"
                   >
-                    <Repeat className="w-3.5 h-3.5 text-[#c9a44c]" />
+                    <Repeat className="w-3.5 h-3.5" />
                     <span>
                       {copy.repeat}: {formatNumber(repeatCount, lang)}
                     </span>
@@ -1228,7 +1237,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                       onAddMemorization(memSurah, memStart, memEnd);
                       setMemOpen(false);
                     }}
-                    className="min-h-[38px] px-4 rounded-xl bg-[#0f6b4f] text-white text-xs font-semibold"
+                    className="min-h-[38px] px-4 rounded-full bg-[#276866] dark:bg-[#93D2CF] text-white dark:text-[#003736] text-xs font-bold"
                   >
                     {lang === 'ar' ? 'حفظ في الجدول' : 'Save Schedule'}
                   </button>
@@ -1240,7 +1249,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                       key={v.verse_key}
                       onClick={() => setHideVerses(false)}
                       className={`font-quran text-lg leading-loose px-2 py-1 rounded-lg transition-all cursor-pointer ${
-                        hideVerses ? 'blur-sm select-none bg-[#0f6b4f]/10' : ''
+                        hideVerses ? 'blur-sm select-none bg-[#6C1530]/10 dark:bg-[#FFB2BF]/10' : ''
                       }`}
                     >
                       {v.text_uthmani} ({v.verse_number})
@@ -1249,7 +1258,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 </div>
               </div>
             ) : memorizationItems.length === 0 ? (
-              <p className="text-xs text-[#5c6862] dark:text-[#98a69f] py-4 text-center">
+              <p className="text-xs text-[#554245] dark:text-[#DBC0C3] py-4 text-center">
                 {lang === 'ar'
                   ? 'أضف نطاق آيات لبدء خطة الحفظ بالتكرار المتباعد.'
                   : 'Add a verse range to start spaced-repetition memorization.'}
@@ -1262,7 +1271,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   return (
                     <div
                       key={item.id}
-                      className="rounded-2xl border border-[#0f6b4f]/15 bg-[#f7f3ea] dark:bg-[#0b1411] p-3 space-y-2"
+                      className="rounded-2xl border border-[#DBC0C3]/40 dark:border-white/10 bg-[#F7F2F3] dark:bg-[#201F20] p-3 space-y-2"
                     >
                       <div className="flex items-center justify-between text-xs">
                         <span className="font-bold">
@@ -1272,7 +1281,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                         <button
                           type="button"
                           onClick={() => setActiveReview(isReviewing ? null : item)}
-                          className="text-[#0f6b4f] dark:text-[#c9a44c] font-semibold"
+                          className="text-[#6C1530] dark:text-[#FFB2BF] font-semibold"
                         >
                           {item.nextReviewDate}
                         </button>
@@ -1283,7 +1292,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                             key={rating}
                             type="button"
                             onClick={() => onReviewMemorization(item, rating)}
-                            className="min-h-[34px] flex-1 py-1 rounded-lg border border-[#0f6b4f]/20 text-xs font-semibold hover:bg-[#0f6b4f] hover:text-white transition-colors"
+                            className="min-h-[34px] flex-1 py-1 rounded-full border border-[#DBC0C3]/55 dark:border-white/12 bg-white/80 dark:bg-white/5 text-xs font-semibold hover:bg-[#6C1530] hover:text-white dark:hover:bg-[#FFB2BF] dark:hover:text-[#620C29] transition-colors"
                           >
                             {copy[rating]}
                           </button>
@@ -1301,10 +1310,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-5 pt-1">
             <div className="space-y-1 min-w-[160px]">
               <div className="flex items-baseline gap-2">
-                <span className="text-3xl font-bold tabular-nums">
+                <span className="text-3xl font-bold text-[#6C1530] dark:text-[#FFB2BF] tabular-nums">
                   {formatNumber(profile.weeklyPages.reduce((s, n) => s + n, 0), lang)}
                 </span>
-                <span className="text-xs text-[#5c6862] dark:text-[#98a69f]">
+                <span className="text-xs text-[#554245] dark:text-[#DBC0C3]">
                   {copy.page} ·{' '}
                   {lang === 'ar'
                     ? `الجزء ${formatNumber(Math.min(30, Math.ceil(profile.lastReadPage / 20)), lang)} من ٣٠`
@@ -1320,13 +1329,13 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 const dayShort = (lang === 'ar' ? ['س', 'ح', 'ن', 'ث', 'ر', 'خ', 'ج'] : ['S', 'M', 'T', 'W', 'T', 'F', 'S'])[idx];
                 return (
                   <div key={idx} className="flex flex-col items-center gap-1.5 h-full justify-end flex-1 max-w-[36px]">
-                    <div className="w-5 sm:w-6 flex-1 rounded-full bg-[#0f6b4f]/10 dark:bg-[#c9a44c]/12 p-0.5 flex items-end overflow-hidden">
+                    <div className="w-5 sm:w-6 flex-1 rounded-full bg-[#F8DCDF]/65 dark:bg-white/10 p-0.5 flex items-end overflow-hidden">
                       <div
-                        className="w-full rounded-full bg-gradient-to-t from-[#0f6b4f] to-[#1a8a67] dark:from-[#c9a44c] dark:to-[#e0bd66] transition-all duration-300"
+                        className="w-full rounded-full bg-gradient-to-t from-[#6C1530] to-[#276866] dark:from-[#FFB2BF] dark:to-[#93D2CF] transition-all duration-300"
                         style={{ height: `${hPct}%` }}
                       />
                     </div>
-                    <span className="text-[11px] font-bold text-[#5c6862] dark:text-[#98a69f]">
+                    <span className="text-[11px] font-bold text-[#554245] dark:text-[#DBC0C3]">
                       {dayShort}
                     </span>
                   </div>
@@ -1339,3 +1348,4 @@ export const HomeView: React.FC<HomeViewProps> = ({
     </div>
   );
 };
+

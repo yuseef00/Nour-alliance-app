@@ -11,6 +11,10 @@ import {
   getRedirectResult,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
+  EmailAuthProvider,
+  reauthenticateWithCredential,
+  reauthenticateWithPopup,
+  reauthenticateWithRedirect,
   updateProfile,
   sendEmailVerification,
   sendPasswordResetEmail,
@@ -493,10 +497,14 @@ export function extractGoogleOAuthRedirectUrl(cred: UserCredential | null): stri
   return `nourapp://auth?${params.toString()}`;
 }
 
+let lastReauthAtMs = 0;
+
+export const PENDING_DELETE_REAUTH_UID_KEY = 'nour_pending_delete_reauth_uid';
+
 export async function signInWithGoogleNativeCallbackUrl(
   callbackUrl: string,
   lang: Language = 'ar'
-): Promise<{ user: User | null; error?: string }> {
+): Promise<{ user: User | null; error?: string; reauthenticated?: boolean }> {
   try {
     if (!callbackUrl || !callbackUrl.startsWith('nourapp://auth')) {
       return { user: null };
@@ -527,8 +535,28 @@ export async function signInWithGoogleNativeCallbackUrl(
     }
 
     const credential = GoogleAuthProvider.credential(idToken, accessToken);
+    let pendingReauthUid: string | null = null;
+    try {
+      pendingReauthUid = localStorage.getItem(PENDING_DELETE_REAUTH_UID_KEY);
+    } catch {
+      pendingReauthUid = null;
+    }
+
+    if (auth.currentUser && pendingReauthUid && auth.currentUser.uid === pendingReauthUid) {
+      try {
+        localStorage.removeItem(PENDING_DELETE_REAUTH_UID_KEY);
+      } catch {
+        // ignore storage errors
+      }
+      const reauthCred = await reauthenticateWithCredential(auth.currentUser, credential);
+      lastReauthAtMs = Date.now();
+      await reauthCred.user.getIdToken(true).catch(() => {});
+      return { user: reauthCred.user, reauthenticated: true };
+    }
+
     const userCred = await signInWithCredential(auth, credential);
     if (userCred.user) {
+      lastReauthAtMs = Date.now();
       await userCred.user.getIdToken(true).catch(() => {});
       return { user: userCred.user };
     }
@@ -571,6 +599,7 @@ export async function signInGoogle(lang: Language = 'ar') {
   try {
     const cred = await signInWithPopup(auth, googleProvider);
     if (cred.user) {
+      lastReauthAtMs = Date.now();
       await cred.user.getIdToken(true).catch(() => {});
     }
     return cred;
@@ -595,7 +624,9 @@ export async function signInGoogle(lang: Language = 'ar') {
 
 export async function signInEmail(email: string, password: string, lang: Language = 'ar') {
   auth.languageCode = lang === 'en' ? 'en' : 'ar';
-  return signInWithEmailAndPassword(auth, email.trim(), password);
+  const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
+  lastReauthAtMs = Date.now();
+  return cred;
 }
 
 export interface SignUpResult {
@@ -620,6 +651,7 @@ export async function signUpEmail(
     const cleanEmail = email.trim();
     const cleanName = name.trim() || (lang === 'ar' ? 'قارئ نور' : 'Nour Reader');
     const cred = await createUserWithEmailAndPassword(auth, cleanEmail, password);
+    lastReauthAtMs = Date.now();
 
     try {
       await updateProfile(cred.user, { displayName: cleanName });
@@ -834,6 +866,11 @@ export function mapFirebaseAuthError(err: unknown, lang: Language): string {
       ? 'حساب Google هذا مرتبط بمستخدم آخر بالفعل.'
       : 'This Google account is already linked to another user.';
   }
+  if (code === 'auth/user-mismatch' || msg.includes('user-mismatch')) {
+    return lang === 'ar'
+      ? 'الحساب الذي اخترته لا يطابق الحساب المسجّل حالياً. يرجى اختيار نفس الحساب للمتابعة.'
+      : 'The selected account does not match your currently signed-in account. Please verify with the matching account.';
+  }
   if (code === 'auth/requires-recent-login' || msg.includes('requires-recent-login')) {
     return lang === 'ar'
       ? 'يرجى تسجيل الدخول مجدداً قبل إتمام هذا الإجراء الحساس.'
@@ -855,18 +892,175 @@ export async function resetPasswordEmail(email: string, lang: Language = 'ar'): 
 }
 
 export async function logoutAccount() {
+  lastReauthAtMs = 0;
   return signOut(auth);
 }
 
-export async function deleteCurrentAccount() {
-  if (!auth.currentUser) return;
-  const uid = auth.currentUser.uid;
+export function getCurrentUserAuthMethods(): {
+  hasPassword: boolean;
+  hasGoogle: boolean;
+  email: string | null;
+} {
+  const user = auth.currentUser;
+  if (!user) {
+    return { hasPassword: false, hasGoogle: false, email: null };
+  }
+  const providers = (user.providerData || [])
+    .map((p) => p?.providerId)
+    .filter((id): id is string => Boolean(id));
+  return {
+    hasPassword: providers.includes('password'),
+    hasGoogle: providers.includes('google.com'),
+    email: user.email || null,
+  };
+}
+
+export function isRequiresRecentLoginError(err: unknown): boolean {
+  const code = (err as { code?: string })?.code || '';
+  const msg = err instanceof Error ? err.message : String(err);
+  return code === 'auth/requires-recent-login' || msg.includes('requires-recent-login');
+}
+
+export function isCurrentSessionRecent(maxAgeMs = 2 * 60 * 1000): boolean {
+  const user = auth.currentUser;
+  if (!user) return false;
+  if (lastReauthAtMs > 0 && Date.now() - lastReauthAtMs <= maxAgeMs) {
+    return true;
+  }
+  const lastSignInStr = user.metadata?.lastSignInTime;
+  if (!lastSignInStr) return false;
+  const lastSignInMs = Date.parse(lastSignInStr);
+  if (!Number.isFinite(lastSignInMs)) return false;
+  return Date.now() - lastSignInMs <= maxAgeMs;
+}
+
+export async function reauthenticateCurrentUserWithPassword(
+  password: string,
+  lang: Language = 'ar'
+): Promise<void> {
+  const user = auth.currentUser;
+  if (!user || !user.email) {
+    throw new Error(
+      lang === 'ar'
+        ? 'تعذر العثور على بريد الحساب المسجّل للتحقق.'
+        : 'Unable to find the signed-in account email for verification.'
+    );
+  }
+  if (!password) {
+    throw new Error(
+      lang === 'ar'
+        ? 'يرجى إدخال كلمة المرور الحالية للمتابعة.'
+        : 'Please enter your current password to continue.'
+    );
+  }
+  auth.languageCode = lang === 'en' ? 'en' : 'ar';
+  const credential = EmailAuthProvider.credential(user.email, password);
+  await reauthenticateWithCredential(user, credential);
+  lastReauthAtMs = Date.now();
+  await user.getIdToken(true).catch(() => {});
+}
+
+export async function reauthenticateCurrentUserWithGoogle(
+  lang: Language = 'ar'
+): Promise<'completed' | 'redirecting'> {
+  const user = auth.currentUser;
+  if (!user) {
+    throw new Error(
+      lang === 'ar'
+        ? 'لا يوجد حساب مسجّل دخول حالياً.'
+        : 'No signed-in user session found.'
+    );
+  }
+
+  auth.languageCode = lang === 'en' ? 'en' : 'ar';
+  googleProvider.setCustomParameters({
+    prompt: 'select_account',
+    ...(user.email ? { login_hint: user.email } : {}),
+  });
+
+  const isInIframe = typeof window !== 'undefined' && window.self !== window.top;
+  const isNative = Capacitor.isNativePlatform();
+
+  if (isNative && !isInIframe) {
+    try {
+      localStorage.setItem(PENDING_DELETE_REAUTH_UID_KEY, user.uid);
+    } catch {
+      // ignore storage errors
+    }
+    const bridgeUrl = `${NATIVE_MOBILE_AUTH_BRIDGE_URL}&lang=${lang === 'en' ? 'en' : 'ar'}`;
+    const opened = await openExternalBrowserUrl(bridgeUrl);
+    if (opened) {
+      return 'redirecting';
+    }
+    throw new Error(
+      lang === 'ar'
+        ? 'تعذر فتح المتصفح لإعادة التحقق عبر Google. حاول مجدداً.'
+        : 'Unable to open browser for Google re-verification. Please try again.'
+    );
+  }
+
+  try {
+    await reauthenticateWithPopup(user, googleProvider);
+    lastReauthAtMs = Date.now();
+    await user.getIdToken(true).catch(() => {});
+    return 'completed';
+  } catch (err: unknown) {
+    const code = (err as { code?: string })?.code || '';
+    const msg = err instanceof Error ? err.message : String(err);
+    const shouldFallbackToRedirect =
+      !isInIframe &&
+      (code === 'auth/popup-blocked' ||
+        code === 'auth/operation-not-supported-in-this-environment' ||
+        code === 'auth/internal-error' ||
+        msg.includes('popup-blocked') ||
+        msg.includes('operation-not-supported-in-this-environment'));
+
+    if (shouldFallbackToRedirect) {
+      await reauthenticateWithRedirect(user, googleProvider);
+      return 'redirecting';
+    }
+    throw err;
+  }
+}
+
+export async function deleteCurrentAccount(): Promise<void> {
+  const user = auth.currentUser;
+  if (!user) return;
+
+  if (!isCurrentSessionRecent(2 * 60 * 1000)) {
+    throw Object.assign(new Error('auth/requires-recent-login'), {
+      code: 'auth/requires-recent-login',
+    });
+  }
+
+  const uid = user.uid;
+  assertValidId(uid);
+
+  const subcollections = ['bookmarks', 'memorization', 'favoriteRadios'] as const;
+  for (const sub of subcollections) {
+    try {
+      const snap = await getDocs(query(collection(db, 'users', uid, sub), where('uid', '==', uid)));
+      await Promise.all(snap.docs.map((d) => deleteDoc(d.ref).catch(() => {})));
+    } catch {
+      // Ignore if subcollection has no documents or user profile was never persisted
+    }
+  }
+
   try {
     await deleteDoc(doc(db, 'users', uid));
   } catch {
     // Ignore if profile doc didn't exist yet
   }
-  await deleteUser(auth.currentUser);
+
+  try {
+    await deleteUser(user);
+    lastReauthAtMs = 0;
+  } catch (err) {
+    if (isRequiresRecentLoginError(err)) {
+      lastReauthAtMs = 0;
+    }
+    throw err;
+  }
 }
 
 const VALID_ID_REGEX = /^[a-zA-Z0-9_-]+$/;

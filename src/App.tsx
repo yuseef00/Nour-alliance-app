@@ -48,10 +48,15 @@ import {
   fetchMemorizationItems,
   fetchSurveyById,
   fetchUserBookmarks,
+  getCurrentUserAuthMethods,
   isAppDownloadAvailable,
+  isCurrentSessionRecent,
+  isRequiresRecentLoginError,
   loadOrCreateUserProfile,
   logoutAccount,
   mapFirebaseAuthError,
+  reauthenticateCurrentUserWithGoogle,
+  reauthenticateCurrentUserWithPassword,
   recordSiteVisit,
   reloadCurrentUser,
   removeVerseBookmark,
@@ -104,6 +109,7 @@ import { PrivacyPolicyView } from './components/PrivacyPolicyView';
 import { NourAiAssistantModal } from './components/NourAiAssistantModal';
 import { MobileGoogleAuthBridge } from './components/MobileGoogleAuthBridge';
 import { SurveyResponderModal } from './components/SurveyResponderModal';
+import { DeleteAccountModal } from './components/DeleteAccountModal';
 import { NOUR_SHARE_FEEDBACK_EVENT, shareNourApp } from './utils/shareApp';
 import {
   applyRemotePrayerConfig,
@@ -301,6 +307,15 @@ function NourRoot() {
   const [dismissedSurveyIds, setDismissedSurveyIds] = useState<string[]>(() =>
     typeof window !== 'undefined' ? readStringArrayFromStorage(SURVEY_DISMISSED_KEY) : []
   );
+  const [deleteModalOpen, setDeleteModalOpen] = useState(false);
+  const deleteModalOpenRef = useRef(false);
+  useEffect(() => {
+    deleteModalOpenRef.current = deleteModalOpen;
+  }, [deleteModalOpen]);
+  const [deleteModalRequiresReauth, setDeleteModalRequiresReauth] = useState(false);
+  const [deleteModalBusy, setDeleteModalBusy] = useState(false);
+  const [deleteModalError, setDeleteModalError] = useState<string | null>(null);
+  const [deleteModalInfo, setDeleteModalInfo] = useState<string | null>(null);
   const [isAdminUser, setIsAdminUser] = useState(false);
   const [isAdminRoute, setIsAdminRoute] = useState<boolean>(() =>
     typeof window !== 'undefined'
@@ -808,8 +823,21 @@ function NourRoot() {
 
       const res = await signInWithGoogleNativeCallbackUrl(url, lang);
       if (res.error) {
-        setGoogleRedirectError(res.error);
-        setStage('auth');
+        if (deleteModalOpenRef.current) {
+          setDeleteModalError(res.error);
+          setDeleteModalInfo(null);
+        } else {
+          setGoogleRedirectError(res.error);
+          setStage('auth');
+        }
+      } else if (res.reauthenticated) {
+        setDeleteModalError(null);
+        setDeleteModalRequiresReauth(false);
+        setDeleteModalInfo(
+          lang === 'ar'
+            ? 'تم التحقق من هويتك عبر Google بنجاح. يمكنك الآن تأكيد حذف الحساب نهائياً.'
+            : 'Google identity verified successfully. You can now confirm permanent account deletion.'
+        );
       } else if (res.user) {
         setGoogleRedirectError(null);
       }
@@ -2166,8 +2194,7 @@ function NourRoot() {
     setStage('auth');
   };
 
-  const handleDeleteAccount = async () => {
-    const deletedUid = profile.uid;
+  const finalizeDeletedAccountLocalState = (deletedUid: string) => {
     playTokenRef.current++;
     void safePauseAudio();
     setIsPlaying(false);
@@ -2191,10 +2218,94 @@ function NourRoot() {
     } catch {
       // ignore storage errors
     }
-    await deleteCurrentAccount();
+    setDeleteModalOpen(false);
+    setDeleteModalRequiresReauth(false);
+    setDeleteModalError(null);
+    setDeleteModalInfo(null);
     setAccountBundle(loadAccountBundleFromLocal('guest', lang, theme, true));
     setLastListened(readUserScoped<LastListenedInfo | null>('guest', 'last_listened', null));
     setStage('auth');
+  };
+
+  const handleDeleteAccount = () => {
+    if (profile.isGuest || !auth.currentUser) return;
+    setDeleteModalError(null);
+    setDeleteModalInfo(null);
+    setDeleteModalBusy(false);
+    setDeleteModalRequiresReauth(!isCurrentSessionRecent(2 * 60 * 1000));
+    setDeleteModalOpen(true);
+  };
+
+  const handleConfirmDirectDelete = async () => {
+    if (deleteModalBusy) return;
+    const deletedUid = auth.currentUser?.uid || profile.uid;
+    setDeleteModalBusy(true);
+    setDeleteModalError(null);
+    setDeleteModalInfo(null);
+    try {
+      await deleteCurrentAccount();
+      finalizeDeletedAccountLocalState(deletedUid);
+    } catch (err) {
+      if (isRequiresRecentLoginError(err)) {
+        setDeleteModalRequiresReauth(true);
+      }
+      setDeleteModalError(mapFirebaseAuthError(err, lang));
+    } finally {
+      setDeleteModalBusy(false);
+    }
+  };
+
+  const handleReauthPasswordAndDelete = async (password: string) => {
+    if (deleteModalBusy) return;
+    const deletedUid = auth.currentUser?.uid || profile.uid;
+    setDeleteModalBusy(true);
+    setDeleteModalError(null);
+    setDeleteModalInfo(null);
+    try {
+      await reauthenticateCurrentUserWithPassword(password, lang);
+      await deleteCurrentAccount();
+      finalizeDeletedAccountLocalState(deletedUid);
+    } catch (err) {
+      if (isRequiresRecentLoginError(err)) {
+        setDeleteModalRequiresReauth(true);
+      }
+      setDeleteModalError(mapFirebaseAuthError(err, lang));
+    } finally {
+      setDeleteModalBusy(false);
+    }
+  };
+
+  const handleReauthGoogleAndDelete = async () => {
+    if (deleteModalBusy) return;
+    const deletedUid = auth.currentUser?.uid || profile.uid;
+    setDeleteModalBusy(true);
+    setDeleteModalError(null);
+    setDeleteModalInfo(null);
+    try {
+      const status = await reauthenticateCurrentUserWithGoogle(lang);
+      if (status === 'redirecting') {
+        setDeleteModalInfo(
+          lang === 'ar'
+            ? 'تم فتح المتصفح لإعادة التحقق عبر Google. بعد العودة إلى التطبيق، أكمل تأكيد حذف الحساب.'
+            : 'Browser opened for Google verification. Return to the app to confirm account deletion.'
+        );
+        return;
+      }
+      await deleteCurrentAccount();
+      finalizeDeletedAccountLocalState(deletedUid);
+    } catch (err) {
+      const code = (err as { code?: string })?.code || '';
+      const msg = err instanceof Error ? err.message : String(err);
+      if (code === 'auth/cancelled-popup-request' || msg.includes('cancelled-popup-request')) {
+        return;
+      }
+      if (isRequiresRecentLoginError(err)) {
+        setDeleteModalRequiresReauth(true);
+      }
+      setDeleteModalError(mapFirebaseAuthError(err, lang));
+    } finally {
+      setDeleteModalBusy(false);
+    }
   };
 
   const togglePrayerBoard = () => {
@@ -2540,15 +2651,15 @@ function NourRoot() {
     <>
       {launchSplashOverlay}
       {forceUpdateOverlay}
-      <div className="relative min-h-dvh bg-[#f7f3ea] dark:bg-[#0b1411] text-[#17211d] dark:text-[#ede7da] geometric-pattern flex flex-col lg:flex-row">
+      <div className="relative min-h-dvh bg-[#FDF8F9] dark:bg-[#141314] text-[#1C1B1C] dark:text-[#E6E1E2] geometric-pattern flex flex-col lg:flex-row">
       <AppBackdrop appearance={appearance} />
       {/* Desktop Side Rail */}
-      <aside className="hidden lg:flex lg:w-64 xl:w-72 lg:flex-col lg:fixed lg:inset-y-0 lg:start-0 crystal-nav border-e border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-5 justify-between z-30">
+      <aside className="hidden lg:flex lg:w-64 xl:w-72 lg:flex-col lg:fixed lg:inset-y-0 lg:start-0 bg-white/82 dark:bg-[#1C1B1C]/88 backdrop-blur-2xl border-e border-[#DBC0C3]/40 dark:border-white/10 p-5 justify-between z-30 shadow-[0_20px_50px_-18px_rgba(108,21,48,0.12)]">
         <div className="space-y-6">
           <a
             href="/"
             onClick={(e) => handleLinkClick(e, 'home', '/')}
-            className="flex items-center gap-3 px-2 pb-4 border-b border-[#0f6b4f]/12 dark:border-[#c9a44c]/18 focus:outline-none"
+            className="flex items-center gap-3 px-2 pb-4 border-b border-[#DBC0C3]/35 dark:border-white/10 focus:outline-none"
           >
             {!appLogoSlot.hidden && (
               <img
@@ -2559,10 +2670,10 @@ function NourRoot() {
               />
             )}
             <div>
-              <span className="font-quran text-2xl font-bold text-[#0f6b4f] dark:text-[#c9a44c] block leading-none">
+              <span className="font-quran text-2xl font-bold text-[#6C1530] dark:text-[#FFB2BF] block leading-none">
                 {copy.appName}
               </span>
-              <span className="text-[11px] text-[#5c6862] dark:text-[#98a69f]">
+              <span className="text-[11px] text-[#554245] dark:text-[#DBC0C3]">
                 {lang === 'ar' ? 'رفيق القرآن' : 'Quran Companion'}
               </span>
             </div>
@@ -2573,8 +2684,8 @@ function NourRoot() {
               const active = !isNotFoundRoute && !isPrivacyPolicyRoute && !isTafsirRoute && activeTab === item.id;
               const sharedClass = `w-full min-h-[48px] px-3 rounded-2xl flex items-center gap-3 text-sm font-semibold transition-all duration-150 group ${
                 active
-                  ? 'bg-gradient-to-l from-[#0f6b4f] to-[#0a4e39] text-white border border-[#c9a44c]/50 shadow-md'
-                  : 'text-[#5c6862] dark:text-[#98a69f] hover:bg-[#0f6b4f]/10 hover:text-[#17211d] dark:hover:text-[#ede7da]'
+                  ? 'bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29] shadow-[0_12px_28px_-10px_rgba(108,21,48,0.45)]'
+                  : 'text-[#554245] dark:text-[#DBC0C3] hover:bg-[#F8DCDF]/55 dark:hover:bg-white/8 hover:text-[#6C1530] dark:hover:text-[#FFB2BF]'
               }`;
               const inner = (
                 <>
@@ -2582,8 +2693,8 @@ function NourRoot() {
                     <span
                       className={`w-9 h-9 rounded-xl p-1.5 flex items-center justify-center shrink-0 transition-all ${
                         active
-                          ? 'bg-[#fdfaf3] ring-1 ring-[#c9a44c]/70 shadow-xs'
-                          : 'bg-[#fdfaf3]/85 dark:bg-white/10 ring-1 ring-[#0f6b4f]/10 dark:ring-white/10 group-hover:scale-105'
+                          ? 'bg-white/95 dark:bg-[#620C29]/15 shadow-xs'
+                          : 'bg-[#F7F2F3] dark:bg-white/10 border border-[#DBC0C3]/35 dark:border-white/10 group-hover:scale-105'
                       }`}
                     >
                       <img src={item.slot.src} alt="" referrerPolicy="no-referrer" className="w-full h-full object-contain" />
@@ -2624,16 +2735,16 @@ function NourRoot() {
               onClick={(e) => handleLinkClick(e, 'quran', '/tafsir')}
               className={`w-full min-h-[46px] px-3 rounded-2xl flex items-center gap-3 text-xs font-semibold transition-all duration-150 group ${
                 isTafsirRoute
-                  ? 'bg-[#c9a44c]/22 text-[#0f6b4f] dark:text-[#c9a44c] border border-[#c9a44c]/40'
-                  : 'text-[#5c6862] dark:text-[#98a69f] hover:bg-[#0f6b4f]/10 hover:text-[#17211d] dark:hover:text-[#ede7da]'
+                  ? 'bg-[#AEEEEB] dark:bg-[#00504E] text-[#2E6E6C] dark:text-[#93D2CF] shadow-xs'
+                  : 'text-[#554245] dark:text-[#DBC0C3] hover:bg-[#AEEEEB]/40 dark:hover:bg-white/8 hover:text-[#276866] dark:hover:text-[#93D2CF]'
               }`}
             >
               {!tafsirSlot.hidden && (
                 <span
                   className={`w-9 h-9 rounded-xl p-1.5 flex items-center justify-center shrink-0 transition-all ${
                     isTafsirRoute
-                      ? 'bg-[#fdfaf3] ring-1 ring-[#c9a44c]/70 shadow-xs'
-                      : 'bg-[#fdfaf3]/85 dark:bg-white/10 ring-1 ring-[#c9a44c]/25 group-hover:scale-105'
+                      ? 'bg-white/90 dark:bg-white/15 shadow-xs'
+                      : 'bg-[#F7F2F3] dark:bg-white/10 border border-[#DBC0C3]/35 dark:border-white/10 group-hover:scale-105'
                   }`}
                 >
                   <img
@@ -2655,15 +2766,15 @@ function NourRoot() {
               type="button"
               disabled={downloadingApp}
               onClick={() => void handleDownloadAndroidApp()}
-              className="w-full min-h-[42px] px-3.5 rounded-full bg-[#0f6b4f] text-white text-xs font-bold flex items-center justify-center gap-2 hover:bg-[#0a4e39] shadow-xs transition-colors disabled:opacity-70"
+              className="w-full min-h-[42px] px-3.5 rounded-full bg-[#276866] dark:bg-[#93D2CF] text-white dark:text-[#003736] text-xs font-bold flex items-center justify-center gap-2 hover:brightness-105 shadow-xs transition-all disabled:opacity-70"
             >
               {downloadingApp ? (
-                <Loader2 className="w-4 h-4 text-[#c9a44c] animate-spin" />
+                <Loader2 className="w-4 h-4 animate-spin" />
               ) : !appDownloadSlot.hidden ? (
                 appDownloadSlot.src ? (
                   <img src={appDownloadSlot.src} alt="" referrerPolicy="no-referrer" className="w-4 h-4 object-contain shrink-0" />
                 ) : (
-                  <Download className="w-4 h-4 text-[#c9a44c]" />
+                  <Download className="w-4 h-4" />
                 )
               ) : null}
               <span>
@@ -2680,31 +2791,31 @@ function NourRoot() {
           <button
             type="button"
             onClick={() => setAiModalOpen(true)}
-            className="w-full min-h-[44px] px-3 rounded-full border border-[#c9a44c]/55 bg-gradient-to-l from-[#0f6b4f]/12 via-[#c9a44c]/12 to-[#0f6b4f]/8 text-xs font-bold text-[#0f6b4f] dark:text-[#e6c773] flex items-center justify-center gap-2 hover:bg-[#c9a44c]/22 transition-colors shadow-xs"
+            className="w-full min-h-[44px] px-3 rounded-full border border-[#6C1530]/20 dark:border-[#FFB2BF]/25 bg-[#F8DCDF]/55 dark:bg-[#8A2D46]/30 text-xs font-bold text-[#6C1530] dark:text-[#FFB2BF] flex items-center justify-center gap-2 hover:bg-[#F8DCDF]/85 dark:hover:bg-[#8A2D46]/45 transition-colors shadow-xs"
           >
             {!assistantSlot.hidden &&
               (assistantSlot.src ? (
-                <span className="w-6 h-6 rounded-full border border-[#c9a44c]/60 overflow-hidden shrink-0">
+                <span className="w-6 h-6 rounded-full border border-[#6C1530]/25 dark:border-[#FFB2BF]/40 overflow-hidden shrink-0">
                   <img src={assistantSlot.src} alt="" referrerPolicy="no-referrer" className="w-full h-full object-cover" />
                 </span>
               ) : (
-                <Sparkles className="w-4 h-4 text-[#c9a44c]" />
+                <Sparkles className="w-4 h-4" />
               ))}
             <span>{lang === 'ar' ? 'رفيق نور الذكي' : 'Nour Smart Assistant'}</span>
           </button>
           <button
             type="button"
             onClick={() => void shareNourApp(lang, appDownloadConfig)}
-            className="w-full min-h-[42px] px-3.5 rounded-full border border-[#0f6b4f]/20 bg-[#f7f3ea]/70 dark:bg-[#0b1411]/70 text-xs font-semibold text-[#0f6b4f] dark:text-[#c9a44c] flex items-center justify-center gap-2 hover:bg-[#0f6b4f]/10 transition-colors"
+            className="w-full min-h-[42px] px-3.5 rounded-full border border-[#DBC0C3]/45 dark:border-white/12 bg-white/75 dark:bg-white/5 text-xs font-semibold text-[#554245] dark:text-[#DBC0C3] flex items-center justify-center gap-2 hover:bg-[#F8DCDF]/40 dark:hover:bg-white/10 transition-colors"
           >
-            <Share2 className="w-4 h-4" />
+            <Share2 className="w-4 h-4 text-[#276866] dark:text-[#93D2CF]" />
             <span>{lang === 'ar' ? 'مشاركة تطبيق نور' : 'Share Nour App'}</span>
           </button>
           <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={toggleLanguage}
-              className="flex-1 min-h-[44px] rounded-full border border-[#0f6b4f]/20 text-xs font-semibold hover:bg-[#0f6b4f]/8 transition-colors"
+              className="flex-1 min-h-[44px] rounded-full border border-[#DBC0C3]/45 dark:border-white/12 bg-white/75 dark:bg-white/5 text-xs font-semibold hover:bg-[#F8DCDF]/40 dark:hover:bg-white/10 transition-colors"
             >
               {lang === 'ar' ? 'English' : 'العربية'}
             </button>
@@ -2714,8 +2825,8 @@ function NourRoot() {
               aria-label={lang === 'ar' ? 'لوحة إشعارات الصلاة' : 'Prayer Notification Board'}
               className={`w-11 h-11 rounded-full border flex items-center justify-center transition-colors relative ${
                 showPrayerBoard
-                  ? 'border-[#0f6b4f] bg-[#0f6b4f]/12 text-[#0f6b4f] dark:text-[#c9a44c]'
-                  : 'border-[#0f6b4f]/20 hover:bg-[#0f6b4f]/8'
+                  ? 'border-[#276866] bg-[#AEEEEB] dark:bg-[#00504E] text-[#2E6E6C] dark:text-[#93D2CF]'
+                  : 'border-[#DBC0C3]/45 dark:border-white/12 bg-white/75 dark:bg-white/5 hover:bg-[#F8DCDF]/40 dark:hover:bg-white/10'
               }`}
             >
               <Bell className="w-4 h-4" />
@@ -2724,48 +2835,48 @@ function NourRoot() {
               type="button"
               onClick={toggleTheme}
               aria-label={copy.themeLabel}
-              className="w-11 h-11 rounded-full border border-[#0f6b4f]/20 flex items-center justify-center hover:bg-[#0f6b4f]/8 transition-colors"
+              className="w-11 h-11 rounded-full border border-[#DBC0C3]/45 dark:border-white/12 bg-white/75 dark:bg-white/5 flex items-center justify-center hover:bg-[#F8DCDF]/40 dark:hover:bg-white/10 transition-colors"
             >
-              {theme === 'light' ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4 text-[#c9a44c]" />}
+              {theme === 'light' ? <Moon className="w-4 h-4 text-[#6C1530]" /> : <Sun className="w-4 h-4 text-[#FFB2BF]" />}
             </button>
           </div>
         </div>
       </aside>
 
-      {/* Mobile & Tablet Compact Header */}
-      <header className="lg:hidden sticky top-0 z-30 min-h-14 pt-safe px-2.5 sm:px-6 crystal-nav border-b border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 flex items-center justify-between gap-2">
+      {/* Mobile & Tablet Compact Floating Crystal Pill Header */}
+      <header className="lg:hidden sticky top-0 z-30 pt-safe px-3 sm:px-6 pt-2.5 pb-1.5 flex items-center justify-between gap-2">
         <a
           href="/"
           onClick={(e) => handleLinkClick(e, 'home', '/')}
-          className="flex items-center gap-2 min-w-0"
+          className="flex items-center gap-2 min-w-0 px-3 py-1.5 rounded-full bg-white/86 dark:bg-[#1C1B1C]/86 backdrop-blur-xl border border-white/90 dark:border-white/12 shadow-[0_8px_24px_-8px_rgba(108,21,48,0.12)]"
         >
           {!appLogoSlot.hidden && (
             <img
               src={appLogoSlot.src || SPLASH_EMBLEM}
               alt="شعار نور للقرآن الكريم"
               referrerPolicy="no-referrer"
-              className="w-9 h-9 object-contain shrink-0"
+              className="w-7 h-7 object-contain shrink-0"
             />
           )}
-          <span className="font-quran text-xl font-bold text-[#0f6b4f] dark:text-[#c9a44c] truncate">{copy.appName}</span>
+          <span className="font-quran text-lg font-bold text-[#6C1530] dark:text-[#FFB2BF] truncate leading-none">{copy.appName}</span>
         </a>
         <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
             onClick={toggleTheme}
             aria-label={copy.themeLabel}
-            className="w-10 h-10 rounded-full border border-[#0f6b4f]/20 flex items-center justify-center hover:bg-[#0f6b4f]/8 transition-colors"
+            className="w-10 h-10 rounded-full bg-white/86 dark:bg-[#1C1B1C]/86 backdrop-blur-xl border border-white/90 dark:border-white/12 shadow-sm flex items-center justify-center hover:bg-[#F8DCDF]/50 dark:hover:bg-white/10 transition-colors"
           >
-            {theme === 'light' ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4 text-[#c9a44c]" />}
+            {theme === 'light' ? <Moon className="w-4 h-4 text-[#554245]" /> : <Sun className="w-4 h-4 text-[#FFB2BF]" />}
           </button>
           <button
             type="button"
             onClick={togglePrayerBoard}
             aria-label={lang === 'ar' ? 'لوحة إشعارات الصلاة' : 'Prayer Notification Board'}
-            className={`w-10 h-10 rounded-full border flex items-center justify-center transition-colors ${
+            className={`w-10 h-10 rounded-full backdrop-blur-xl border shadow-sm flex items-center justify-center transition-colors ${
               showPrayerBoard
-                ? 'border-[#0f6b4f] bg-[#0f6b4f]/12 text-[#0f6b4f] dark:text-[#c9a44c]'
-                : 'border-[#0f6b4f]/20'
+                ? 'border-[#276866]/40 bg-[#AEEEEB] dark:bg-[#00504E] text-[#2E6E6C] dark:text-[#93D2CF]'
+                : 'bg-white/86 dark:bg-[#1C1B1C]/86 border-white/90 dark:border-white/12 text-[#554245] dark:text-[#DBC0C3]'
             }`}
           >
             <Bell className="w-4 h-4" />
@@ -2774,10 +2885,10 @@ function NourRoot() {
             type="button"
             onClick={() => navigateToTab('profile')}
             aria-label={copy.navProfile}
-            className={`w-10 h-10 rounded-full border text-xs font-bold flex items-center justify-center transition-colors ${
+            className={`w-10 h-10 rounded-full border text-xs font-bold shadow-sm flex items-center justify-center transition-colors ${
               activeTab === 'profile'
-                ? 'border-[#0f6b4f] bg-[#0f6b4f] text-white'
-                : 'border-[#c9a44c]/50 text-[#0f6b4f] dark:text-[#c9a44c] bg-[#fdfaf3] dark:bg-[#13201b]'
+                ? 'border-[#6C1530] bg-[#6C1530] text-white dark:bg-[#FFB2BF] dark:text-[#620C29] dark:border-[#FFB2BF]'
+                : 'border-white/90 dark:border-white/12 bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29]'
             }`}
           >
             {(profile.displayName || 'ن').trim().charAt(0)}
@@ -2786,42 +2897,44 @@ function NourRoot() {
             type="button"
             onClick={() => setMoreDrawerOpen(true)}
             aria-label={lang === 'ar' ? 'المزيد من الأقسام' : 'More menu'}
-            className="w-10 h-10 rounded-full border border-[#0f6b4f]/20 flex items-center justify-center"
+            className="w-10 h-10 rounded-full bg-white/86 dark:bg-[#1C1B1C]/86 backdrop-blur-xl border border-white/90 dark:border-white/12 shadow-sm flex items-center justify-center text-[#554245] dark:text-[#DBC0C3]"
           >
             <Menu className="w-4 h-4" />
           </button>
         </div>
       </header>
 
-      {/* Redesigned Nour Emblem Bottom Sheet Menu */}
+      {/* Quick Menu Crystal Bottom Sheet ("القائمة السريعة — بلور") */}
       {moreDrawerOpen && (
         <div
-          className="lg:hidden fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4"
+          className="lg:hidden fixed inset-0 z-50 bg-black/45 dark:bg-black/65 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4"
           onClick={() => setMoreDrawerOpen(false)}
         >
           <div
-            className="w-full max-w-md rounded-t-3xl sm:rounded-3xl crystal-card border-t sm:border border-[#0f6b4f]/25 p-5 pb-7 sm:pb-5 space-y-4 shadow-2xl max-h-[88dvh] overflow-y-auto"
+            className="w-full max-w-md rounded-t-[2rem] sm:rounded-3xl crystal-card border-t sm:border border-white/90 dark:border-white/12 p-5 pb-7 sm:pb-5 space-y-4 shadow-[0_-20px_54px_-14px_rgba(108,21,48,0.22)] dark:shadow-[0_-20px_54px_-14px_rgba(0,0,0,0.72)] max-h-[88dvh] overflow-y-auto"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Mobile Sheet Drag Handle */}
-            <div className="w-10 h-1.5 rounded-full bg-[#0f6b4f]/25 dark:bg-[#c9a44c]/30 mx-auto sm:hidden" />
+            <div className="w-12 h-1.5 rounded-full bg-[#DBC0C3]/75 dark:bg-white/20 mx-auto sm:hidden" />
 
-            {/* Branded Nour Emblem Header */}
-            <div className="rounded-2xl hero-emerald-surface text-[#f7f3ea] p-3.5 flex items-center justify-between gap-3">
+            {/* Branded Pomegranate Crystal Header */}
+            <div className="rounded-2xl bg-[#6C1530] dark:bg-[#8A2D46] text-white p-4 flex items-center justify-between gap-3 shadow-[0_14px_32px_-12px_rgba(108,21,48,0.45)]">
               <div className="flex items-center gap-3 min-w-0">
                 {!appLogoSlot.hidden && (
-                  <img
-                    src={appLogoSlot.src || SPLASH_EMBLEM}
-                    alt={copy.appName}
-                    referrerPolicy="no-referrer"
-                    className="w-11 h-11 object-contain shrink-0 drop-shadow-[0_0_12px_rgba(253,250,243,0.35)]"
-                  />
+                  <span className="w-12 h-12 rounded-full bg-white/15 border border-white/25 p-1.5 flex items-center justify-center shrink-0">
+                    <img
+                      src={appLogoSlot.src || SPLASH_EMBLEM}
+                      alt={copy.appName}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-contain drop-shadow-[0_0_10px_rgba(255,255,255,0.35)]"
+                    />
+                  </span>
                 )}
                 <div className="min-w-0">
-                  <h2 className="font-quran text-xl font-bold text-[#f7f3ea] leading-tight truncate">
+                  <h2 className="font-quran text-2xl font-bold text-white leading-tight truncate">
                     {copy.appName}
                   </h2>
-                  <p className="text-[11px] text-[#c9a44c] truncate">
+                  <p className="text-[11px] font-semibold text-[#FFA8B9] truncate">
                     {lang === 'ar' ? 'مصحف · تلاوات · أذان ومواقيت' : 'Quran · Audio · Prayer Alerts'}
                   </p>
                 </div>
@@ -2830,7 +2943,7 @@ function NourRoot() {
                 type="button"
                 onClick={() => setMoreDrawerOpen(false)}
                 aria-label={lang === 'ar' ? 'إغلاق القائمة' : 'Close menu'}
-                className="w-10 h-10 rounded-full bg-white/12 border border-white/20 text-white flex items-center justify-center shrink-0 hover:bg-white/20"
+                className="w-10 h-10 rounded-full bg-white/15 border border-white/20 text-white flex items-center justify-center shrink-0 hover:bg-white/25 transition-colors"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -2841,30 +2954,36 @@ function NourRoot() {
               <button
                 type="button"
                 onClick={() => navigateToTab('profile')}
-                className="min-h-[56px] rounded-2xl border border-[#0f6b4f]/15 bg-[#f7f3ea]/85 dark:bg-[#0b1411]/85 px-3.5 py-2.5 flex items-center gap-2.5 text-xs font-bold hover:border-[#0f6b4f]/45 transition-colors text-start"
+                className="min-h-[60px] rounded-2xl border border-[#DBC0C3]/40 dark:border-white/10 bg-[#F7F2F3]/90 dark:bg-[#201F20]/90 px-3 py-2.5 flex items-center gap-2.5 text-xs font-bold hover:border-[#6C1530]/40 dark:hover:border-[#FFB2BF]/40 transition-colors text-start"
               >
                 {!desktopNavItems[5].slot.hidden && (
-                  <img src={desktopNavItems[5].slot.src} alt="" referrerPolicy="no-referrer" className="w-6 h-6 object-contain shrink-0" />
+                  <span className="w-9 h-9 rounded-xl bg-white dark:bg-[#1C1B1C] border border-[#DBC0C3]/35 dark:border-white/10 p-1.5 flex items-center justify-center shrink-0 shadow-xs">
+                    <img src={desktopNavItems[5].slot.src} alt="" referrerPolicy="no-referrer" className="w-full h-full object-contain" />
+                  </span>
                 )}
                 <span className="truncate">{copy.navProfile}</span>
               </button>
               <a
                 href="/library"
                 onClick={(e) => handleLinkClick(e, 'library', '/library')}
-                className="min-h-[56px] rounded-2xl border border-[#0f6b4f]/15 bg-[#f7f3ea]/85 dark:bg-[#0b1411]/85 px-3.5 py-2.5 flex items-center gap-2.5 text-xs font-bold hover:border-[#0f6b4f]/45 transition-colors"
+                className="min-h-[60px] rounded-2xl border border-[#DBC0C3]/40 dark:border-white/10 bg-[#F7F2F3]/90 dark:bg-[#201F20]/90 px-3 py-2.5 flex items-center gap-2.5 text-xs font-bold hover:border-[#6C1530]/40 dark:hover:border-[#FFB2BF]/40 transition-colors"
               >
                 {!desktopNavItems[3].slot.hidden && (
-                  <img src={desktopNavItems[3].slot.src} alt="" referrerPolicy="no-referrer" className="w-6 h-6 object-contain shrink-0" />
+                  <span className="w-9 h-9 rounded-xl bg-white dark:bg-[#1C1B1C] border border-[#DBC0C3]/35 dark:border-white/10 p-1.5 flex items-center justify-center shrink-0 shadow-xs">
+                    <img src={desktopNavItems[3].slot.src} alt="" referrerPolicy="no-referrer" className="w-full h-full object-contain" />
+                  </span>
                 )}
                 <span className="truncate">{copy.navLibrary}</span>
               </a>
               <a
                 href="/tafsir"
                 onClick={(e) => handleLinkClick(e, 'quran', '/tafsir')}
-                className="min-h-[56px] rounded-2xl border border-[#0f6b4f]/15 bg-[#f7f3ea]/85 dark:bg-[#0b1411]/85 px-3.5 py-2.5 flex items-center gap-2.5 text-xs font-bold hover:border-[#0f6b4f]/45 transition-colors"
+                className="min-h-[60px] rounded-2xl border border-[#DBC0C3]/40 dark:border-white/10 bg-[#F7F2F3]/90 dark:bg-[#201F20]/90 px-3 py-2.5 flex items-center gap-2.5 text-xs font-bold hover:border-[#6C1530]/40 dark:hover:border-[#FFB2BF]/40 transition-colors"
               >
                 {!tafsirSlot.hidden && (
-                  <img src={tafsirSlot.src || '/assets/aistudio/quran_01fb2fd7.png'} alt="" referrerPolicy="no-referrer" className="w-6 h-6 object-contain shrink-0" />
+                  <span className="w-9 h-9 rounded-xl bg-white dark:bg-[#1C1B1C] border border-[#DBC0C3]/35 dark:border-white/10 p-1.5 flex items-center justify-center shrink-0 shadow-xs">
+                    <img src={tafsirSlot.src || '/assets/aistudio/quran_01fb2fd7.png'} alt="" referrerPolicy="no-referrer" className="w-full h-full object-contain" />
+                  </span>
                 )}
                 <span className="truncate">{lang === 'ar' ? 'التفسير' : 'Tafsir'}</span>
               </a>
@@ -2874,14 +2993,17 @@ function NourRoot() {
                   setWorshipSectionTab('qibla');
                   navigateToTab('worship', '/prayer-times');
                 }}
-                className="min-h-[56px] rounded-2xl border border-[#0f6b4f]/15 bg-[#f7f3ea]/85 dark:bg-[#0b1411]/85 px-3.5 py-2.5 flex items-center gap-2.5 text-xs font-bold hover:border-[#0f6b4f]/45 transition-colors text-start"
+                className="min-h-[60px] rounded-2xl border border-[#DBC0C3]/40 dark:border-white/10 bg-[#F7F2F3]/90 dark:bg-[#201F20]/90 px-3 py-2.5 flex items-center gap-2.5 text-xs font-bold hover:border-[#276866]/45 transition-colors text-start"
               >
-                {!qiblaSlot.hidden &&
-                  (qiblaSlot.src ? (
-                    <img src={qiblaSlot.src} alt="" referrerPolicy="no-referrer" className="w-5 h-5 object-contain shrink-0" />
-                  ) : (
-                    <Compass className="w-5 h-5 text-[#0f6b4f] dark:text-[#c9a44c] shrink-0" />
-                  ))}
+                {!qiblaSlot.hidden && (
+                  <span className="w-9 h-9 rounded-xl bg-[#AEEEEB]/55 dark:bg-[#00504E]/60 border border-[#276866]/20 flex items-center justify-center shrink-0">
+                    {qiblaSlot.src ? (
+                      <img src={qiblaSlot.src} alt="" referrerPolicy="no-referrer" className="w-5 h-5 object-contain" />
+                    ) : (
+                      <Compass className="w-5 h-5 text-[#276866] dark:text-[#93D2CF]" />
+                    )}
+                  </span>
+                )}
                 <span className="truncate">{lang === 'ar' ? 'اتجاه القبلة' : 'Qibla Compass'}</span>
               </button>
               <button
@@ -2891,15 +3013,23 @@ function NourRoot() {
                   setWorshipAdhkarTab('morning');
                   navigateToTab('worship', '/adhkar');
                 }}
-                className="col-span-2 min-h-[52px] rounded-2xl border border-[#0f6b4f]/15 bg-[#f7f3ea]/85 dark:bg-[#0b1411]/85 px-3.5 py-2.5 flex items-center gap-2.5 text-xs font-bold hover:border-[#0f6b4f]/45 transition-colors text-start"
+                className="col-span-2 min-h-[54px] rounded-2xl border border-[#DBC0C3]/40 dark:border-white/10 bg-[#F7F2F3]/90 dark:bg-[#201F20]/90 px-3.5 py-2.5 flex items-center justify-between gap-2.5 text-xs font-bold hover:border-[#276866]/45 transition-colors text-start"
               >
-                {!adhkarSlot.hidden &&
-                  (adhkarSlot.src ? (
-                    <img src={adhkarSlot.src} alt="" referrerPolicy="no-referrer" className="w-5 h-5 object-contain shrink-0" />
-                  ) : (
-                    <HeartHandshake className="w-5 h-5 text-[#0f6b4f] dark:text-[#c9a44c] shrink-0" />
-                  ))}
-                <span className="truncate">{lang === 'ar' ? 'الأذكار والرقية' : 'Adhkar & Ruqyah'}</span>
+                <span className="flex items-center gap-2.5 min-w-0">
+                  {!adhkarSlot.hidden && (
+                    <span className="w-8 h-8 rounded-xl bg-[#AEEEEB]/55 dark:bg-[#00504E]/60 flex items-center justify-center shrink-0">
+                      {adhkarSlot.src ? (
+                        <img src={adhkarSlot.src} alt="" referrerPolicy="no-referrer" className="w-5 h-5 object-contain" />
+                      ) : (
+                        <HeartHandshake className="w-4 h-4 text-[#276866] dark:text-[#93D2CF]" />
+                      )}
+                    </span>
+                  )}
+                  <span className="truncate">{lang === 'ar' ? 'الأذكار والرقية' : 'Adhkar & Ruqyah'}</span>
+                </span>
+                <span className="text-[11px] font-semibold text-[#276866] dark:text-[#93D2CF] shrink-0">
+                  {lang === 'ar' ? 'فتح ←' : 'Open →'}
+                </span>
               </button>
               {!Capacitor.isNativePlatform() && isAppDownloadAvailable(appDownloadConfig) && (
                 <button
@@ -2908,16 +3038,16 @@ function NourRoot() {
                   onClick={() => {
                     void handleDownloadAndroidApp();
                   }}
-                  className="col-span-2 min-h-[52px] rounded-2xl bg-[#0f6b4f] text-white px-3.5 py-2.5 flex items-center justify-between gap-2.5 text-xs font-bold hover:bg-[#0a4e39] transition-colors text-start disabled:opacity-70"
+                  className="col-span-2 min-h-[52px] rounded-2xl bg-[#276866] dark:bg-[#93D2CF] text-white dark:text-[#003736] px-3.5 py-2.5 flex items-center justify-between gap-2.5 text-xs font-bold hover:brightness-105 transition-all text-start disabled:opacity-70 shadow-xs"
                 >
                   <span className="flex items-center gap-2.5 truncate">
                     {downloadingApp ? (
-                      <Loader2 className="w-5 h-5 text-[#c9a44c] animate-spin shrink-0" />
+                      <Loader2 className="w-5 h-5 animate-spin shrink-0" />
                     ) : !appDownloadSlot.hidden ? (
                       appDownloadSlot.src ? (
                         <img src={appDownloadSlot.src} alt="" referrerPolicy="no-referrer" className="w-5 h-5 object-contain shrink-0" />
                       ) : (
-                        <Download className="w-5 h-5 text-[#c9a44c] shrink-0" />
+                        <Download className="w-5 h-5 shrink-0" />
                       )
                     ) : null}
                     <span className="truncate">
@@ -2930,7 +3060,7 @@ function NourRoot() {
                         : 'Download Nour Android App (APK)'}
                     </span>
                   </span>
-                  <span className="text-[10px] font-bold text-[#c9a44c] shrink-0">
+                  <span className="text-[10px] font-bold opacity-85 shrink-0">
                     v{appDownloadConfig.versionLabel}
                   </span>
                 </button>
@@ -2941,20 +3071,20 @@ function NourRoot() {
                   setMoreDrawerOpen(false);
                   setAiModalOpen(true);
                 }}
-                className="col-span-2 min-h-[54px] rounded-2xl border border-[#c9a44c]/55 bg-gradient-to-l from-[#0f6b4f]/12 via-[#c9a44c]/14 to-[#0f6b4f]/8 px-3.5 py-2.5 flex items-center justify-between gap-2.5 text-xs font-bold text-[#0f6b4f] dark:text-[#e6c773] hover:bg-[#c9a44c]/22 transition-colors text-start shadow-xs"
+                className="col-span-2 min-h-[58px] rounded-2xl border border-[#6C1530]/20 dark:border-[#FFB2BF]/30 bg-[#F8DCDF]/75 dark:bg-[#8A2D46]/35 px-3.5 py-2.5 flex items-center justify-between gap-2.5 text-xs font-bold text-[#6C1530] dark:text-[#FFB2BF] hover:bg-[#F8DCDF] dark:hover:bg-[#8A2D46]/45 transition-colors text-start shadow-xs"
               >
                 <span className="flex items-center gap-2.5 truncate">
                   {!assistantSlot.hidden &&
                     (assistantSlot.src ? (
-                      <span className="w-7 h-7 rounded-full border border-[#c9a44c]/60 overflow-hidden shrink-0">
+                      <span className="w-8 h-8 rounded-full border-2 border-white dark:border-[#FFB2BF]/40 overflow-hidden shrink-0 shadow-xs">
                         <img src={assistantSlot.src} alt="" referrerPolicy="no-referrer" className="w-full h-full object-cover" />
                       </span>
                     ) : (
-                      <Sparkles className="w-5 h-5 text-[#c9a44c] shrink-0" />
+                      <Sparkles className="w-5 h-5 shrink-0" />
                     ))}
                   <span className="truncate">{lang === 'ar' ? 'رفيق نور الذكي (عام · أحلام · ديني)' : 'Nour Smart Assistant'}</span>
                 </span>
-                <span className="text-[10px] font-semibold opacity-80 shrink-0 tabular-nums">
+                <span className="px-2.5 py-1 rounded-full bg-white/80 dark:bg-[#1C1B1C]/65 text-[10px] font-bold shrink-0 tabular-nums">
                   {lang === 'ar' ? '١٠ نقاط · ١٧ ساعة' : '10 pts · 17h'}
                 </span>
               </button>
@@ -2970,17 +3100,17 @@ function NourRoot() {
                   window.history.pushState(null, '', '/privacy-policy');
                   applyRouteDocumentMeta('/privacy-policy', false, false);
                 }}
-                className="col-span-2 min-h-[48px] rounded-2xl border border-[#0f6b4f]/15 bg-[#f7f3ea]/85 dark:bg-[#0b1411]/85 px-3.5 py-2.5 flex items-center justify-between gap-2.5 text-xs font-bold hover:border-[#0f6b4f]/45 transition-colors"
+                className="col-span-2 min-h-[48px] rounded-2xl border border-[#DBC0C3]/40 dark:border-white/10 bg-[#F7F2F3]/90 dark:bg-[#201F20]/90 px-3.5 py-2.5 flex items-center justify-between gap-2.5 text-xs font-bold hover:border-[#6C1530]/40 transition-colors"
               >
                 <span className="flex items-center gap-2.5">
-                  <ShieldCheck className="w-5 h-5 text-[#0f6b4f] dark:text-[#c9a44c] shrink-0" />
+                  <ShieldCheck className="w-5 h-5 text-[#276866] dark:text-[#93D2CF] shrink-0" />
                   <span>{lang === 'ar' ? 'سياسة الخصوصية' : 'Privacy Policy'}</span>
                 </span>
               </a>
             </nav>
 
-            {/* Quick Smart Controls */}
-            <div className="space-y-2 pt-2 border-t border-[#0f6b4f]/12">
+            {/* Quick Smart Toggle Controls */}
+            <div className="space-y-2 pt-2 border-t border-[#DBC0C3]/35 dark:border-white/10">
               <button
                 type="button"
                 onClick={() => {
@@ -2988,14 +3118,24 @@ function NourRoot() {
                   setFlipToSilenceEnabled(next);
                   setFlipToSilenceOn(next);
                 }}
-                className="w-full min-h-[46px] px-3.5 rounded-2xl border border-[#0f6b4f]/15 bg-[#f7f3ea]/70 dark:bg-[#0b1411]/70 flex items-center justify-between gap-2 text-xs font-semibold"
+                className="w-full min-h-[48px] px-3.5 rounded-2xl border border-[#DBC0C3]/40 dark:border-white/10 bg-[#F7F2F3]/90 dark:bg-[#201F20]/90 flex items-center justify-between gap-2 text-xs font-semibold"
               >
-                <span className="flex items-center gap-2">
-                  <Smartphone className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c]" />
+                <span className="flex items-center gap-2.5">
+                  <Smartphone className="w-4 h-4 text-[#6C1530] dark:text-[#FFB2BF]" />
                   <span>{lang === 'ar' ? 'قلب الهاتف يوقف الأذان' : 'Flip phone stops Athan'}</span>
                 </span>
-                <span className={`font-bold ${flipToSilenceOn ? 'text-[#0f6b4f] dark:text-[#34d399]' : 'text-[#5c6862]'}`}>
-                  {flipToSilenceOn ? (lang === 'ar' ? 'مفعّل' : 'On') : lang === 'ar' ? 'معطّل' : 'Off'}
+                <span className="flex items-center gap-2 shrink-0">
+                  <span className={`text-[11px] font-bold ${flipToSilenceOn ? 'text-[#276866] dark:text-[#93D2CF]' : 'text-[#554245] dark:text-[#DBC0C3]'}`}>
+                    {flipToSilenceOn ? (lang === 'ar' ? 'مفعّل' : 'On') : lang === 'ar' ? 'معطّل' : 'Off'}
+                  </span>
+                  <span
+                    aria-hidden="true"
+                    className={`w-10 h-5 rounded-full p-0.5 flex items-center transition-colors ${
+                      flipToSilenceOn ? 'bg-[#276866] dark:bg-[#93D2CF] justify-end' : 'bg-[#DBC0C3]/65 dark:bg-white/20 justify-start'
+                    }`}
+                  >
+                    <span className="w-4 h-4 rounded-full bg-white dark:bg-[#141314] shadow-xs" />
+                  </span>
                 </span>
               </button>
 
@@ -3005,23 +3145,33 @@ function NourRoot() {
                   togglePrayerBoard();
                   setMoreDrawerOpen(false);
                 }}
-                className="w-full min-h-[46px] px-3.5 rounded-2xl border border-[#0f6b4f]/15 bg-[#f7f3ea]/70 dark:bg-[#0b1411]/70 flex items-center justify-between gap-2 text-xs font-semibold"
+                className="w-full min-h-[48px] px-3.5 rounded-2xl border border-[#DBC0C3]/40 dark:border-white/10 bg-[#F7F2F3]/90 dark:bg-[#201F20]/90 flex items-center justify-between gap-2 text-xs font-semibold"
               >
-                <span className="flex items-center gap-2">
-                  <Bell className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c]" />
+                <span className="flex items-center gap-2.5">
+                  <Bell className="w-4 h-4 text-[#6C1530] dark:text-[#FFB2BF]" />
                   <span>{lang === 'ar' ? 'لوحة مواقيت الصلاة السريعة' : 'Quick Prayer Board'}</span>
                 </span>
-                <span className={`font-bold ${showPrayerBoard ? 'text-[#0f6b4f] dark:text-[#34d399]' : 'text-[#5c6862]'}`}>
-                  {showPrayerBoard ? (lang === 'ar' ? 'ظاهرة' : 'Shown') : lang === 'ar' ? 'مخفية' : 'Hidden'}
+                <span className="flex items-center gap-2 shrink-0">
+                  <span className={`text-[11px] font-bold ${showPrayerBoard ? 'text-[#276866] dark:text-[#93D2CF]' : 'text-[#554245] dark:text-[#DBC0C3]'}`}>
+                    {showPrayerBoard ? (lang === 'ar' ? 'ظاهرة' : 'Shown') : lang === 'ar' ? 'مخفية' : 'Hidden'}
+                  </span>
+                  <span
+                    aria-hidden="true"
+                    className={`w-10 h-5 rounded-full p-0.5 flex items-center transition-colors ${
+                      showPrayerBoard ? 'bg-[#276866] dark:bg-[#93D2CF] justify-end' : 'bg-[#DBC0C3]/65 dark:bg-white/20 justify-start'
+                    }`}
+                  >
+                    <span className="w-4 h-4 rounded-full bg-white dark:bg-[#141314] shadow-xs" />
+                  </span>
                 </span>
               </button>
             </div>
 
-            <div className="flex items-center gap-2 pt-2 border-t border-[#0f6b4f]/12">
+            <div className="flex items-center gap-2 pt-2 border-t border-[#DBC0C3]/35 dark:border-white/10">
               <button
                 type="button"
                 onClick={() => void shareNourApp(lang, appDownloadConfig)}
-                className="flex-1 min-h-[44px] px-4 rounded-full bg-[#0f6b4f] text-white text-xs font-bold flex items-center justify-center gap-2 hover:bg-[#0a4e39] transition-colors"
+                className="flex-1 min-h-[46px] px-4 rounded-full bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29] text-xs font-bold flex items-center justify-center gap-2 hover:brightness-105 transition-all shadow-sm"
               >
                 <Share2 className="w-4 h-4 shrink-0" />
                 <span>{lang === 'ar' ? 'مشاركة التطبيق' : 'Share App'}</span>
@@ -3032,9 +3182,9 @@ function NourRoot() {
                   toggleTheme();
                 }}
                 aria-label={copy.themeLabel}
-                className="min-h-[44px] px-3.5 rounded-full border border-[#0f6b4f]/20 flex items-center justify-center gap-1.5 text-xs font-semibold"
+                className="w-11 h-11 rounded-full bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/45 dark:border-white/12 flex items-center justify-center hover:border-[#6C1530]/40 transition-colors shrink-0"
               >
-                {theme === 'light' ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4 text-[#c9a44c]" />}
+                {theme === 'light' ? <Moon className="w-4 h-4 text-[#6C1530]" /> : <Sun className="w-4 h-4 text-[#FFB2BF]" />}
               </button>
               <button
                 type="button"
@@ -3042,7 +3192,7 @@ function NourRoot() {
                   toggleLanguage();
                   setMoreDrawerOpen(false);
                 }}
-                className="min-h-[44px] px-4 rounded-full border border-[#0f6b4f]/20 text-xs font-semibold"
+                className="min-h-[46px] px-4 rounded-full bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/45 dark:border-white/12 text-xs font-bold hover:border-[#6C1530]/40 transition-colors shrink-0"
               >
                 {lang === 'ar' ? 'English' : 'العربية'}
               </button>
@@ -3051,13 +3201,13 @@ function NourRoot() {
         </div>
       )}
 
-      {/* Main Content with generous clearance above sticky audio player & bottom bar */}
-      <main className={`relative z-10 flex-1 lg:ps-64 xl:ps-72 ${activeTrack ? 'pb-36 sm:pb-36 lg:pb-28' : 'pb-22 lg:pb-12'}`}>
-        <div className="max-w-7xl mx-auto px-2.5 sm:px-6 lg:px-8 py-3.5 sm:py-7 space-y-4">
+      {/* Main Content with generous clearance above sticky audio player & floating Crystal pill nav */}
+      <main className={`relative z-10 flex-1 lg:ps-64 xl:ps-72 ${activeTrack ? 'pb-44 sm:pb-44 lg:pb-28' : 'pb-28 lg:pb-12'}`}>
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-3 sm:py-7 space-y-4">
           {flipStoppedNotice && !athanPlaying && (
             <div
               role="status"
-              className="rounded-2xl border border-[#0f6b4f]/30 bg-[#0f6b4f]/12 px-4 py-2.5 flex items-center justify-between gap-2 text-xs font-bold text-[#0f6b4f] dark:text-[#34d399]"
+              className="rounded-2xl border border-[#276866]/30 bg-[#AEEEEB]/50 dark:bg-[#00504E]/45 px-4 py-2.5 flex items-center justify-between gap-2 text-xs font-bold text-[#2E6E6C] dark:text-[#93D2CF]"
             >
               <span className="flex items-center gap-2">
                 <Smartphone className="w-4 h-4 shrink-0" />
@@ -3084,15 +3234,15 @@ function NourRoot() {
             dismissedOptionalUpdateVer !== appUpdateConfig.latestVersion && (
               <div
                 role="status"
-                className="rounded-2xl border border-[#c9a44c]/60 bg-gradient-to-r from-[#0f6b4f] via-[#135c45] to-[#0f6b4f] text-[#f7f3ea] px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-md"
+                className="rounded-2xl border border-white/25 bg-[#6C1530] dark:bg-[#8A2D46] text-white px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-[0_18px_40px_-14px_rgba(108,21,48,0.45)]"
               >
                 <div className="flex items-start gap-2.5 min-w-0 flex-1">
-                  <span className="w-8 h-8 rounded-full bg-[#c9a44c] text-[#17211d] flex items-center justify-center shrink-0 mt-0.5">
+                  <span className="w-8 h-8 rounded-full bg-white text-[#6C1530] flex items-center justify-center shrink-0 mt-0.5">
                     <Rocket className="w-4 h-4" />
                   </span>
                   <div className="space-y-0.5 min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <p className="text-xs sm:text-sm font-bold text-[#c9a44c]">
+                      <p className="text-xs sm:text-sm font-bold text-[#FFA8B9]">
                         {(lang === 'ar' ? appUpdateConfig.titleAr : appUpdateConfig.titleEn) ||
                           (lang === 'ar' ? DEFAULT_APP_UPDATE_CONFIG.titleAr : DEFAULT_APP_UPDATE_CONFIG.titleEn)}
                       </p>
@@ -3100,7 +3250,7 @@ function NourRoot() {
                         v{CURRENT_APP_VERSION} → v{appUpdateConfig.latestVersion}
                       </span>
                     </div>
-                    <p className="text-xs text-[#f7f3ea]/90 leading-relaxed line-clamp-2">
+                    <p className="text-xs text-white/90 leading-relaxed line-clamp-2">
                       {(lang === 'ar' ? appUpdateConfig.messageAr : appUpdateConfig.messageEn) ||
                         (lang === 'ar' ? DEFAULT_APP_UPDATE_CONFIG.messageAr : DEFAULT_APP_UPDATE_CONFIG.messageEn)}
                     </p>
@@ -3112,7 +3262,7 @@ function NourRoot() {
                       href={appUpdateConfig.updateUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="min-h-[34px] px-4 rounded-full bg-[#c9a44c] text-[#17211d] text-xs font-bold inline-flex items-center gap-1.5 hover:brightness-105"
+                      className="min-h-[34px] px-4 rounded-full bg-white text-[#6C1530] text-xs font-bold inline-flex items-center gap-1.5 hover:brightness-105"
                     >
                       <Download className="w-3.5 h-3.5" />
                       <span>{lang === 'ar' ? 'تحديث الآن' : 'Update Now'}</span>
@@ -3122,7 +3272,7 @@ function NourRoot() {
                       type="button"
                       disabled={updatingAppNow}
                       onClick={() => void handleApplyAppUpdateNow()}
-                      className="min-h-[34px] px-4 rounded-full bg-[#c9a44c] text-[#17211d] text-xs font-bold inline-flex items-center gap-1.5 hover:brightness-105 disabled:opacity-60"
+                      className="min-h-[34px] px-4 rounded-full bg-white text-[#6C1530] text-xs font-bold inline-flex items-center gap-1.5 hover:brightness-105 disabled:opacity-60"
                     >
                       <RefreshCw className={`w-3.5 h-3.5 ${updatingAppNow ? 'animate-spin' : ''}`} />
                       <span>{lang === 'ar' ? 'تحديث الآن' : 'Update Now'}</span>
@@ -3154,17 +3304,17 @@ function NourRoot() {
             return (
               <div
                 role="status"
-                className="rounded-2xl border border-[#c9a44c]/60 bg-gradient-to-r from-[#0f6b4f]/12 via-[#c9a44c]/14 to-[#0f6b4f]/10 px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-sm"
+                className="rounded-2xl crystal-card border border-[#DBC0C3]/45 dark:border-white/12 px-4 py-3 flex flex-wrap items-center justify-between gap-3"
               >
                 <div className="flex items-start gap-2.5 min-w-0 flex-1">
-                  <span className="w-8 h-8 rounded-full bg-[#0f6b4f] text-[#c9a44c] flex items-center justify-center shrink-0 mt-0.5">
+                  <span className="w-8 h-8 rounded-full bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29] flex items-center justify-center shrink-0 mt-0.5">
                     <Bell className="w-4 h-4" />
                   </span>
                   <div className="space-y-0.5 min-w-0">
-                    <p className="text-xs sm:text-sm font-bold text-[#0f6b4f] dark:text-[#c9a44c]">
+                    <p className="text-xs sm:text-sm font-bold text-[#6C1530] dark:text-[#FFB2BF]">
                       {prePrayerReminder.headline}
                     </p>
-                    <p className="text-xs font-semibold text-[#17211d] dark:text-[#ede7da] leading-relaxed">
+                    <p className="text-xs font-semibold text-[#1C1B1C] dark:text-[#E6E1E2] leading-relaxed">
                       {lang === 'ar'
                         ? `الدعاء: «${prePrayerReminder.dua}»`
                         : `Dua: "${prePrayerReminder.dua}"`}
@@ -3175,7 +3325,7 @@ function NourRoot() {
                   <button
                     type="button"
                     onClick={() => void playPrePrayerVoiceAlert(lang)}
-                    className="min-h-[34px] px-3 rounded-full border border-[#0f6b4f]/30 bg-white/90 dark:bg-[#13201b] text-[#0f6b4f] dark:text-[#c9a44c] text-[11px] font-bold inline-flex items-center gap-1.5 hover:bg-[#0f6b4f]/10 transition-colors"
+                    className="min-h-[34px] px-3 rounded-full border border-[#DBC0C3]/45 dark:border-white/12 bg-white/85 dark:bg-white/10 text-[#6C1530] dark:text-[#FFB2BF] text-[11px] font-bold inline-flex items-center gap-1.5 hover:bg-[#F8DCDF]/50 transition-colors"
                   >
                     <Volume2 className="w-3.5 h-3.5" />
                     <span>{lang === 'ar' ? 'تجهزوا للصلاة' : 'Voice'}</span>
@@ -3186,7 +3336,7 @@ function NourRoot() {
                       setWorshipSectionTab('prayer');
                       navigateToTab('worship', '/prayer-times');
                     }}
-                    className="min-h-[34px] px-3.5 rounded-full bg-[#0f6b4f] text-white text-[11px] font-bold hover:bg-[#0a4e39] transition-colors"
+                    className="min-h-[34px] px-3.5 rounded-full bg-[#276866] dark:bg-[#93D2CF] text-white dark:text-[#003736] text-[11px] font-bold hover:brightness-105 transition-all"
                   >
                     {lang === 'ar' ? 'مواقيت الصلاة' : 'Prayer Times'}
                   </button>
@@ -3194,7 +3344,7 @@ function NourRoot() {
                     type="button"
                     onClick={() => setDismissedPrepKey(prepKey)}
                     aria-label={lang === 'ar' ? 'إغلاق التنبيه' : 'Dismiss reminder'}
-                    className="w-8 h-8 rounded-full flex items-center justify-center text-[#5c6862] hover:bg-[#0f6b4f]/10"
+                    className="w-8 h-8 rounded-full flex items-center justify-center text-[#554245] dark:text-[#DBC0C3] hover:bg-[#F8DCDF]/40"
                   >
                     <X className="w-4 h-4" />
                   </button>
@@ -3206,10 +3356,10 @@ function NourRoot() {
           {(athanPlaying || athanAlertLabel) && (
             <div
               role="status"
-              className="rounded-2xl hero-emerald-surface text-[#f7f3ea] border border-[#c9a44c]/60 px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-md"
+              className="rounded-2xl hero-emerald-surface text-white border border-white/25 px-4 py-3 flex flex-wrap items-center justify-between gap-3"
             >
               <div className="flex items-center gap-2.5 text-xs sm:text-sm font-bold">
-                <Volume2 className="w-4 h-4 text-[#c9a44c] shrink-0" />
+                <Volume2 className="w-4 h-4 text-[#FFA8B9] shrink-0" />
                 <div className="space-y-0.5">
                   <p>
                     {athanAlertLabel
@@ -3221,7 +3371,7 @@ function NourRoot() {
                       : 'Prayer Athan alert playing'}
                   </p>
                   {flipToSilenceOn && (
-                    <p className="text-[11px] font-normal text-[#c9a44c]">
+                    <p className="text-[11px] font-normal text-[#FFA8B9]">
                       {lang === 'ar'
                         ? 'اقلب الهاتف على وجهه لإيقاف الأذان فوراً'
                         : 'Flip phone face-down to silence'}
@@ -3235,7 +3385,7 @@ function NourRoot() {
                   stopPrayerAlertSound('manual');
                   setAthanAlertLabel(null);
                 }}
-                className="min-h-[36px] px-4 rounded-full bg-[#c9a44c] text-[#17211d] text-xs font-bold flex items-center gap-1.5 hover:brightness-105"
+                className="min-h-[36px] px-4 rounded-full bg-white text-[#6C1530] text-xs font-bold flex items-center gap-1.5 hover:brightness-105"
               >
                 <Square className="w-3 h-3 fill-current" />
                 <span>{lang === 'ar' ? 'إيقاف الصوت' : 'Stop Sound'}</span>
@@ -3256,24 +3406,24 @@ function NourRoot() {
             return (
               <div
                 role="status"
-                className="rounded-2xl border border-[#c9a44c]/60 bg-gradient-to-r from-[#0f6b4f] via-[#135c45] to-[#0f6b4f] text-[#f7f3ea] px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-md"
+                className="rounded-2xl border border-white/25 bg-[#276866] dark:bg-[#00504E] text-white px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-md"
               >
                 <div className="flex items-start gap-2.5 min-w-0 flex-1">
-                  <span className="w-8 h-8 rounded-full bg-[#c9a44c] text-[#17211d] flex items-center justify-center shrink-0 mt-0.5">
+                  <span className="w-8 h-8 rounded-full bg-white text-[#276866] flex items-center justify-center shrink-0 mt-0.5">
                     <ClipboardList className="w-4 h-4" />
                   </span>
                   <div className="space-y-0.5 min-w-0">
-                    <p className="text-xs sm:text-sm font-bold text-[#c9a44c]">
+                    <p className="text-xs sm:text-sm font-bold text-[#AEEEEB]">
                       {lang === 'ar' ? `استبيان جديد: ${surveyTitle}` : `New Survey: ${surveyTitle}`}
                     </p>
-                    <p className="text-xs text-[#f7f3ea]/90 leading-relaxed line-clamp-2">{surveyDesc}</p>
+                    <p className="text-xs text-white/90 leading-relaxed line-clamp-2">{surveyDesc}</p>
                   </div>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
                   <button
                     type="button"
                     onClick={() => setModalSurvey(bannerSurvey)}
-                    className="min-h-[34px] px-4 rounded-full bg-[#c9a44c] text-[#17211d] text-xs font-bold inline-flex items-center gap-1.5 hover:brightness-105"
+                    className="min-h-[34px] px-4 rounded-full bg-white text-[#276866] text-xs font-bold inline-flex items-center gap-1.5 hover:brightness-105"
                   >
                     <span>{lang === 'ar' ? 'المشاركة الآن' : 'Take Survey'}</span>
                   </button>
@@ -3305,7 +3455,7 @@ function NourRoot() {
               className={`rounded-2xl border px-4 py-3 flex items-start justify-between gap-3 text-xs font-medium shadow-xs ${
                 verificationNotice.type === 'error'
                   ? 'border-red-500/35 bg-red-500/10 text-red-700 dark:text-red-300'
-                  : 'border-[#0f6b4f]/35 bg-[#0f6b4f]/12 text-[#0f6b4f] dark:text-[#34d399]'
+                  : 'border-[#276866]/35 bg-[#AEEEEB]/55 dark:bg-[#00504E]/50 text-[#2E6E6C] dark:text-[#93D2CF]'
               }`}
             >
               <div className="flex items-start gap-2.5">
@@ -3327,10 +3477,10 @@ function NourRoot() {
             </div>
           )}
           {!profile.isGuest && profile.emailVerified === false && activeTab !== 'quran' && (
-            <div className="rounded-2xl crystal-card border border-[#c9a44c]/55 bg-[#c9a44c]/12 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+            <div className="rounded-2xl crystal-card border border-[#DBC0C3]/50 dark:border-white/12 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
               <div className="space-y-0.5">
-                <p className="font-bold text-[#17211d] dark:text-[#ede7da]">{copy.emailNotVerified}</p>
-                <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f]">
+                <p className="font-bold text-[#6C1530] dark:text-[#FFB2BF]">{copy.emailNotVerified}</p>
+                <p className="text-[11px] text-[#554245] dark:text-[#DBC0C3]">
                   {lang === 'ar'
                     ? `أرسلنا رابط التفعيل باسم «نور» إلى ${profile.email || 'بريدك الإلكتروني'}. افتح الرسالة (أو مجلد Spam) ثم اضغط «تحديث التفعيل».`
                     : `We sent a Nour verification link to ${profile.email || 'your email'}. Open it (check Spam), then tap Check Verified.`}
@@ -3340,7 +3490,7 @@ function NourRoot() {
                 <button
                   type="button"
                   onClick={() => setPendingAuthAction({ kind: 'verifyEmail', email: profile.email })}
-                  className="min-h-[38px] px-3.5 py-1.5 rounded-full bg-[#0f6b4f] text-white font-semibold flex items-center gap-1.5 hover:bg-[#0a4e39]"
+                  className="min-h-[38px] px-3.5 py-1.5 rounded-full bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29] font-semibold flex items-center gap-1.5 hover:brightness-105"
                 >
                   <MailCheck className="w-3.5 h-3.5" />
                   <span>{lang === 'ar' ? 'صفحة تأكيد البريد' : 'Verification Page'}</span>
@@ -3349,7 +3499,7 @@ function NourRoot() {
                   type="button"
                   disabled={checkingVerify}
                   onClick={() => void handleRefreshVerification(false)}
-                  className="min-h-[38px] px-3.5 py-1.5 rounded-full border border-[#0f6b4f]/30 bg-white/80 dark:bg-[#0b1411]/80 font-semibold flex items-center gap-1.5 hover:bg-[#0f6b4f]/10 disabled:opacity-60"
+                  className="min-h-[38px] px-3.5 py-1.5 rounded-full border border-[#6C1530]/25 dark:border-[#FFB2BF]/30 bg-white/80 dark:bg-white/10 text-[#6C1530] dark:text-[#FFB2BF] font-semibold flex items-center gap-1.5 hover:bg-[#F8DCDF]/50 disabled:opacity-60"
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${checkingVerify ? 'animate-spin' : ''}`} />
                   <span>{lang === 'ar' ? 'تحديث التفعيل' : 'Check Verified'}</span>
@@ -3358,7 +3508,7 @@ function NourRoot() {
                   type="button"
                   disabled={resendingVerify || verifyCooldown > 0}
                   onClick={() => void handleResendVerificationBanner()}
-                  className="min-h-[38px] px-3.5 py-1.5 rounded-full border border-[#0f6b4f]/25 font-semibold flex items-center gap-1.5 hover:bg-[#0f6b4f]/10 disabled:opacity-60"
+                  className="min-h-[38px] px-3.5 py-1.5 rounded-full border border-[#DBC0C3]/45 dark:border-white/12 font-semibold flex items-center gap-1.5 hover:bg-[#F8DCDF]/35 disabled:opacity-60"
                 >
                   {resendingVerify && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                   <span>
@@ -3378,7 +3528,7 @@ function NourRoot() {
               onNavigateHome={() => navigateToTab('home', '/')}
             />
           ) : isNotFoundRoute ? (
-            <section className="crystal-card rounded-3xl border border-[#0f6b4f]/15 dark:border-[#c9a44c]/25 p-8 sm:p-12 text-center space-y-5 max-w-2xl mx-auto my-8">
+            <section className="crystal-card rounded-[28px] border border-white/90 dark:border-white/12 p-8 sm:p-12 text-center space-y-5 max-w-2xl mx-auto my-8">
               {!appLogoSlot.hidden && (
                 <img
                   src={appLogoSlot.src || SPLASH_EMBLEM}
@@ -3386,11 +3536,11 @@ function NourRoot() {
                   className="w-20 h-20 mx-auto object-contain"
                 />
               )}
-              <p className="text-4xl font-extrabold text-[#c9a44c]">404</p>
-              <h1 className="text-2xl font-bold text-[#0f6b4f] dark:text-[#c9a44c]">
+              <p className="text-4xl font-extrabold text-[#276866] dark:text-[#93D2CF]">404</p>
+              <h1 className="text-2xl font-bold text-[#6C1530] dark:text-[#FFB2BF]">
                 {lang === 'ar' ? 'الصفحة غير موجودة' : 'Page Not Found'}
               </h1>
-              <p className="text-sm text-[#5c6862] dark:text-[#98a69f]">
+              <p className="text-sm text-[#554245] dark:text-[#DBC0C3]">
                 {lang === 'ar'
                   ? 'عذراً، المسار الذي طلبته غير متوفر في تطبيق نور للقرآن الكريم.'
                   : 'Sorry, the page you requested does not exist in Nour Quran Companion.'}
@@ -3399,14 +3549,14 @@ function NourRoot() {
                 <a
                   href="/"
                   onClick={(e) => handleLinkClick(e, 'home', '/')}
-                  className="px-6 py-2.5 rounded-full bg-[#0f6b4f] text-white text-sm font-semibold hover:bg-[#0a4e39] transition-colors"
+                  className="px-6 py-2.5 rounded-full bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29] text-sm font-semibold hover:brightness-105 transition-all"
                 >
                   {lang === 'ar' ? 'العودة إلى الصفحة الرئيسية' : 'Back to Home'}
                 </a>
                 <a
                   href="/quran"
                   onClick={(e) => handleLinkClick(e, 'quran', '/quran')}
-                  className="px-5 py-2.5 rounded-full border border-[#0f6b4f]/25 text-sm font-semibold hover:bg-[#0f6b4f]/10 transition-colors"
+                  className="px-5 py-2.5 rounded-full border border-[#DBC0C3]/45 dark:border-white/15 text-sm font-semibold hover:bg-[#F8DCDF]/45 transition-colors"
                 >
                   {lang === 'ar' ? 'القرآن الكريم' : 'Quran'}
                 </a>
@@ -3627,9 +3777,9 @@ function NourRoot() {
           )}
 
           {/* Semantic Desktop Navigation Footer (hidden on mobile to keep views uncluttered) */}
-          <footer className="hidden lg:flex crystal-card rounded-2xl border border-[#0f6b4f]/12 dark:border-[#c9a44c]/20 px-5 py-4 mt-6 flex-wrap items-center justify-between gap-3 text-xs text-[#5c6862] dark:text-[#98a69f]">
+          <footer className="hidden lg:flex crystal-card rounded-2xl border border-white/90 dark:border-white/12 px-5 py-4 mt-6 flex-wrap items-center justify-between gap-3 text-xs text-[#554245] dark:text-[#DBC0C3]">
             <div className="space-y-0.5">
-              <p className="font-semibold text-[#0f6b4f] dark:text-[#c9a44c]">
+              <p className="font-semibold text-[#6C1530] dark:text-[#FFB2BF]">
                 {lang === 'ar'
                   ? 'نور — رفيق القرآن الكريم ومصحف المدينة والتفسير والتلاوات والأذكار ومواقيت الصلاة'
                   : 'Nour — Quran Companion, Madina Mushaf, Tafsir, Recitations, Adhkar & Prayer Times'}
@@ -3640,25 +3790,25 @@ function NourRoot() {
               </p>
             </div>
             <nav aria-label={lang === 'ar' ? 'روابط سريعة' : 'Quick Links'} className="flex flex-wrap items-center gap-3">
-              <a href="/" onClick={(e) => handleLinkClick(e, 'home', '/')} className="hover:text-[#0f6b4f] dark:hover:text-[#c9a44c]">
+              <a href="/" onClick={(e) => handleLinkClick(e, 'home', '/')} className="hover:text-[#6C1530] dark:hover:text-[#FFB2BF]">
                 {lang === 'ar' ? 'الرئيسية' : 'Home'}
               </a>
-              <a href="/quran" onClick={(e) => handleLinkClick(e, 'quran', '/quran')} className="hover:text-[#0f6b4f] dark:hover:text-[#c9a44c]">
+              <a href="/quran" onClick={(e) => handleLinkClick(e, 'quran', '/quran')} className="hover:text-[#6C1530] dark:hover:text-[#FFB2BF]">
                 {lang === 'ar' ? 'القرآن الكريم' : 'Quran'}
               </a>
-              <a href="/tafsir" onClick={(e) => handleLinkClick(e, 'quran', '/tafsir')} className="hover:text-[#0f6b4f] dark:hover:text-[#c9a44c]">
+              <a href="/tafsir" onClick={(e) => handleLinkClick(e, 'quran', '/tafsir')} className="hover:text-[#6C1530] dark:hover:text-[#FFB2BF]">
                 {lang === 'ar' ? 'التفسير' : 'Tafsir'}
               </a>
-              <a href="/recitations" onClick={(e) => handleLinkClick(e, 'listen', '/recitations')} className="hover:text-[#0f6b4f] dark:hover:text-[#c9a44c]">
+              <a href="/recitations" onClick={(e) => handleLinkClick(e, 'listen', '/recitations')} className="hover:text-[#6C1530] dark:hover:text-[#FFB2BF]">
                 {lang === 'ar' ? 'التلاوات' : 'Recitations'}
               </a>
-              <a href="/library" onClick={(e) => handleLinkClick(e, 'library', '/library')} className="hover:text-[#0f6b4f] dark:hover:text-[#c9a44c]">
+              <a href="/library" onClick={(e) => handleLinkClick(e, 'library', '/library')} className="hover:text-[#6C1530] dark:hover:text-[#FFB2BF]">
                 {copy.navLibrary}
               </a>
-              <a href="/adhkar" onClick={(e) => handleLinkClick(e, 'worship', '/adhkar')} className="hover:text-[#0f6b4f] dark:hover:text-[#c9a44c]">
+              <a href="/adhkar" onClick={(e) => handleLinkClick(e, 'worship', '/adhkar')} className="hover:text-[#6C1530] dark:hover:text-[#FFB2BF]">
                 {lang === 'ar' ? 'الأذكار' : 'Adhkar'}
               </a>
-              <a href="/prayer-times" onClick={(e) => handleLinkClick(e, 'worship', '/prayer-times')} className="hover:text-[#0f6b4f] dark:hover:text-[#c9a44c]">
+              <a href="/prayer-times" onClick={(e) => handleLinkClick(e, 'worship', '/prayer-times')} className="hover:text-[#6C1530] dark:hover:text-[#FFB2BF]">
                 {lang === 'ar' ? 'مواقيت الصلاة' : 'Prayer Times'}
               </a>
               <a
@@ -3675,7 +3825,7 @@ function NourRoot() {
                     window.scrollTo({ top: 0, behavior: 'smooth' });
                   }
                 }}
-                className="hover:text-[#0f6b4f] dark:hover:text-[#c9a44c]"
+                className="hover:text-[#6C1530] dark:hover:text-[#FFB2BF]"
               >
                 {lang === 'ar' ? 'سياسة الخصوصية' : 'Privacy Policy'}
               </a>
@@ -3686,10 +3836,12 @@ function NourRoot() {
 
       {/* Persistent Audio Player */}
       {activeTrack && (
-        <div className="fixed bottom-[68px] lg:bottom-4 start-2.5 end-2.5 sm:start-3 sm:end-3 lg:start-72 xl:start-80 lg:end-8 z-40 pb-safe">
+        <div className="fixed bottom-[96px] lg:bottom-4 start-2.5 end-2.5 sm:start-3 sm:end-3 lg:start-72 xl:start-80 lg:end-8 z-40 pb-safe">
           <AudioPlayerBar
             lang={lang}
             track={activeTrack}
+            chapters={chapters}
+            bookmarks={bookmarks}
             isPlaying={isPlaying}
             isBuffering={isBuffering}
             audioError={audioError}
@@ -3703,6 +3855,36 @@ function NourRoot() {
             queue={audioQueue}
             onSelectQueueTrack={(trackItem) => void handlePlayTrack(trackItem)}
             onRetryAudio={() => activeTrack && void handlePlayTrack(activeTrack)}
+            onToggleBookmarkVerse={(verse) => {
+              const exists = bookmarks.some((b) => b.verseKey === verse.verse_key);
+              if (exists) {
+                handleRemoveBookmark(verse.verse_key);
+              } else {
+                handleSaveBookmark(verse, 'gold', '');
+              }
+            }}
+            onPlayVerse={handlePlayFromVerse}
+            onSwitchReciter={(reciter) => {
+              const surahId = activeTrack.surahNumber || 1;
+              const moshaf = reciter.moshaf[0];
+              if (!moshaf) return;
+              const ch = chapters.find((c) => c.id === surahId);
+              void handlePlayTrack({
+                id: `${reciter.id}_${surahId}`,
+                type: 'surah',
+                title: ch
+                  ? lang === 'ar'
+                    ? `سورة ${ch.name_arabic}`
+                    : `Surah ${ch.name_simple}`
+                  : `Surah ${surahId}`,
+                subtitle: reciter.name,
+                url: buildSurahAudioUrl(moshaf, surahId),
+                surahNumber: surahId,
+                reciterId: reciter.id,
+                reciterName: reciter.name,
+                moshafServer: moshaf.server,
+              });
+            }}
             canSkipPrev={
               activeTrack.type === 'ayah' ||
               (activeTrack.type === 'surah' && Boolean(activeTrack.moshafServer) && (activeTrack.surahNumber || 1) > 1)
@@ -3788,89 +3970,131 @@ function NourRoot() {
         </div>
       )}
 
-      {/* Mobile & Tablet 5-Tab Fixed Bottom Navigation */}
-      <nav aria-label={lang === 'ar' ? 'التنقل السفلي' : 'Mobile Navigation'} className="lg:hidden fixed bottom-0 inset-x-0 z-40 min-h-16 pb-safe crystal-nav border-t border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 grid grid-cols-5 items-center py-1 px-1">
-        {mobileNavItems.map((item) => {
-          const active = !isNotFoundRoute && !isPrivacyPolicyRoute && activeTab === item.id;
-          const sharedClass = `relative min-h-[52px] flex flex-col items-center justify-center gap-0.5 px-1 text-[11px] font-semibold transition-colors ${
-            active ? 'text-[#0f6b4f] dark:text-[#c9a44c]' : 'text-[#5c6862] dark:text-[#98a69f]'
-          }`;
-          const inner = (
-            <>
-              {active && (
-                <span
-                  aria-hidden="true"
-                  className="w-6 h-0.5 rounded-full bg-[#0f6b4f] dark:bg-[#c9a44c] absolute top-0.5"
-                />
-              )}
-              {!item.slot.hidden && (
-                <span
-                  className={`w-10 h-7 rounded-xl p-1 flex items-center justify-center transition-all duration-150 ${
-                    active
-                      ? 'bg-[#0f6b4f]/14 dark:bg-[#c9a44c]/22 ring-1 ring-[#0f6b4f]/35 dark:ring-[#c9a44c]/60 scale-105 shadow-xs'
-                      : 'bg-transparent opacity-80'
-                  }`}
-                >
-                  <img src={item.slot.src} alt="" referrerPolicy="no-referrer" className="w-5 h-5 object-contain" />
-                </span>
-              )}
-              <span className="truncate max-w-full leading-tight">{item.label}</span>
-            </>
-          );
+      {/* Mobile & Tablet 6-Slot Floating Crystal Pill Dock with Integrated Noor Assistant Orb */}
+      <nav
+        aria-label={lang === 'ar' ? 'التنقل السفلي' : 'Mobile Navigation'}
+        className="lg:hidden fixed bottom-3 inset-x-3 z-40 pb-safe"
+      >
+        <div className="rounded-full crystal-nav border border-white/90 dark:border-white/12 shadow-[0_20px_50px_-12px_rgba(108,21,48,0.2)] dark:shadow-[0_20px_50px_-12px_rgba(0,0,0,0.68)] grid grid-cols-6 items-center px-1.5 py-1.5 gap-0.5">
+          {mobileNavItems.slice(0, 2).map((item) => {
+            const active = !isNotFoundRoute && !isPrivacyPolicyRoute && activeTab === item.id;
+            const sharedClass = `relative min-h-[48px] rounded-full flex flex-col items-center justify-center gap-0.5 px-1 text-[10px] font-bold transition-all duration-150 ${
+              active
+                ? 'bg-[#AEEEEB] dark:bg-[#00504E] text-[#2E6E6C] dark:text-[#93D2CF] shadow-xs'
+                : 'text-[#554245] dark:text-[#DBC0C3] hover:text-[#6C1530] dark:hover:text-[#FFB2BF]'
+            }`;
+            const inner = (
+              <>
+                {!item.slot.hidden && (
+                  <span
+                    className={`w-6 h-6 rounded-lg flex items-center justify-center transition-transform duration-150 ${
+                      active ? 'scale-105' : 'opacity-80'
+                    }`}
+                  >
+                    <img src={item.slot.src} alt="" referrerPolicy="no-referrer" className="w-5 h-5 object-contain" />
+                  </span>
+                )}
+                <span className="truncate max-w-full leading-tight">{item.label}</span>
+              </>
+            );
 
-          if (item.href) {
+            if (item.href) {
+              return (
+                <a
+                  key={item.id}
+                  href={item.href}
+                  onClick={(e) => handleLinkClick(e, item.id, item.href)}
+                  className={sharedClass}
+                  aria-current={active ? 'page' : undefined}
+                >
+                  {inner}
+                </a>
+              );
+            }
+
             return (
-              <a
+              <button
                 key={item.id}
-                href={item.href}
-                onClick={(e) => handleLinkClick(e, item.id, item.href)}
+                type="button"
+                onClick={() => navigateToTab(item.id)}
                 className={sharedClass}
                 aria-current={active ? 'page' : undefined}
               >
                 {inner}
-              </a>
+              </button>
             );
-          }
+          })}
 
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => navigateToTab(item.id)}
-              className={sharedClass}
-              aria-current={active ? 'page' : undefined}
-            >
-              {inner}
-            </button>
-          );
-        })}
-      </nav>
-
-      {/* Global Smart AI Assistant Floating Button */}
-      {!isAdminRoute && !isPrivacyPolicyRoute && !isNotFoundRoute && !aiModalOpen && !moreDrawerOpen && (
-        <button
-          type="button"
-          onClick={() => setAiModalOpen(true)}
-          aria-label={lang === 'ar' ? 'فتح رفيق نور الذكي' : 'Open Nour Smart Assistant'}
-          title={lang === 'ar' ? 'رفيق نور الذكي' : 'Nour Smart Assistant'}
-          className={`fixed end-3.5 sm:end-6 z-30 ${
-            activeTrack ? 'bottom-[154px] lg:bottom-28' : 'bottom-[80px] lg:bottom-6'
-          } min-h-[48px] ps-2 pe-4 rounded-full hero-emerald-surface text-[#f7f3ea] border border-[#c9a44c]/85 shadow-[0_12px_32px_rgba(6,35,25,0.42)] flex items-center gap-2.5 hover:brightness-110 active:scale-95 transition-all`}
-        >
-          {!assistantSlot.hidden && (
-            <span className="w-8 h-8 rounded-full border border-[#c9a44c]/75 bg-[#092f23] flex items-center justify-center shrink-0 overflow-hidden shadow-inner">
-              {assistantSlot.src ? (
+          {/* Integrated Center Noor Smart Assistant Orb */}
+          <button
+            type="button"
+            onClick={() => setAiModalOpen(true)}
+            aria-label={lang === 'ar' ? 'فتح رفيق نور الذكي' : 'Open Nour Smart Assistant'}
+            title={lang === 'ar' ? 'رفيق نور الذكي' : 'Nour Smart Assistant'}
+            className="relative flex flex-col items-center justify-center min-h-[48px] px-1 group focus:outline-none"
+          >
+            <span className="-mt-5 w-11 h-11 rounded-full border-[3px] border-white dark:border-[#252425] bg-[#6C1530] dark:bg-[#FFB2BF] shadow-[0_12px_26px_-8px_rgba(108,21,48,0.52)] flex items-center justify-center overflow-hidden group-hover:scale-105 group-active:scale-95 transition-transform">
+              {!assistantSlot.hidden && assistantSlot.src ? (
                 <img src={assistantSlot.src} alt="" referrerPolicy="no-referrer" className="w-full h-full object-cover" />
               ) : (
-                <Sparkles className="w-4 h-4 text-[#c9a44c]" />
+                <Sparkles className="w-5 h-5 text-white dark:text-[#620C29]" />
               )}
             </span>
-          )}
-          <span className="text-xs font-bold tracking-wide whitespace-nowrap">
-            {lang === 'ar' ? 'رفيق نور' : 'Nour AI'}
-          </span>
-        </button>
-      )}
+            <span className="text-[9px] font-bold text-[#6C1530] dark:text-[#FFB2BF] leading-tight mt-0.5 truncate max-w-full">
+              {lang === 'ar' ? 'رفيق' : 'Assistant'}
+            </span>
+          </button>
+
+          {mobileNavItems.slice(2).map((item) => {
+            const active = !isNotFoundRoute && !isPrivacyPolicyRoute && activeTab === item.id;
+            const sharedClass = `relative min-h-[48px] rounded-full flex flex-col items-center justify-center gap-0.5 px-1 text-[10px] font-bold transition-all duration-150 ${
+              active
+                ? 'bg-[#AEEEEB] dark:bg-[#00504E] text-[#2E6E6C] dark:text-[#93D2CF] shadow-xs'
+                : 'text-[#554245] dark:text-[#DBC0C3] hover:text-[#6C1530] dark:hover:text-[#FFB2BF]'
+            }`;
+            const inner = (
+              <>
+                {!item.slot.hidden && (
+                  <span
+                    className={`w-6 h-6 rounded-lg flex items-center justify-center transition-transform duration-150 ${
+                      active ? 'scale-105' : 'opacity-80'
+                    }`}
+                  >
+                    <img src={item.slot.src} alt="" referrerPolicy="no-referrer" className="w-5 h-5 object-contain" />
+                  </span>
+                )}
+                <span className="truncate max-w-full leading-tight">{item.label}</span>
+              </>
+            );
+
+            if (item.href) {
+              return (
+                <a
+                  key={item.id}
+                  href={item.href}
+                  onClick={(e) => handleLinkClick(e, item.id, item.href)}
+                  className={sharedClass}
+                  aria-current={active ? 'page' : undefined}
+                >
+                  {inner}
+                </a>
+              );
+            }
+
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => navigateToTab(item.id)}
+                className={sharedClass}
+                aria-current={active ? 'page' : undefined}
+              >
+                {inner}
+              </button>
+            );
+          })}
+        </div>
+      </nav>
 
       <OfflineIndicator lang={lang} hasAudioBar={!!activeTrack} />
       <NourAiAssistantModal
@@ -3955,12 +4179,39 @@ function NourRoot() {
         onClose={() => setModalSurvey(null)}
       />
 
+      {(() => {
+        const authMethods = getCurrentUserAuthMethods();
+        return (
+          <DeleteAccountModal
+            open={deleteModalOpen}
+            lang={lang}
+            userEmail={authMethods.email || profile.email}
+            hasPasswordProvider={authMethods.hasPassword}
+            hasGoogleProvider={authMethods.hasGoogle}
+            requiresReauth={deleteModalRequiresReauth}
+            busy={deleteModalBusy}
+            errorMsg={deleteModalError}
+            infoMsg={deleteModalInfo}
+            onConfirmDirectDelete={handleConfirmDirectDelete}
+            onReauthPasswordAndDelete={handleReauthPasswordAndDelete}
+            onReauthGoogleAndDelete={handleReauthGoogleAndDelete}
+            onClose={() => {
+              if (!deleteModalBusy) {
+                setDeleteModalOpen(false);
+                setDeleteModalError(null);
+                setDeleteModalInfo(null);
+              }
+            }}
+          />
+        );
+      })()}
+
       {shareToastUrl && (
         <div
           role="status"
-          className="fixed bottom-20 lg:bottom-6 start-1/2 -translate-x-1/2 z-[70] px-4 py-2.5 rounded-full bg-[#0f6b4f] text-white border border-[#c9a44c]/60 shadow-xl text-xs font-bold flex items-center gap-2 whitespace-nowrap"
+          className="fixed bottom-24 lg:bottom-6 start-1/2 -translate-x-1/2 z-[70] px-4 py-2.5 rounded-full bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29] border border-white/25 shadow-xl text-xs font-bold flex items-center gap-2 whitespace-nowrap"
         >
-          <CheckCircle2 className="w-4 h-4 text-[#c9a44c] shrink-0" />
+          <CheckCircle2 className="w-4 h-4 text-[#AEEEEB] dark:text-[#276866] shrink-0" />
           <span>
             {lang === 'ar'
               ? 'تم نسخ رابط تحميل التطبيق للمشاركة'

@@ -186,25 +186,25 @@ export const VerseSheet: React.FC<VerseSheetProps> = ({
     if (!ctx) return;
 
     const grad = ctx.createLinearGradient(0, 0, 1080, 1080);
-    grad.addColorStop(0, '#117556');
-    grad.addColorStop(0.55, '#0d5c43');
-    grad.addColorStop(1, '#083a2a');
+    grad.addColorStop(0, '#8A2D46');
+    grad.addColorStop(0.55, '#6C1530');
+    grad.addColorStop(1, '#3E0A1B');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, 1080, 1080);
 
-    // Double gold hairline border & corner diamonds
-    ctx.strokeStyle = '#c9a44c';
+    // Double rose-crystal hairline border & corner diamonds
+    ctx.strokeStyle = '#FFA8B9';
     ctx.lineWidth = 5;
     ctx.strokeRect(44, 44, 992, 992);
     ctx.lineWidth = 2;
-    ctx.strokeStyle = 'rgba(201, 164, 76, 0.45)';
+    ctx.strokeStyle = 'rgba(174, 238, 235, 0.55)';
     ctx.strokeRect(64, 64, 952, 952);
 
     const drawDiamond = (cx: number, cy: number, size: number) => {
       ctx.save();
       ctx.translate(cx, cy);
       ctx.rotate(Math.PI / 4);
-      ctx.fillStyle = '#c9a44c';
+      ctx.fillStyle = '#AEEEEB';
       ctx.fillRect(-size / 2, -size / 2, size, size);
       ctx.restore();
     };
@@ -213,12 +213,12 @@ export const VerseSheet: React.FC<VerseSheetProps> = ({
     drawDiamond(64, 1016, 14);
     drawDiamond(1016, 1016, 14);
 
-    ctx.fillStyle = '#c9a44c';
+    ctx.fillStyle = '#FFA8B9';
     ctx.textAlign = 'center';
     ctx.font = 'bold 30px Amiri, serif';
     ctx.fillText('﷽', 540, 160);
 
-    ctx.fillStyle = '#f7f3ea';
+    ctx.fillStyle = '#FDF8F9';
     ctx.font = 'bold 44px Amiri, serif';
 
     const words = verse.text_uthmani.split(' ');
@@ -240,7 +240,7 @@ export const VerseSheet: React.FC<VerseSheetProps> = ({
       ctx.fillText(line, 540, startY + i * 72);
     });
 
-    ctx.fillStyle = '#c9a44c';
+    ctx.fillStyle = '#AEEEEB';
     ctx.font = '600 28px Cairo, sans-serif';
     ctx.fillText(`${surahName} · آية ${verse.verse_number} — نور`, 540, 938);
 
@@ -251,15 +251,15 @@ export const VerseSheet: React.FC<VerseSheetProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={onClose}>
+    <div className="fixed inset-0 z-50 bg-[#1C1B1C]/55 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={onClose}>
       <div
-        className="w-full max-w-2xl max-h-[88vh] overflow-y-auto rounded-t-3xl sm:rounded-3xl crystal-card border border-[#0f6b4f]/20 dark:border-[#c9a44c]/25 p-5 sm:p-7 pb-safe space-y-5 shadow-2xl"
+        className="w-full max-w-2xl max-h-[88vh] overflow-y-auto rounded-t-[28px] sm:rounded-3xl bg-[#FDF8F9]/96 dark:bg-[#1C1B1C]/96 backdrop-blur-2xl border border-white/90 dark:border-white/12 p-5 sm:p-7 pb-safe space-y-5 shadow-[0_24px_60px_rgba(108,21,48,0.22)]"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="w-10 h-1.5 rounded-full bg-[#0f6b4f]/25 mx-auto sm:hidden" />
+        <div className="w-10 h-1.5 rounded-full bg-[#DBC0C3]/70 dark:bg-white/20 mx-auto sm:hidden" />
 
         <div className="flex items-center justify-between gap-2">
-          <div className="text-xs font-bold text-[#0f6b4f] dark:text-[#c9a44c] tabular-nums">
+          <div className="text-xs font-bold text-[#6C1530] dark:text-[#FFB2BF] tabular-nums">
             {surahName} · {copy.ayah} {formatNumber(verse.verse_number, lang)} · {copy.page} {formatNumber(verse.page_number, lang)}
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
@@ -270,7 +270,7 @@ export const VerseSheet: React.FC<VerseSheetProps> = ({
                   disabled={!canStepPrev}
                   onClick={() => onStepVerse(-1)}
                   aria-label={lang === 'ar' ? 'الآية السابقة' : 'Previous Ayah'}
-                  className="w-9 h-9 rounded-full border border-[#0f6b4f]/20 flex items-center justify-center hover:bg-[#0f6b4f]/10 disabled:opacity-35"
+                  className="w-9 h-9 rounded-full bg-white/85 dark:bg-[#201F20] border border-[#DBC0C3]/60 dark:border-white/15 text-[#1C1B1C] dark:text-[#E6E1E2] flex items-center justify-center hover:bg-[#F7F2F3] dark:hover:bg-white/10 disabled:opacity-35"
                 >
                   {lang === 'ar' ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
                 </button>
@@ -279,7 +279,7 @@ export const VerseSheet: React.FC<VerseSheetProps> = ({
                   disabled={!canStepNext}
                   onClick={() => onStepVerse(1)}
                   aria-label={lang === 'ar' ? 'الآية التالية' : 'Next Ayah'}
-                  className="w-9 h-9 rounded-full border border-[#0f6b4f]/20 flex items-center justify-center hover:bg-[#0f6b4f]/10 disabled:opacity-35"
+                  className="w-9 h-9 rounded-full bg-white/85 dark:bg-[#201F20] border border-[#DBC0C3]/60 dark:border-white/15 text-[#1C1B1C] dark:text-[#E6E1E2] flex items-center justify-center hover:bg-[#F7F2F3] dark:hover:bg-white/10 disabled:opacity-35"
                 >
                   {lang === 'ar' ? <ChevronLeft className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
                 </button>
@@ -289,14 +289,14 @@ export const VerseSheet: React.FC<VerseSheetProps> = ({
               type="button"
               onClick={onClose}
               aria-label="Close"
-              className="w-9 h-9 rounded-full flex items-center justify-center bg-[#f7f3ea] dark:bg-[#0b1411] hover:bg-[#0f6b4f]/10"
+              className="w-9 h-9 rounded-full flex items-center justify-center bg-[#F7F2F3] dark:bg-[#201F20] text-[#554245] dark:text-[#DBC0C3] hover:bg-[#F8DCDF]/60 dark:hover:bg-white/10"
             >
               <X className="w-4 h-4" />
             </button>
           </div>
         </div>
 
-        <p className="font-quran text-2xl sm:text-3xl leading-[2.15] text-center py-4 px-3 rounded-2xl bg-[#f7f3ea] dark:bg-[#0b1411] border border-[#c9a44c]/25" dir="rtl">
+        <p className="font-quran text-2xl sm:text-3xl leading-[2.15] text-center py-4 px-3 rounded-2xl bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/40 dark:border-white/10 text-[#1C1B1C] dark:text-[#E6E1E2]" dir="rtl">
           {verse.text_uthmani}
         </p>
 
@@ -304,7 +304,7 @@ export const VerseSheet: React.FC<VerseSheetProps> = ({
           <button
             type="button"
             onClick={() => onPlayVerse(verse)}
-            className="min-h-[42px] ps-2 pe-4 rounded-full bg-[#0f6b4f] text-white text-xs font-semibold flex items-center gap-2 hover:bg-[#0a4e39]"
+            className="min-h-[42px] ps-2 pe-4 rounded-full bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29] text-xs font-bold flex items-center gap-2 hover:brightness-105 shadow-xs"
           >
             <ReciterAvatar
               name={displayReciterName}
@@ -319,10 +319,10 @@ export const VerseSheet: React.FC<VerseSheetProps> = ({
             type="button"
             disabled={savingAudio}
             onClick={() => void handleToggleOfflineVerse()}
-            className={`min-h-[42px] px-4 rounded-full border text-xs font-semibold flex items-center gap-2 transition-colors ${
+            className={`min-h-[42px] px-4 rounded-full border text-xs font-bold flex items-center gap-2 transition-colors ${
               savedAudioUrl
-                ? 'border-[#0f6b4f] bg-[#0f6b4f]/12 text-[#0f6b4f] dark:text-[#c9a44c]'
-                : 'border-[#0f6b4f]/25 hover:bg-[#0f6b4f]/8'
+                ? 'border-[#276866]/25 dark:border-[#93D2CF]/25 bg-[#AEEEEB] dark:bg-[#00504E] text-[#2E6E6C] dark:text-[#93D2CF]'
+                : 'border-[#DBC0C3]/60 dark:border-white/15 bg-white/85 dark:bg-[#201F20] text-[#1C1B1C] dark:text-[#E6E1E2] hover:bg-[#F7F2F3] dark:hover:bg-white/10'
             }`}
           >
             {savingAudio ? (
@@ -330,7 +330,7 @@ export const VerseSheet: React.FC<VerseSheetProps> = ({
             ) : savedAudioUrl ? (
               <Check className="w-4 h-4" />
             ) : (
-              <HardDriveDownload className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c]" />
+              <HardDriveDownload className="w-4 h-4 text-[#276866] dark:text-[#93D2CF]" />
             )}
             <span>
               {savedAudioUrl
@@ -345,24 +345,24 @@ export const VerseSheet: React.FC<VerseSheetProps> = ({
           <button
             type="button"
             onClick={handleCopy}
-            className="min-h-[42px] px-4 rounded-full border border-[#0f6b4f]/25 text-xs font-semibold flex items-center gap-2 hover:bg-[#0f6b4f]/8"
+            className="min-h-[42px] px-4 rounded-full border border-[#DBC0C3]/60 dark:border-white/15 bg-white/85 dark:bg-[#201F20] text-[#1C1B1C] dark:text-[#E6E1E2] text-xs font-bold flex items-center gap-2 hover:bg-[#F7F2F3] dark:hover:bg-white/10"
           >
-            {copied ? <Check className="w-4 h-4 text-[#0f6b4f]" /> : <Copy className="w-4 h-4" />}
+            {copied ? <Check className="w-4 h-4 text-[#276866] dark:text-[#93D2CF]" /> : <Copy className="w-4 h-4" />}
             <span>{copied ? copy.copied : copy.copyVerse}</span>
           </button>
           <button
             type="button"
             onClick={handleShareCard}
-            className="min-h-[42px] px-4 rounded-full border border-[#c9a44c]/45 text-xs font-semibold flex items-center gap-2 hover:bg-[#c9a44c]/15"
+            className="min-h-[42px] px-4 rounded-full bg-[#F8DCDF]/75 dark:bg-[#8A2D46]/35 border border-[#6C1530]/20 dark:border-[#FFB2BF]/25 text-[#6C1530] dark:text-[#FFB2BF] text-xs font-bold flex items-center gap-2 hover:brightness-95"
           >
-            <Download className="w-4 h-4 text-[#c9a44c]" />
+            <Download className="w-4 h-4" />
             <span>{copy.shareCard}</span>
           </button>
         </div>
 
-        <div className="space-y-3 pt-3 border-t border-[#0f6b4f]/10 dark:border-[#c9a44c]/15">
+        <div className="space-y-3 pt-3 border-t border-[#DBC0C3]/35 dark:border-white/10">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold">{copy.highlight}</span>
+            <span className="text-xs font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">{copy.highlight}</span>
             <div className="flex items-center gap-2">
               {HIGHLIGHT_OPTIONS.map((opt) => (
                 <button
@@ -371,7 +371,7 @@ export const VerseSheet: React.FC<VerseSheetProps> = ({
                   title={lang === 'ar' ? opt.labelAr : opt.labelEn}
                   onClick={() => setColor(opt.id)}
                   className={`w-7 h-7 rounded-full ${opt.swatch} border-2 transition-transform ${
-                    color === opt.id ? 'border-[#17211d] dark:border-white scale-110' : 'border-transparent'
+                    color === opt.id ? 'border-[#6C1530] dark:border-white scale-110' : 'border-transparent'
                   }`}
                 />
               ))}
@@ -379,18 +379,18 @@ export const VerseSheet: React.FC<VerseSheetProps> = ({
           </div>
 
           <div className="space-y-2">
-            <label className="text-xs font-bold block">{copy.personalNote}</label>
+            <label className="text-xs font-bold text-[#1C1B1C] dark:text-[#E6E1E2] block">{copy.personalNote}</label>
             <textarea
               rows={2}
               value={note}
               onChange={(e) => setNote(e.target.value)}
               placeholder={lang === 'ar' ? 'اكتب تدبراً أو فائدة حول هذه الآية...' : 'Write a reflection or note...'}
-              className="w-full p-3 rounded-xl bg-[#f7f3ea] dark:bg-[#0b1411] border border-[#0f6b4f]/20 text-xs focus:outline-none focus:border-[#0f6b4f]"
+              className="w-full p-3 rounded-2xl bg-white dark:bg-[#201F20] border border-[#DBC0C3]/55 dark:border-white/12 text-xs text-[#1C1B1C] dark:text-[#E6E1E2] focus:outline-none focus:border-[#6C1530] dark:focus:border-[#FFB2BF]"
             />
             <button
               type="button"
               onClick={() => onSaveBookmark(color, note)}
-              className="min-h-[42px] px-4 rounded-xl bg-[#c9a44c] text-[#17211d] text-xs font-bold flex items-center gap-2 hover:opacity-90"
+              className="min-h-[42px] px-4 rounded-full bg-[#AEEEEB] dark:bg-[#00504E] text-[#2E6E6C] dark:text-[#93D2CF] text-xs font-bold flex items-center gap-2 hover:brightness-95"
             >
               <Bookmark className="w-4 h-4" />
               <span>{copy.saveNote}</span>
@@ -398,23 +398,25 @@ export const VerseSheet: React.FC<VerseSheetProps> = ({
           </div>
         </div>
 
-        <div className="space-y-3 pt-3 border-t border-[#0f6b4f]/10 dark:border-[#c9a44c]/15">
+        <div className="space-y-3 pt-3 border-t border-[#DBC0C3]/35 dark:border-white/10">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <h3 className="text-sm font-bold flex items-center gap-2">
+            <h3 className="text-sm font-bold text-[#1C1B1C] dark:text-[#E6E1E2] flex items-center gap-2">
               {!tafsirIconSlot.hidden &&
                 (tafsirIconSlot.src ? (
                   <img src={tafsirIconSlot.src} alt="" referrerPolicy="no-referrer" className="w-5 h-5 object-contain shrink-0" />
                 ) : (
-                  <BookOpen className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c] shrink-0" />
+                  <BookOpen className="w-4 h-4 text-[#6C1530] dark:text-[#FFB2BF] shrink-0" />
                 ))}
               <span>{copy.tafsir}</span>
             </h3>
-            <div className="flex gap-1 p-1 rounded-xl bg-[#f7f3ea] dark:bg-[#0b1411]">
+            <div className="flex gap-1 p-1 rounded-full bg-[#F7F2F3] dark:bg-[#201F20]">
               <button
                 type="button"
                 onClick={() => setTafsirSlug('muyassar')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-                  tafsirSlug === 'muyassar' ? 'bg-[#0f6b4f] text-white' : 'text-[#5c6862] dark:text-[#98a69f]'
+                className={`px-3 py-1.5 rounded-full text-xs font-bold transition-colors ${
+                  tafsirSlug === 'muyassar'
+                    ? 'bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29]'
+                    : 'text-[#554245] dark:text-[#DBC0C3]'
                 }`}
               >
                 {copy.tafsirMuyassar}
@@ -422,24 +424,26 @@ export const VerseSheet: React.FC<VerseSheetProps> = ({
               <button
                 type="button"
                 onClick={() => setTafsirSlug('saadi')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-                  tafsirSlug === 'saadi' ? 'bg-[#0f6b4f] text-white' : 'text-[#5c6862] dark:text-[#98a69f]'
+                className={`px-3 py-1.5 rounded-full text-xs font-bold transition-colors ${
+                  tafsirSlug === 'saadi'
+                    ? 'bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29]'
+                    : 'text-[#554245] dark:text-[#DBC0C3]'
                 }`}
               >
                 {copy.tafsirSaadi}
               </button>
             </div>
           </div>
-          <div className="p-4 rounded-2xl bg-[#f7f3ea] dark:bg-[#0b1411] border border-[#0f6b4f]/10 text-sm leading-[1.9] min-h-[100px] space-y-2">
+          <div className="p-4 rounded-2xl bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/40 dark:border-white/10 text-sm leading-[1.9] text-[#1C1B1C] dark:text-[#E6E1E2] min-h-[100px] space-y-2">
             <div className="flex items-center justify-between gap-2">
-              <p className="text-xs font-bold text-[#0f6b4f] dark:text-[#c9a44c]">
+              <p className="text-xs font-bold text-[#276866] dark:text-[#93D2CF]">
                 {tafsirResourceName || (tafsirSlug === 'saadi' ? copy.tafsirSaadi : copy.tafsirMuyassar)}
               </p>
               {tafsirText && !loadingTafsir && !tafsirError && (
                 <button
                   type="button"
                   onClick={handleCopyWithTafsir}
-                  className="text-[11px] font-semibold text-[#0f6b4f] dark:text-[#c9a44c] flex items-center gap-1 hover:underline"
+                  className="text-[11px] font-bold text-[#6C1530] dark:text-[#FFB2BF] flex items-center gap-1 hover:underline"
                 >
                   {copiedWithTafsir ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
                   <span>
@@ -453,19 +457,19 @@ export const VerseSheet: React.FC<VerseSheetProps> = ({
               )}
             </div>
             {loadingTafsir ? (
-              <div className="flex items-center gap-2 text-xs text-[#5c6862] dark:text-[#98a69f] py-2">
-                <Loader2 className="w-4 h-4 animate-spin text-[#0f6b4f] dark:text-[#c9a44c]" />
+              <div className="flex items-center gap-2 text-xs text-[#554245] dark:text-[#DBC0C3] py-2">
+                <Loader2 className="w-4 h-4 animate-spin text-[#6C1530] dark:text-[#FFB2BF]" />
                 <span>{lang === 'ar' ? 'جارٍ تحميل التفسير...' : 'Loading Tafsir...'}</span>
               </div>
             ) : tafsirError ? (
               <div className="flex flex-wrap items-center justify-between gap-2 py-2" role="alert">
-                <span className="text-xs text-red-600 dark:text-red-400">
+                <span className="text-xs text-[#BA1A1A] dark:text-[#FFB4AB]">
                   {lang === 'ar' ? 'تعذر تحميل التفسير حالياً.' : 'Unable to load Tafsir right now.'}
                 </span>
                 <button
                   type="button"
                   onClick={() => setTafsirRetryTick((n) => n + 1)}
-                  className="min-h-[36px] px-4 rounded-full bg-[#0f6b4f] text-white text-xs font-semibold hover:bg-[#0a4e39]"
+                  className="min-h-[36px] px-4 rounded-full bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29] text-xs font-bold"
                 >
                   {lang === 'ar' ? 'إعادة المحاولة' : 'Retry'}
                 </button>

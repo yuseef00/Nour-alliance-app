@@ -36,6 +36,7 @@ import { formatNumber } from '../i18n/translations';
 import { GoogleBrandIcon } from './GoogleBrandIcon';
 import { TICKET_CATEGORIES, TicketCategoryIcon } from './SupportTicketsPanel';
 import assistantEmblemUrl from '../assets/images/nour_assistant_emblem_1796313688451.jpg';
+import crystalBackdropUrl from '../assets/images/crystal_player_backdrop_1796480054499.jpg';
 
 interface NourAiAssistantModalProps {
   open: boolean;
@@ -195,16 +196,16 @@ const AssistantAvatar: React.FC<{
   if (isSupport) {
     return (
       <div
-        className={`${sizeClass} bg-[#0f6b4f]/25 border border-[#c9a44c]/65 flex items-center justify-center shrink-0 shadow-xs`}
+        className={`${sizeClass} bg-white/15 border border-white/30 flex items-center justify-center shrink-0 shadow-xs`}
       >
-        <LifeBuoy className={`${iconClass} text-[#c9a44c]`} />
+        <LifeBuoy className={`${iconClass} text-[#AEEEEB]`} />
       </div>
     );
   }
 
   return (
     <div
-      className={`${sizeClass} bg-[#0a4431] border border-[#c9a44c]/65 flex items-center justify-center shrink-0 overflow-hidden shadow-xs`}
+      className={`${sizeClass} bg-[#6C1530] border border-[#FFA8B9]/65 flex items-center justify-center shrink-0 overflow-hidden shadow-xs`}
     >
       {!imgFailed ? (
         <img
@@ -215,7 +216,7 @@ const AssistantAvatar: React.FC<{
           className="w-full h-full object-cover"
         />
       ) : (
-        <Sparkles className={`${iconClass} text-[#c9a44c]`} />
+        <Sparkles className={`${iconClass} text-[#FFA8B9]`} />
       )}
     </div>
   );
@@ -464,7 +465,7 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
             key={`${part}_${idx}`}
             type="button"
             onClick={() => handleRouteClick(part)}
-            className="inline-flex items-center gap-1 underline font-bold text-[#0f6b4f] dark:text-[#e6c773] hover:opacity-80 mx-0.5 break-all text-start"
+            className="inline-flex items-center gap-1 underline font-bold text-[#276866] dark:text-[#93D2CF] hover:opacity-80 mx-0.5 break-all text-start"
           >
             <span>{part}</span>
             <ExternalLink className="w-3 h-3 shrink-0 inline" />
@@ -477,18 +478,25 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4"
+      className="fixed inset-0 z-50 bg-[#1C1B1C]/55 backdrop-blur-md flex items-end sm:items-center justify-center sm:p-4"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
       aria-label={isAr ? 'رفيق نور الذكي' : 'Nour Smart Companion'}
     >
       <div
-        className="w-full max-w-3xl h-[92dvh] sm:h-[85dvh] max-h-[820px] rounded-t-3xl sm:rounded-3xl bg-[#fdfaf3] dark:bg-[#0d1914] border border-[#c9a44c]/45 shadow-2xl flex flex-col overflow-hidden"
+        className="relative w-full max-w-3xl h-[92dvh] sm:h-[85dvh] max-h-[820px] rounded-t-[28px] sm:rounded-3xl bg-[#FDF8F9]/96 dark:bg-[#141314]/96 border border-white/85 dark:border-white/12 shadow-[0_24px_60px_rgba(108,21,48,0.25)] flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Architectural Emerald Sanctuary Header */}
-        <div className="relative hero-emerald-surface text-[#f7f3ea] px-4 sm:px-6 py-3.5 sm:py-4 border-b border-[#c9a44c]/40 flex items-center justify-between gap-3 shrink-0 overflow-hidden">
+        <img
+          src={crystalBackdropUrl}
+          alt=""
+          aria-hidden="true"
+          className="absolute inset-0 w-full h-full object-cover opacity-15 dark:opacity-10 pointer-events-none"
+        />
+
+        {/* Crystal Plum Rose Header */}
+        <div className="relative z-10 bg-[#6C1530] dark:bg-[#8A2D46] text-white px-4 sm:px-6 py-3.5 sm:py-4 border-b border-white/15 flex items-center justify-between gap-3 shrink-0 overflow-hidden">
           <div className="flex items-center gap-3.5 min-w-0">
             <AssistantAvatar
               size="md"
@@ -496,7 +504,7 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
               altText={isAr ? 'شعار مساعد نور' : 'Nour Assistant Emblem'}
             />
             <div className="min-w-0 space-y-0.5">
-              <h2 className="text-sm sm:text-base font-bold text-[#fdfaf3] truncate">
+              <h2 className="text-sm sm:text-base font-bold text-white truncate">
                 {viewMode === 'support'
                   ? isAr
                     ? 'تقديم طلب دعم مباشر للمشرف'
@@ -505,13 +513,13 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
                   ? 'رفيق نور الذكي'
                   : 'Nour Smart Companion'}
               </h2>
-              <p className="text-[11px] sm:text-xs text-[#e8dcc0]/90 truncate">
+              <p className="text-[11px] sm:text-xs text-[#FFA8B9] truncate">
                 {viewMode === 'support'
                   ? isAr
                     ? 'مجاناً بدون خصم نقاط · حد أدنى ٥٠ حرفاً للوصف'
                     : 'Free (0 AI points) · minimum 50 characters'
                   : isAr
-                  ? 'دليل التطبيق · حلول تقنية · تعبير الرؤى · أسئلة دينية'
+                  ? 'مساعدك الذكي في نور · دليل · رؤى · أسئلة دينية'
                   : 'App Guide · Troubleshooting · Dreams · Islamic Q&A'}
               </p>
             </div>
@@ -534,19 +542,19 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
                     ? 'العودة للمحادثة'
                     : 'Back to Chat'
                 }
-                className="min-h-[40px] px-3 rounded-full bg-white/12 hover:bg-white/22 border border-[#c9a44c]/45 flex items-center gap-1.5 text-[11px] sm:text-xs font-bold text-[#f7f3ea] whitespace-nowrap transition-colors"
+                className="min-h-[40px] px-3 rounded-full bg-white/15 hover:bg-white/25 border border-white/25 flex items-center gap-1.5 text-[11px] sm:text-xs font-bold text-white whitespace-nowrap transition-colors"
               >
                 {viewMode === 'chat' ? (
                   <>
-                    <LifeBuoy className="w-3.5 h-3.5 text-[#c9a44c] shrink-0" />
+                    <LifeBuoy className="w-3.5 h-3.5 text-[#AEEEEB] shrink-0" />
                     <span className="hidden sm:inline">{isAr ? 'طلب دعم' : 'Support'}</span>
                   </>
                 ) : (
                   <>
                     {isAr ? (
-                      <ArrowRight className="w-3.5 h-3.5 text-[#c9a44c] shrink-0" />
+                      <ArrowRight className="w-3.5 h-3.5 text-[#AEEEEB] shrink-0" />
                     ) : (
-                      <ArrowLeft className="w-3.5 h-3.5 text-[#c9a44c] shrink-0" />
+                      <ArrowLeft className="w-3.5 h-3.5 text-[#AEEEEB] shrink-0" />
                     )}
                     <span>{isAr ? 'المحادثة' : 'Chat'}</span>
                   </>
@@ -561,7 +569,7 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
                   setErrorMsg(null);
                 }}
                 aria-label={isAr ? 'مسح المحادثة' : 'Clear chat'}
-                className="w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white transition-colors"
+                className="w-10 h-10 rounded-full bg-white/12 hover:bg-white/22 flex items-center justify-center text-white transition-colors"
               >
                 <Trash2 className="w-4 h-4" />
               </button>
@@ -578,24 +586,24 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
         </div>
 
         {isGuest ? (
-          <div className="flex-1 overflow-y-auto px-5 py-8 flex flex-col items-center justify-center text-center space-y-5">
+          <div className="relative z-10 flex-1 overflow-y-auto px-5 py-8 flex flex-col items-center justify-center text-center space-y-5">
             <div className="relative">
               <AssistantAvatar
                 size="lg"
                 altText={isAr ? 'شعار مساعد نور' : 'Nour Assistant'}
               />
-              <span className="w-7 h-7 rounded-full bg-[#fdfaf3] dark:bg-[#0d1914] border border-[#c9a44c] flex items-center justify-center absolute -bottom-1 -end-1 shadow-sm">
-                <Lock className="w-3.5 h-3.5 text-[#0f6b4f] dark:text-[#c9a44c]" />
+              <span className="w-7 h-7 rounded-full bg-white dark:bg-[#1C1B1C] border border-[#DBC0C3] dark:border-white/20 flex items-center justify-center absolute -bottom-1 -end-1 shadow-sm">
+                <Lock className="w-3.5 h-3.5 text-[#6C1530] dark:text-[#FFB2BF]" />
               </span>
             </div>
 
             <div className="space-y-2 max-w-md">
-              <h3 className="text-lg font-bold text-[#17211d] dark:text-[#ede7da] text-balance">
+              <h3 className="text-lg font-bold text-[#1C1B1C] dark:text-[#E6E1E2] text-balance">
                 {isAr
                   ? 'رفيق نور الذكي متاح لأصحاب الحسابات'
                   : 'Nour Companion Requires an Account'}
               </h3>
-              <p className="text-xs sm:text-sm text-[#5c6862] dark:text-[#98a69f] leading-relaxed">
+              <p className="text-xs sm:text-sm text-[#554245] dark:text-[#DBC0C3] leading-relaxed">
                 {isAr
                   ? 'أنشئ حساباً مجانياً في ثوانٍ أو سجّل الدخول عبر Google للاستفادة من دليل نور الذكي والحصول على ١٠ نقاط تتجدد كل ١٧ ساعة.'
                   : 'Create a free account or sign in with Google to unlock Nour Companion with 10 points renewing every 17 hours.'}
@@ -603,7 +611,7 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
             </div>
 
             {errorMsg && (
-              <div className="w-full max-w-sm rounded-2xl border border-red-500/35 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-700 dark:text-red-300 flex items-start gap-2 text-start">
+              <div className="w-full max-w-sm rounded-2xl border border-[#BA1A1A]/35 bg-[#FFDAD6]/60 dark:bg-[#93000A]/30 px-3.5 py-2.5 text-xs text-[#93000A] dark:text-[#FFB4AB] flex items-start gap-2 text-start">
                 <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
                 <span>{errorMsg}</span>
               </div>
@@ -614,9 +622,9 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
                 <button
                   type="button"
                   onClick={() => onOpenAuth('signup')}
-                  className="w-full min-h-[46px] px-5 rounded-full bg-[#0f6b4f] text-white text-xs sm:text-sm font-bold flex items-center justify-center gap-2 hover:bg-[#0a4e39] shadow-sm transition-colors"
+                  className="w-full min-h-[46px] px-5 rounded-full bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29] text-xs sm:text-sm font-bold flex items-center justify-center gap-2 hover:brightness-105 shadow-sm transition-all"
                 >
-                  <UserPlus className="w-4 h-4 text-[#c9a44c]" />
+                  <UserPlus className="w-4 h-4" />
                   <span>{isAr ? 'إنشاء حساب جديد' : 'Create Free Account'}</span>
                 </button>
               )}
@@ -625,10 +633,10 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
                 type="button"
                 disabled={googleBusy}
                 onClick={handleDirectGoogleSignIn}
-                className="w-full min-h-[46px] px-5 rounded-full border border-[#0f6b4f]/25 dark:border-[#c9a44c]/30 bg-[#f7f3ea] dark:bg-[#0b1411] text-xs sm:text-sm font-bold flex items-center justify-center gap-2.5 hover:border-[#0f6b4f] disabled:opacity-60 transition-colors"
+                className="w-full min-h-[46px] px-5 rounded-full border border-[#DBC0C3]/65 dark:border-white/15 bg-white/90 dark:bg-[#201F20] text-[#1C1B1C] dark:text-[#E6E1E2] text-xs sm:text-sm font-bold flex items-center justify-center gap-2.5 hover:border-[#6C1530] dark:hover:border-[#FFB2BF] disabled:opacity-60 transition-colors"
               >
                 {googleBusy ? (
-                  <Loader2 className="w-4 h-4 animate-spin text-[#0f6b4f]" />
+                  <Loader2 className="w-4 h-4 animate-spin text-[#6C1530] dark:text-[#FFB2BF]" />
                 ) : (
                   <GoogleBrandIcon className="w-4 h-4" />
                 )}
@@ -647,7 +655,7 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
                 <button
                   type="button"
                   onClick={() => onOpenAuth('login')}
-                  className="w-full min-h-[42px] px-4 rounded-full text-xs font-bold text-[#0f6b4f] dark:text-[#c9a44c] hover:bg-[#0f6b4f]/8 transition-colors"
+                  className="w-full min-h-[42px] px-4 rounded-full text-xs font-bold text-[#6C1530] dark:text-[#FFB2BF] hover:bg-[#F8DCDF]/55 dark:hover:bg-white/8 transition-colors"
                 >
                   {isAr ? 'لدي حساب بالفعل — تسجيل الدخول' : 'Already have an account? Sign In'}
                 </button>
@@ -655,17 +663,17 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
             </div>
           </div>
         ) : viewMode === 'support' ? (
-          <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4">
-            <div className="rounded-3xl hero-emerald-surface text-[#f7f3ea] border border-[#c9a44c]/45 p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
+          <div className="relative z-10 flex-1 overflow-y-auto p-4 sm:p-6 space-y-4">
+            <div className="rounded-3xl bg-[#6C1530] dark:bg-[#8A2D46] text-white border border-white/15 p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3 shadow-[0_14px_34px_rgba(108,21,48,0.2)]">
               <div className="flex items-start gap-3 min-w-0">
-                <div className="w-10 h-10 rounded-xl bg-white/12 border border-[#c9a44c]/55 flex items-center justify-center shrink-0">
-                  <LifeBuoy className="w-5 h-5 text-[#c9a44c]" />
+                <div className="w-10 h-10 rounded-full bg-white/15 border border-white/25 flex items-center justify-center shrink-0">
+                  <LifeBuoy className="w-5 h-5 text-[#AEEEEB]" />
                 </div>
                 <div className="space-y-0.5 min-w-0">
                   <p className="text-sm font-bold">
                     {isAr ? 'رفع تذكرة دعم مباشر للإدارة' : 'Direct Support Request'}
                   </p>
-                  <p className="text-[11px] text-[#f7f3ea]/80">
+                  <p className="text-[11px] text-[#FFA8B9]">
                     {isAr
                       ? 'خدمة مجانية بالكامل — أرسل مشكلتك أو اقتراحك بوصف ٥٠ حرفاً على الأقل.'
                       : 'Completely free — describe your issue or idea (50+ characters) for direct reply.'}
@@ -679,7 +687,7 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
                     onClose();
                     onOpenSupportTab();
                   }}
-                  className="shrink-0 min-h-[38px] px-4 rounded-full bg-gradient-to-r from-[#f2dc9b] to-[#c9a44c] text-[#11221b] text-xs font-bold hover:brightness-105 transition-all whitespace-nowrap"
+                  className="shrink-0 min-h-[38px] px-4 rounded-full bg-[#AEEEEB] dark:bg-[#00504E] text-[#2E6E6C] dark:text-[#93D2CF] text-xs font-bold hover:brightness-95 transition-all whitespace-nowrap"
                 >
                   {isAr ? 'سجل التذاكر' : 'My Tickets'}
                 </button>
@@ -690,8 +698,8 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
               <div
                 className={`rounded-2xl px-4 py-3 text-xs font-semibold border flex items-start gap-2 ${
                   supportFeedback.type === 'ok'
-                    ? 'bg-[#0f6b4f]/12 border-[#0f6b4f]/30 text-[#0f6b4f] dark:text-[#34d399]'
-                    : 'bg-red-500/10 border-red-500/30 text-red-600 dark:text-red-300'
+                    ? 'bg-[#AEEEEB]/65 dark:bg-[#00504E]/55 border-[#276866]/30 text-[#2E6E6C] dark:text-[#93D2CF]'
+                    : 'bg-[#FFDAD6]/65 dark:bg-[#93000A]/30 border-[#BA1A1A]/30 text-[#93000A] dark:text-[#FFB4AB]'
                 }`}
               >
                 {supportFeedback.type === 'ok' ? (
@@ -708,7 +716,7 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
                         onClose();
                         onOpenSupportTab();
                       }}
-                      className="min-h-[38px] px-4 rounded-full bg-[#0f6b4f] text-white text-xs font-bold"
+                      className="min-h-[38px] px-4 rounded-full bg-[#276866] dark:bg-[#93D2CF] text-white dark:text-[#003736] text-xs font-bold"
                     >
                       {isAr ? 'فتح صفحة الدعم المباشر الآن' : 'Open Direct Support Now'}
                     </button>
@@ -719,7 +727,7 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
 
             <form onSubmit={handleSubmitSupportFromAssistant} className="space-y-4">
               <div className="space-y-2">
-                <p className="text-xs font-bold text-[#17211d] dark:text-[#ede7da]">
+                <p className="text-xs font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">
                   {isAr ? '١. موضوع الطلب *' : '1. Request Topic *'}
                 </p>
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
@@ -733,14 +741,14 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
                         aria-pressed={selected}
                         className={`min-h-[68px] rounded-2xl p-2.5 border text-start flex flex-col justify-between gap-1.5 transition-all ${
                           selected
-                            ? 'bg-[#0f6b4f] border-[#0f6b4f] text-white shadow-xs'
-                            : 'bg-white dark:bg-[#13201b] border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 text-[#17211d] dark:text-[#ede7da] hover:border-[#0f6b4f]/45'
+                            ? 'bg-[#6C1530] dark:bg-[#FFB2BF] border-[#6C1530] dark:border-[#FFB2BF] text-white dark:text-[#620C29] shadow-xs'
+                            : 'bg-white/86 dark:bg-[#1C1B1C]/88 border-[#DBC0C3]/50 dark:border-white/12 text-[#1C1B1C] dark:text-[#E6E1E2] hover:border-[#6C1530]/45'
                         }`}
                       >
                         <TicketCategoryIcon
                           category={c.id}
                           className={`w-4 h-4 ${
-                            selected ? 'text-[#f2dc9b]' : 'text-[#0f6b4f] dark:text-[#c9a44c]'
+                            selected ? 'text-[#AEEEEB] dark:text-[#620C29]' : 'text-[#6C1530] dark:text-[#FFB2BF]'
                           }`}
                         />
                         <span className="text-xs font-bold leading-tight">
@@ -753,7 +761,7 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
               </div>
 
               <label className="block space-y-1.5 text-xs">
-                <span className="font-bold text-[#17211d] dark:text-[#ede7da]">
+                <span className="font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">
                   {isAr ? '٢. عنوان الطلب *' : '2. Ticket Title *'}
                 </span>
                 <input
@@ -768,13 +776,13 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
                       ? 'مثال: عدم ظهور تنبيه أذان الفجر أو توقف التلاوة'
                       : 'e.g., Fajr Athan alert not firing or audio pauses'
                   }
-                  className="w-full min-h-[46px] px-4 rounded-2xl bg-white dark:bg-[#13201b] border border-[#0f6b4f]/20 text-xs sm:text-sm focus:outline-none focus:border-[#0f6b4f]"
+                  className="w-full min-h-[46px] px-4 rounded-2xl bg-white/90 dark:bg-[#201F20] border border-[#DBC0C3]/55 dark:border-white/12 text-xs sm:text-sm text-[#1C1B1C] dark:text-[#E6E1E2] focus:outline-none focus:border-[#6C1530] dark:focus:border-[#FFB2BF]"
                 />
               </label>
 
               <div className="space-y-2 text-xs">
                 <div className="flex items-center justify-between gap-2">
-                  <label htmlFor="modal-support-desc" className="font-bold text-[#17211d] dark:text-[#ede7da]">
+                  <label htmlFor="modal-support-desc" className="font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">
                     {isAr
                       ? '٣. وصف المشكلة (٥٠ حرفاً على الأقل) *'
                       : '3. Description (minimum 50 characters) *'}
@@ -782,8 +790,8 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
                   <span
                     className={`font-bold tabular-nums ${
                       supportCharCount >= 50
-                        ? 'text-[#0f6b4f] dark:text-[#34d399]'
-                        : 'text-[#9a7622] dark:text-[#e6c773]'
+                        ? 'text-[#276866] dark:text-[#93D2CF]'
+                        : 'text-[#6C1530] dark:text-[#FFB2BF]'
                     }`}
                   >
                     {isAr
@@ -801,7 +809,7 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
                   value={Math.min(50, supportCharCount)}
                   max={50}
                   aria-hidden="true"
-                  className="nour-support-meter w-full h-1.5 rounded-full overflow-hidden block"
+                  className="crystal-download-progress w-full h-1.5 rounded-full overflow-hidden block"
                 />
                 <textarea
                   id="modal-support-desc"
@@ -815,7 +823,7 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
                       ? 'اكتب تفاصيل المشكلة أو الاقتراح بوضوح (٥٠ حرفاً على الأقل)...'
                       : 'Describe the issue or suggestion clearly (at least 50 characters)...'
                   }
-                  className="w-full p-4 rounded-2xl bg-white dark:bg-[#13201b] border border-[#0f6b4f]/20 text-xs sm:text-sm leading-relaxed focus:outline-none focus:border-[#0f6b4f]"
+                  className="w-full p-4 rounded-2xl bg-white/90 dark:bg-[#201F20] border border-[#DBC0C3]/55 dark:border-white/12 text-xs sm:text-sm text-[#1C1B1C] dark:text-[#E6E1E2] leading-relaxed focus:outline-none focus:border-[#6C1530] dark:focus:border-[#FFB2BF]"
                 />
               </div>
 
@@ -823,14 +831,14 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
                 <button
                   type="button"
                   onClick={() => setViewMode('chat')}
-                  className="min-h-[44px] px-4 rounded-full border border-[#0f6b4f]/20 text-xs font-semibold hover:bg-[#0f6b4f]/10 transition-colors"
+                  className="min-h-[44px] px-4 rounded-full border border-[#DBC0C3]/60 dark:border-white/15 bg-white/85 dark:bg-[#201F20] text-[#1C1B1C] dark:text-[#E6E1E2] text-xs font-bold hover:bg-[#F7F2F3] dark:hover:bg-white/10 transition-colors"
                 >
                   {isAr ? 'العودة للمساعد' : 'Back to Chat'}
                 </button>
                 <button
                   type="submit"
                   disabled={submittingSupport || supportCharCount < 50 || supportTitle.trim().length < 3}
-                  className="min-h-[44px] px-6 rounded-full bg-[#0f6b4f] text-white text-xs sm:text-sm font-bold flex items-center gap-2 hover:bg-[#0a4e39] disabled:opacity-50 shadow-sm transition-colors"
+                  className="min-h-[44px] px-6 rounded-full bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29] text-xs sm:text-sm font-bold flex items-center gap-2 hover:brightness-105 disabled:opacity-50 shadow-sm transition-all"
                 >
                   {submittingSupport ? (
                     <Loader2 className="w-4 h-4 animate-spin" />
@@ -844,11 +852,11 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
           </div>
         ) : (
           <>
-            {/* Compact Points & Domain Workspace Bar */}
-            <div className="px-4 sm:px-6 pt-3 pb-2.5 bg-[#f7f3ea] dark:bg-[#0b1411] border-b border-[#0f6b4f]/12 space-y-2.5 shrink-0">
+            {/* Compact Crystal Points & Domain Pill Bar */}
+            <div className="relative z-10 px-4 sm:px-6 pt-3 pb-2.5 bg-white/75 dark:bg-[#1C1B1C]/80 backdrop-blur-xl border-b border-[#DBC0C3]/40 dark:border-white/10 space-y-2.5 shrink-0">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                <div className="flex items-center gap-2 font-bold text-[#17211d] dark:text-[#ede7da]">
-                  <Coins className="w-4 h-4 text-[#c9a44c] shrink-0" />
+                <div className="flex items-center gap-2 font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">
+                  <Coins className="w-4 h-4 text-[#6C1530] dark:text-[#FFB2BF] shrink-0" />
                   <span className="tabular-nums">
                     {loadingQuota
                       ? isAr
@@ -863,25 +871,25 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
                   </span>
                 </div>
 
-                <div className="flex items-center gap-2.5">
+                <div className="flex items-center gap-2">
                   <progress
                     value={quota.pointsRemaining}
                     max={Math.max(1, quota.dailyLimit)}
                     aria-label={isAr ? 'رصيد النقاط المتبقي' : 'Remaining points'}
-                    className={`w-20 sm:w-24 h-2 rounded-full overflow-hidden appearance-none [&::-webkit-progress-bar]:bg-[#0f6b4f]/15 [&::-webkit-progress-bar]:rounded-full [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:transition-all ${
+                    className={`w-20 sm:w-24 h-2 rounded-full overflow-hidden ${
                       hasEnoughPoints
-                        ? '[&::-webkit-progress-value]:bg-[#0f6b4f] dark:[&::-webkit-progress-value]:bg-[#c9a44c] [&::-moz-progress-bar]:bg-[#0f6b4f]'
-                        : '[&::-webkit-progress-value]:bg-red-500 [&::-moz-progress-bar]:bg-red-500'
+                        ? 'crystal-download-progress'
+                        : 'appearance-none [&::-webkit-progress-bar]:bg-[#FFDAD6] [&::-webkit-progress-value]:bg-[#BA1A1A] [&::-moz-progress-bar]:bg-[#BA1A1A]'
                     }`}
                   />
-                  <span className="text-[11px] font-medium text-[#5c6862] dark:text-[#98a69f]">
+                  <span className="px-2.5 py-0.5 rounded-full bg-[#AEEEEB] dark:bg-[#00504E] text-[#2E6E6C] dark:text-[#93D2CF] text-[11px] font-bold">
                     {cooldownLabel}
                   </span>
                 </div>
               </div>
 
-              {/* 3 Domain Selector Tabs */}
-              <div className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl bg-white/85 dark:bg-[#12201a] border border-[#0f6b4f]/15">
+              {/* 3 Domain Selector Pill Tabs */}
+              <div className="grid grid-cols-3 gap-1.5 p-1 rounded-full bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/40 dark:border-white/10">
                 {MODE_OPTIONS.map((item) => {
                   const Icon = item.Icon;
                   const active = mode === item.id;
@@ -890,36 +898,36 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
                       key={item.id}
                       type="button"
                       onClick={() => setMode(item.id)}
-                      className={`min-h-[40px] px-2.5 rounded-xl text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1.5 transition-all whitespace-nowrap ${
+                      className={`min-h-[38px] px-2.5 rounded-full text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1.5 transition-all whitespace-nowrap ${
                         active
-                          ? 'bg-[#0f6b4f] text-white shadow-xs'
-                          : 'text-[#5c6862] dark:text-[#98a69f] hover:text-[#17211d] dark:hover:text-[#ede7da]'
+                          ? 'bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29] shadow-xs'
+                          : 'text-[#554245] dark:text-[#DBC0C3] hover:text-[#1C1B1C] dark:hover:text-[#E6E1E2]'
                       }`}
                     >
-                      <Icon className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-[#c9a44c]' : ''}`} />
+                      <Icon className="w-3.5 h-3.5 shrink-0" />
                       <span className="truncate">{isAr ? item.labelAr : item.labelEn}</span>
                     </button>
                   );
                 })}
               </div>
 
-              <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f] px-1">
+              <p className="text-[11px] text-[#554245] dark:text-[#DBC0C3] px-1">
                 {isAr ? activeModeMeta.hintAr : activeModeMeta.hintEn}
               </p>
             </div>
 
             {/* Conversation Canvas */}
-            <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-4 space-y-4">
+            <div className="relative z-10 flex-1 overflow-y-auto px-4 sm:px-6 py-4 space-y-4">
               {messages.length === 0 && (
                 <div className="space-y-5 py-2">
-                  {/* Refined Empty-State Sanctuary Intro */}
-                  <div className="rounded-3xl border border-[#c9a44c]/35 bg-gradient-to-br from-[#0f6b4f]/8 via-[#fdfaf3] to-[#c9a44c]/10 dark:from-[#0f6b4f]/22 dark:via-[#12201a] dark:to-[#c9a44c]/10 p-5 flex flex-col sm:flex-row items-center sm:items-start gap-4 text-center sm:text-start">
+                  {/* Crystal Sanctuary Intro Card */}
+                  <div className="rounded-3xl crystal-card border border-white/90 dark:border-white/12 p-5 flex flex-col sm:flex-row items-center sm:items-start gap-4 text-center sm:text-start shadow-[0_16px_40px_-10px_rgba(108,21,48,0.1)]">
                     <AssistantAvatar
                       size="lg"
                       altText={isAr ? 'شعار رفيق نور' : 'Nour Companion Emblem'}
                     />
                     <div className="space-y-1.5 min-w-0">
-                      <h3 className="text-base sm:text-lg font-bold text-[#0f6b4f] dark:text-[#e8c872]">
+                      <h3 className="text-base sm:text-lg font-bold text-[#6C1530] dark:text-[#FFB2BF]">
                         {isAr
                           ? cleanUserName
                             ? `مرحباً ${cleanUserName} في رفيق نور`
@@ -928,7 +936,7 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
                           ? `Welcome ${cleanUserName} to Nour Companion`
                           : 'Welcome to Nour Smart Companion'}
                       </h3>
-                      <p className="text-xs sm:text-sm text-[#17211d]/85 dark:text-[#ede7da]/85 leading-relaxed">
+                      <p className="text-xs sm:text-sm text-[#554245] dark:text-[#DBC0C3] leading-relaxed">
                         {isAr
                           ? 'اسألني عن أقسام التطبيق والروابط، حل مشاكل الصوت والمواقيت، أو اختر تبويب تعبير الرؤى والأسئلة الدينية. الإجابات استرشادية ولا تغني عن أهل العلم.'
                           : 'Ask about Nour sections, links, audio/prayer troubleshooting, or switch tabs for Dream guidance and Islamic Q&A (advisory only).'}
@@ -938,7 +946,7 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
 
                   {/* Quick Prompt Cards */}
                   <div className="space-y-2.5">
-                    <p className="text-xs font-bold text-[#5c6862] dark:text-[#98a69f] px-1">
+                    <p className="text-xs font-bold text-[#554245] dark:text-[#DBC0C3] px-1">
                       {isAr ? 'ابدأ بسؤال سريع:' : 'Try a quick prompt:'}
                     </p>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -948,13 +956,13 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
                           type="button"
                           disabled={sending || !hasEnoughPoints}
                           onClick={() => void handleSubmit(sample)}
-                          className="group text-start rounded-2xl border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 bg-white dark:bg-[#13201b] hover:border-[#0f6b4f] dark:hover:border-[#c9a44c] px-4 py-3 text-xs sm:text-[13px] font-medium leading-relaxed transition-all disabled:opacity-50 flex items-start justify-between gap-2.5 shadow-2xs"
+                          className="group text-start rounded-2xl crystal-card border border-white/90 dark:border-white/12 hover:border-[#6C1530]/45 dark:hover:border-[#FFB2BF]/45 px-4 py-3 text-xs sm:text-[13px] font-medium leading-relaxed transition-all disabled:opacity-50 flex items-start justify-between gap-2.5 shadow-[0_8px_24px_rgba(108,21,48,0.06)]"
                         >
-                          <span className="text-[#17211d] dark:text-[#ede7da]">{sample}</span>
+                          <span className="text-[#1C1B1C] dark:text-[#E6E1E2]">{sample}</span>
                           {isAr ? (
-                            <ArrowLeft className="w-4 h-4 text-[#c9a44c] shrink-0 mt-0.5 transition-transform group-hover:-translate-x-0.5" />
+                            <ArrowLeft className="w-4 h-4 text-[#276866] dark:text-[#93D2CF] shrink-0 mt-0.5 transition-transform group-hover:-translate-x-0.5" />
                           ) : (
-                            <ArrowRight className="w-4 h-4 text-[#c9a44c] shrink-0 mt-0.5 transition-transform group-hover:translate-x-0.5" />
+                            <ArrowRight className="w-4 h-4 text-[#276866] dark:text-[#93D2CF] shrink-0 mt-0.5 transition-transform group-hover:translate-x-0.5" />
                           )}
                         </button>
                       ))}
@@ -964,7 +972,7 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
                       <button
                         type="button"
                         onClick={() => setViewMode('support')}
-                        className="w-full text-start rounded-2xl border border-[#c9a44c]/45 bg-[#c9a44c]/12 hover:bg-[#c9a44c]/20 px-4 py-3 text-xs font-bold text-[#0f6b4f] dark:text-[#e6c773] flex items-center justify-between gap-2 transition-colors"
+                        className="w-full text-start rounded-2xl bg-[#AEEEEB]/80 dark:bg-[#00504E]/80 border border-[#276866]/20 dark:border-[#93D2CF]/20 hover:brightness-95 px-4 py-3 text-xs font-bold text-[#2E6E6C] dark:text-[#93D2CF] flex items-center justify-between gap-2 transition-all"
                       >
                         <span className="flex items-center gap-2.5">
                           <LifeBuoy className="w-4 h-4 shrink-0" />
@@ -987,7 +995,7 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
                 if (msg.role === 'user') {
                   return (
                     <div key={msg.id} className="flex justify-end">
-                      <div className="max-w-[85%] rounded-2xl rounded-ee-sm px-4 py-3 text-xs sm:text-sm leading-relaxed whitespace-pre-wrap bg-[#0f6b4f] text-white shadow-xs">
+                      <div className="max-w-[85%] rounded-2xl rounded-ee-sm px-4 py-3 text-xs sm:text-sm leading-relaxed whitespace-pre-wrap bg-[#6C1530] dark:bg-[#8A2D46] text-white shadow-sm">
                         {msg.text}
                       </div>
                     </div>
@@ -1004,17 +1012,17 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
                       altText={isAr ? 'مساعد نور' : 'Nour Assistant'}
                     />
                     <div className="flex-1 min-w-0 flex flex-col items-start gap-2">
-                      <div className="max-w-[95%] rounded-2xl rounded-ss-sm px-4 py-3.5 text-xs sm:text-sm leading-[1.75] whitespace-pre-wrap bg-white dark:bg-[#13221c] border border-[#0f6b4f]/15 dark:border-[#c9a44c]/25 text-[#17211d] dark:text-[#ede7da] shadow-2xs">
+                      <div className="max-w-[95%] rounded-2xl rounded-ss-sm px-4 py-3.5 text-xs sm:text-sm leading-[1.75] whitespace-pre-wrap bg-white/88 dark:bg-[#1C1B1C]/90 backdrop-blur-xl border border-white/90 dark:border-white/12 text-[#1C1B1C] dark:text-[#E6E1E2] shadow-[0_10px_28px_rgba(108,21,48,0.08)]">
                         <div>{renderMessageTextWithLinks(parsed.cleanText)}</div>
 
-                        <div className="mt-2.5 pt-2 border-t border-[#0f6b4f]/10 dark:border-[#c9a44c]/15 flex items-center justify-between gap-2">
-                          <span className="text-[10px] font-medium text-[#5c6862] dark:text-[#98a69f]">
+                        <div className="mt-2.5 pt-2 border-t border-[#DBC0C3]/35 dark:border-white/10 flex items-center justify-between gap-2">
+                          <span className="text-[10px] font-medium text-[#554245] dark:text-[#DBC0C3]">
                             {isAr ? 'رفيق نور' : 'Nour Companion'}
                           </span>
                           <button
                             type="button"
                             onClick={() => void handleCopyMessage(msg.id, parsed.cleanText)}
-                            className="inline-flex items-center gap-1 text-[11px] font-bold text-[#0f6b4f] dark:text-[#c9a44c] hover:opacity-80 transition-opacity"
+                            className="inline-flex items-center gap-1 text-[11px] font-bold text-[#6C1530] dark:text-[#FFB2BF] hover:opacity-80 transition-opacity"
                           >
                             {isCopied ? (
                               <>
@@ -1037,9 +1045,9 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
                             <button
                               type="button"
                               onClick={() => setViewMode('support')}
-                              className="min-h-[38px] px-3.5 rounded-full bg-[#0f6b4f] text-white text-xs font-bold flex items-center gap-1.5 hover:bg-[#0a4e39] shadow-xs whitespace-nowrap"
+                              className="min-h-[38px] px-3.5 rounded-full bg-[#276866] dark:bg-[#93D2CF] text-white dark:text-[#003736] text-xs font-bold flex items-center gap-1.5 hover:brightness-105 shadow-xs whitespace-nowrap"
                             >
-                              <LifeBuoy className="w-3.5 h-3.5 text-[#c9a44c]" />
+                              <LifeBuoy className="w-3.5 h-3.5" />
                               <span>{isAr ? 'تقديم طلب دعم الآن' : 'Submit Support Request'}</span>
                             </button>
                           )}
@@ -1055,7 +1063,7 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
                                 key={navPath}
                                 type="button"
                                 onClick={() => handleRouteClick(navPath)}
-                                className="min-h-[38px] px-3.5 rounded-full border border-[#0f6b4f]/30 bg-[#0f6b4f]/10 text-[#0f6b4f] dark:text-[#c9a44c] text-xs font-bold flex items-center gap-1.5 hover:bg-[#0f6b4f]/18 whitespace-nowrap"
+                                className="min-h-[38px] px-3.5 rounded-full border border-[#276866]/20 dark:border-[#93D2CF]/20 bg-[#AEEEEB]/75 dark:bg-[#00504E]/80 text-[#2E6E6C] dark:text-[#93D2CF] text-xs font-bold flex items-center gap-1.5 hover:brightness-95 whitespace-nowrap"
                               >
                                 <ExternalLink className="w-3 h-3 shrink-0" />
                                 <span>{label}</span>
@@ -1075,7 +1083,7 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
                     size="sm"
                     altText={isAr ? 'مساعد نور' : 'Nour Assistant'}
                   />
-                  <div className="rounded-2xl rounded-ss-sm px-4 py-3 bg-white dark:bg-[#13221c] border border-[#0f6b4f]/15 dark:border-[#c9a44c]/25 text-xs flex items-center gap-2.5 text-[#0f6b4f] dark:text-[#c9a44c] shadow-2xs">
+                  <div className="rounded-2xl rounded-ss-sm px-4 py-3 bg-white/88 dark:bg-[#1C1B1C]/90 backdrop-blur-xl border border-white/90 dark:border-white/12 text-xs flex items-center gap-2.5 text-[#6C1530] dark:text-[#FFB2BF] shadow-xs">
                     <Loader2 className="w-4 h-4 animate-spin shrink-0" />
                     <span className="font-semibold">
                       {isAr ? 'يصيغ رفيق نور الإجابة...' : 'Nour Companion is composing a reply...'}
@@ -1085,7 +1093,7 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
               )}
 
               {errorMsg && (
-                <div className="rounded-2xl border border-red-500/35 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-700 dark:text-red-300 flex items-start gap-2">
+                <div className="rounded-2xl border border-[#BA1A1A]/35 bg-[#FFDAD6]/65 dark:bg-[#93000A]/30 px-3.5 py-2.5 text-xs text-[#93000A] dark:text-[#FFB4AB] flex items-start gap-2">
                   <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
                   <span>{errorMsg}</span>
                 </div>
@@ -1094,17 +1102,17 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
               <div ref={listEndRef} />
             </div>
 
-            {/* Upgraded Composer Bar */}
+            {/* Crystal Floating Pill Composer Bar */}
             <form
               onSubmit={(e) => {
                 e.preventDefault();
                 void handleSubmit();
               }}
-              className="p-3 sm:p-4 bg-[#f7f3ea] dark:bg-[#0b1411] border-t border-[#0f6b4f]/15 shrink-0 space-y-2"
+              className="relative z-10 p-3 sm:p-4 bg-white/82 dark:bg-[#1C1B1C]/86 backdrop-blur-2xl border-t border-[#DBC0C3]/40 dark:border-white/10 shrink-0"
             >
-              <div className="flex items-end gap-2">
+              <div className="flex items-end gap-2 bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/55 dark:border-white/12 rounded-[26px] p-1.5 ps-3">
                 <textarea
-                  rows={2}
+                  rows={1}
                   maxLength={1200}
                   value={input}
                   onChange={(e) => setInput(e.target.value)}
@@ -1124,18 +1132,18 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
                       ? `نفد الرصيد — ${cooldownLabel} (١٠ نقاط كحد أقصى)`
                       : `Points exhausted — ${cooldownLabel} (10 pts max)`
                   }
-                  className="flex-1 px-3.5 py-2.5 rounded-2xl bg-white dark:bg-[#13201b] border border-[#0f6b4f]/20 text-xs sm:text-sm focus:outline-none focus:border-[#0f6b4f] resize-none disabled:opacity-60"
+                  className="flex-1 py-2 bg-transparent text-xs sm:text-sm text-[#1C1B1C] dark:text-[#E6E1E2] placeholder:text-[#887275] focus:outline-none resize-none disabled:opacity-60 min-h-[40px] max-h-28"
                 />
                 <button
                   type="submit"
                   disabled={sending || !hasEnoughPoints || input.trim().length < 2}
                   aria-label={isAr ? 'إرسال' : 'Send'}
-                  className="min-h-[46px] px-4 sm:px-5 rounded-2xl bg-[#0f6b4f] text-white text-xs font-bold flex items-center gap-1.5 hover:bg-[#0a4e39] disabled:opacity-50 shrink-0 shadow-xs whitespace-nowrap transition-colors"
+                  className="min-h-[42px] px-4 sm:px-5 rounded-full bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29] text-xs font-bold flex items-center gap-1.5 hover:brightness-105 disabled:opacity-50 shrink-0 shadow-xs whitespace-nowrap transition-all"
                 >
                   {sending ? (
                     <Loader2 className="w-4 h-4 animate-spin" />
                   ) : (
-                    <Send className="w-4 h-4 text-[#c9a44c]" />
+                    <Send className="w-4 h-4" />
                   )}
                   <span>{isAr ? 'إرسال (-٢)' : 'Send (-2)'}</span>
                 </button>

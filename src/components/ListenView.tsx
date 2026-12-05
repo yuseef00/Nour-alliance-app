@@ -57,6 +57,7 @@ import {
 import { applyReciterDocumentMeta, applyRouteDocumentMeta } from '../utils/seoRoutes';
 import { readUserScoped, writeUserScoped } from '../utils/userStorage';
 import { ReciterAvatar } from './ReciterAvatar';
+import crystalBackdropImg from '../assets/images/crystal_player_backdrop_1796480054499.jpg';
 
 interface ListenViewProps {
   uid: string;
@@ -636,6 +637,19 @@ export const ListenView: React.FC<ListenViewProps> = ({
     }
   };
 
+  const crystalBackdropLayer = (
+    <div className="fixed inset-0 -z-10 pointer-events-none overflow-hidden" aria-hidden="true">
+      <img
+        src={crystalBackdropImg}
+        alt=""
+        className="w-full h-full object-cover opacity-30 dark:opacity-20 blur-md scale-105"
+      />
+      <div className="absolute inset-0 bg-[#FDF8F9]/75 dark:bg-[#141314]/84 backdrop-blur-[2px]" />
+      <div className="absolute -top-24 -end-20 w-72 h-72 rounded-full bg-[#6C1530]/12 dark:bg-[#FFB2BF]/10 blur-3xl" />
+      <div className="absolute bottom-12 -start-20 w-72 h-72 rounded-full bg-[#276866]/14 dark:bg-[#93D2CF]/10 blur-3xl" />
+    </div>
+  );
+
   // Unified Single Reciter Profile View
   if (enteredProfile && selectedReciter && selectedMoshaf) {
     const isFav = favReciterSet.has(selectedReciter.id);
@@ -649,15 +663,17 @@ export const ListenView: React.FC<ListenViewProps> = ({
         : readUserScoped<number>(uid, `reciter_last_${selectedReciter.id}`, 0);
 
     return (
-      <div className="space-y-5">
-        <div className="rounded-3xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/25 p-5 sm:p-6 space-y-5">
+      <div className="relative isolate space-y-5 pb-4">
+        {crystalBackdropLayer}
+
+        <div className="rounded-[28px] bg-white/85 dark:bg-[#1C1B1C]/86 backdrop-blur-xl border border-white/90 dark:border-white/12 shadow-[0_20px_50px_-12px_rgba(108,21,48,0.12)] dark:shadow-[0_20px_50px_-12px_rgba(0,0,0,0.5)] p-5 sm:p-6 space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <button
               type="button"
               onClick={() => setEnteredProfile(false)}
-              className="min-h-[44px] px-4 rounded-full border border-[#0f6b4f]/25 text-xs font-bold flex items-center gap-2 hover:bg-[#0f6b4f]/10 transition-colors whitespace-nowrap"
+              className="min-h-[44px] px-4 rounded-full bg-white/85 dark:bg-[#2B292B]/90 border border-[#DBC0C3]/70 dark:border-[#554245]/70 text-[#1C1B1C] dark:text-[#E6E1E2] text-xs font-bold flex items-center gap-2 hover:border-[#6C1530] dark:hover:border-[#FFB2BF] transition-colors whitespace-nowrap"
             >
-              {lang === 'ar' ? <ArrowRight className="w-4 h-4" /> : <ArrowLeft className="w-4 h-4" />}
+              {lang === 'ar' ? <ArrowRight className="w-4 h-4 text-[#6C1530] dark:text-[#FFB2BF]" /> : <ArrowLeft className="w-4 h-4 text-[#6C1530] dark:text-[#FFB2BF]" />}
               <span>{lang === 'ar' ? 'جميع القراء' : 'All Reciters'}</span>
             </button>
 
@@ -666,7 +682,7 @@ export const ListenView: React.FC<ListenViewProps> = ({
                 <button
                   type="button"
                   onClick={() => handlePlaySurahWithQueue(selectedReciter, selectedMoshaf, reciterLastSurah, availableSurahIds)}
-                  className="min-h-[44px] px-4 rounded-full bg-[#c9a44c] text-[#17211d] text-xs font-bold flex items-center gap-1.5 whitespace-nowrap"
+                  className="min-h-[44px] px-4 rounded-full bg-[#AEEEEB]/85 dark:bg-[#00504E] text-[#2E6E6C] dark:text-[#93D2CF] border border-[#276866]/20 dark:border-[#93D2CF]/25 text-xs font-bold flex items-center gap-1.5 hover:brightness-95 transition-all whitespace-nowrap"
                 >
                   <Play className="w-3.5 h-3.5 fill-current" />
                   <span>{lang === 'ar' ? 'متابعة آخر استماع' : 'Resume Last Position'}</span>
@@ -677,20 +693,20 @@ export const ListenView: React.FC<ListenViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setPlayAllMenuOpen((v) => !v)}
-                  className="min-h-[44px] px-4 rounded-full bg-[#0f6b4f] text-white text-xs font-bold flex items-center gap-1.5 hover:bg-[#0a4e39] whitespace-nowrap"
+                  className="min-h-[44px] px-4 rounded-full bg-[#6C1530] hover:bg-[#8A2D46] text-white dark:bg-[#FFB2BF] dark:hover:bg-[#FFA8B9] dark:text-[#620C29] text-xs font-bold flex items-center gap-1.5 shadow-[0_10px_24px_-6px_rgba(108,21,48,0.34)] dark:shadow-[0_10px_24px_-6px_rgba(255,178,191,0.22)] transition-all whitespace-nowrap"
                 >
                   <ListMusic className="w-4 h-4" />
                   <span>{lang === 'ar' ? 'تشغيل جميع السور' : 'Play All Surahs'}</span>
                 </button>
                 {playAllMenuOpen && (
-                  <div className="absolute end-0 top-12 z-30 w-56 rounded-2xl crystal-card border border-[#0f6b4f]/20 shadow-xl p-1.5 space-y-1">
+                  <div className="absolute end-0 top-12 z-30 w-56 rounded-2xl bg-white/95 dark:bg-[#201F20]/96 backdrop-blur-2xl border border-[#DBC0C3]/65 dark:border-white/15 shadow-2xl p-1.5 space-y-1">
                     <button
                       type="button"
                       onClick={() => {
                         setPlayAllMenuOpen(false);
                         handlePlaySurahWithQueue(selectedReciter, selectedMoshaf, availableSurahIds[0] || 1, availableSurahIds);
                       }}
-                      className="w-full min-h-[40px] px-3 rounded-xl text-start text-xs font-semibold hover:bg-[#0f6b4f]/10"
+                      className="w-full min-h-[40px] px-3 rounded-xl text-start text-xs font-semibold text-[#1C1B1C] dark:text-[#E6E1E2] hover:bg-[#F8DCDF]/60 dark:hover:bg-[#8A2D46]/30 transition-colors"
                     >
                       {lang === 'ar' ? 'من البداية' : 'From Beginning'}
                     </button>
@@ -701,7 +717,7 @@ export const ListenView: React.FC<ListenViewProps> = ({
                           setPlayAllMenuOpen(false);
                           handlePlaySurahWithQueue(selectedReciter, selectedMoshaf, reciterLastSurah, availableSurahIds);
                         }}
-                        className="w-full min-h-[40px] px-3 rounded-xl text-start text-xs font-semibold hover:bg-[#0f6b4f]/10"
+                        className="w-full min-h-[40px] px-3 rounded-xl text-start text-xs font-semibold text-[#1C1B1C] dark:text-[#E6E1E2] hover:bg-[#F8DCDF]/60 dark:hover:bg-[#8A2D46]/30 transition-colors"
                       >
                         {lang === 'ar' ? 'متابعة من آخر موضع' : 'From Last Position'}
                       </button>
@@ -715,7 +731,7 @@ export const ListenView: React.FC<ListenViewProps> = ({
                           handlePlaySurahWithQueue(selectedReciter, selectedMoshaf, savedOfflineSurahs[0], savedOfflineSurahs);
                         }
                       }}
-                      className="w-full min-h-[40px] px-3 rounded-xl text-start text-xs font-semibold hover:bg-[#0f6b4f]/10 disabled:opacity-40"
+                      className="w-full min-h-[40px] px-3 rounded-xl text-start text-xs font-semibold text-[#1C1B1C] dark:text-[#E6E1E2] hover:bg-[#F8DCDF]/60 dark:hover:bg-[#8A2D46]/30 disabled:opacity-40 transition-colors"
                     >
                       {lang === 'ar'
                         ? `السور المحفوظة فقط (${formatNumber(savedOfflineSurahs.length, lang)})`
@@ -730,24 +746,24 @@ export const ListenView: React.FC<ListenViewProps> = ({
                 onClick={() => toggleFavoriteReciter(selectedReciter.id)}
                 className={`min-h-[44px] px-4 rounded-full border text-xs font-bold flex items-center gap-2 transition-colors whitespace-nowrap ${
                   isFav
-                    ? 'bg-[#c9a44c]/20 border-[#c9a44c] text-[#7c5c16] dark:text-[#e6c46e]'
-                    : 'border-[#0f6b4f]/20 hover:border-[#c9a44c]'
+                    ? 'bg-[#F8DCDF]/75 dark:bg-[#8A2D46]/45 border-[#6C1530]/40 dark:border-[#FFB2BF]/50 text-[#6C1530] dark:text-[#FFB2BF]'
+                    : 'bg-white/80 dark:bg-[#2B292B]/85 border-[#DBC0C3]/70 dark:border-[#554245]/70 text-[#554245] dark:text-[#DBC0C3] hover:border-[#6C1530] dark:hover:border-[#FFB2BF]'
                 }`}
               >
-                <Star className={`w-4 h-4 ${isFav ? 'fill-[#c9a44c] text-[#c9a44c]' : ''}`} />
+                <Star className={`w-4 h-4 ${isFav ? 'fill-[#6C1530] text-[#6C1530] dark:fill-[#FFB2BF] dark:text-[#FFB2BF]' : ''}`} />
                 <span>{isFav ? (lang === 'ar' ? 'في المفضلة' : 'Favorited') : lang === 'ar' ? 'المفضلة' : 'Favorite'}</span>
               </button>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-4 pt-2 border-t border-[#0f6b4f]/10">
+          <div className="flex flex-wrap items-center justify-between gap-4 pt-3 border-t border-[#DBC0C3]/45 dark:border-[#554245]/45">
             <div className="flex items-center gap-4 min-w-0">
               <ReciterAvatar name={selectedReciter.name} reciterId={selectedReciter.id} size="xl" active />
               <div className="min-w-0 space-y-1">
-                <h1 className="text-xl sm:text-2xl font-bold text-[#0f6b4f] dark:text-[#c9a44c] truncate">
+                <h1 className="font-quran text-2xl sm:text-3xl font-bold text-[#6C1530] dark:text-[#FFB2BF] truncate">
                   {selectedReciter.name}
                 </h1>
-                <p className="text-xs text-[#5c6862] dark:text-[#98a69f]">
+                <p className="text-xs font-medium text-[#554245] dark:text-[#DBC0C3]">
                   {selectedMoshaf.name} · {getRecitationTypeLabel(selectedMoshaf, lang)} · {formatNumber(availableSurahIds.length, lang)} {copy.surah}
                 </p>
                 {selectedReciter.moshaf.length > 1 && (
@@ -755,7 +771,7 @@ export const ListenView: React.FC<ListenViewProps> = ({
                     value={selectedMoshafIdx}
                     onChange={(e) => setSelectedMoshafIdx(Number(e.target.value))}
                     aria-label={lang === 'ar' ? 'اختر الرواية' : 'Select Riwaya'}
-                    className="mt-1 min-h-[40px] px-3 rounded-full bg-[#f7f3ea] dark:bg-[#0b1411] border border-[#0f6b4f]/20 text-xs font-semibold"
+                    className="mt-1 min-h-[40px] px-3.5 rounded-full bg-[#F1EDEE]/90 dark:bg-[#141314]/85 border border-[#DBC0C3]/70 dark:border-[#554245]/70 text-xs font-semibold text-[#1C1B1C] dark:text-[#E6E1E2] focus:outline-none focus:border-[#6C1530] dark:focus:border-[#FFB2BF]"
                   >
                     {selectedReciter.moshaf.map((m, idx) => (
                       <option key={m.id} value={idx}>
@@ -767,12 +783,14 @@ export const ListenView: React.FC<ListenViewProps> = ({
               </div>
             </div>
 
-            <div className="flex p-1 rounded-full bg-[#f7f3ea] dark:bg-[#0b1411] border border-[#0f6b4f]/15">
+            <div className="flex p-1 rounded-full bg-[#F1EDEE]/90 dark:bg-[#141314]/85 border border-[#DBC0C3]/55 dark:border-[#554245]/60">
               <button
                 type="button"
                 onClick={() => setProfileSection('surahs')}
-                className={`min-h-[40px] px-4 rounded-full text-xs font-bold transition-colors whitespace-nowrap ${
-                  profileSection === 'surahs' ? 'bg-[#0f6b4f] text-white' : 'text-[#5c6862] dark:text-[#98a69f]'
+                className={`min-h-[40px] px-4 rounded-full text-xs font-bold transition-all whitespace-nowrap ${
+                  profileSection === 'surahs'
+                    ? 'bg-[#6C1530] text-white dark:bg-[#FFB2BF] dark:text-[#620C29] shadow-xs'
+                    : 'text-[#554245] dark:text-[#DBC0C3]'
                 }`}
               >
                 {lang === 'ar' ? `السور الكاملة (${formatNumber(availableSurahIds.length, lang)})` : `Full Surahs (${availableSurahIds.length})`}
@@ -780,8 +798,10 @@ export const ListenView: React.FC<ListenViewProps> = ({
               <button
                 type="button"
                 onClick={() => setProfileSection('ayahs')}
-                className={`min-h-[40px] px-4 rounded-full text-xs font-bold transition-colors whitespace-nowrap ${
-                  profileSection === 'ayahs' ? 'bg-[#0f6b4f] text-white' : 'text-[#5c6862] dark:text-[#98a69f]'
+                className={`min-h-[40px] px-4 rounded-full text-xs font-bold transition-all whitespace-nowrap ${
+                  profileSection === 'ayahs'
+                    ? 'bg-[#6C1530] text-white dark:bg-[#FFB2BF] dark:text-[#620C29] shadow-xs'
+                    : 'text-[#554245] dark:text-[#DBC0C3]'
                 }`}
               >
                 {lang === 'ar' ? 'الآيات المقروءة' : 'Recited Verses'}
@@ -792,23 +812,23 @@ export const ListenView: React.FC<ListenViewProps> = ({
 
         {/* Section A: Full Surahs inside Unified Reciter Profile */}
         {profileSection === 'surahs' ? (
-          <div className="rounded-3xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-5 space-y-4">
-            <div className="flex flex-wrap items-center gap-2">
+          <div className="rounded-[28px] bg-white/85 dark:bg-[#1C1B1C]/86 backdrop-blur-xl border border-white/90 dark:border-white/12 shadow-[0_20px_50px_-12px_rgba(108,21,48,0.12)] dark:shadow-[0_20px_50px_-12px_rgba(0,0,0,0.5)] p-5 space-y-4">
+            <div className="flex flex-wrap items-center gap-2.5">
               <div className="relative flex-1 min-w-[200px]">
-                <Search className="w-3.5 h-3.5 text-[#5c6862] absolute top-1/2 -translate-y-1/2 start-3 pointer-events-none" />
+                <Search className="w-4 h-4 text-[#554245] dark:text-[#DBC0C3] absolute top-1/2 -translate-y-1/2 start-3.5 pointer-events-none" />
                 <input
                   type="text"
                   value={surahQuery}
                   onChange={(e) => setSurahQuery(e.target.value)}
                   placeholder={lang === 'ar' ? 'ابحث في سور القارئ بالاسم أو الرقم...' : 'Filter surahs...'}
-                  className="w-full min-h-[44px] ps-9 pe-8 rounded-full bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/20 text-xs focus:outline-none focus:border-[#0f6b4f]"
+                  className="w-full min-h-[44px] ps-10 pe-9 rounded-full bg-white/90 dark:bg-[#141314]/85 border border-[#DBC0C3]/65 dark:border-[#554245]/75 text-xs text-[#1C1B1C] dark:text-[#E6E1E2] placeholder:text-[#554245]/75 dark:placeholder:text-[#DBC0C3]/65 focus:outline-none focus:border-[#6C1530] dark:focus:border-[#FFB2BF]"
                 />
                 {surahQuery && (
                   <button
                     type="button"
                     onClick={() => setSurahQuery('')}
                     aria-label={lang === 'ar' ? 'مسح البحث' : 'Clear search'}
-                    className="w-8 h-8 rounded-full flex items-center justify-center absolute top-1/2 -translate-y-1/2 end-1.5 text-[#5c6862]"
+                    className="w-8 h-8 rounded-full flex items-center justify-center absolute top-1/2 -translate-y-1/2 end-1.5 text-[#554245] dark:text-[#DBC0C3] hover:bg-[#F8DCDF]/60 dark:hover:bg-white/10"
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
@@ -817,10 +837,10 @@ export const ListenView: React.FC<ListenViewProps> = ({
               <button
                 type="button"
                 onClick={() => setOfflineSurahsOnly((v) => !v)}
-                className={`min-h-[44px] px-4 rounded-full border text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap ${
+                className={`min-h-[44px] px-4 rounded-full border text-xs font-bold flex items-center gap-1.5 transition-all whitespace-nowrap ${
                   offlineSurahsOnly
-                    ? 'bg-[#0f6b4f] border-[#0f6b4f] text-white'
-                    : 'bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border-[#0f6b4f]/20'
+                    ? 'bg-[#276866] border-[#276866] text-white dark:bg-[#93D2CF] dark:border-[#93D2CF] dark:text-[#003736]'
+                    : 'bg-white/85 dark:bg-[#201F20]/90 border-[#DBC0C3]/70 dark:border-[#554245]/70 text-[#554245] dark:text-[#DBC0C3]'
                 }`}
               >
                 <Download className="w-3.5 h-3.5" />
@@ -828,7 +848,7 @@ export const ListenView: React.FC<ListenViewProps> = ({
               </button>
             </div>
 
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
               {QUICK_SURAH_JUMPS.map((item) => {
                 const label = lang === 'ar' ? item.ar : item.en;
                 const active = surahQuery === label;
@@ -837,10 +857,10 @@ export const ListenView: React.FC<ListenViewProps> = ({
                     key={item.id}
                     type="button"
                     onClick={() => setSurahQuery((p) => (p === label ? '' : label))}
-                    className={`min-h-[36px] px-3 py-1 rounded-full text-xs font-semibold border whitespace-nowrap shrink-0 ${
+                    className={`min-h-[38px] px-3.5 py-1 rounded-full text-xs font-semibold border whitespace-nowrap shrink-0 transition-all ${
                       active
-                        ? 'bg-[#0f6b4f] border-[#0f6b4f] text-white'
-                        : 'bg-[#f7f3ea]/75 dark:bg-[#0b1411]/75 border-[#0f6b4f]/15'
+                        ? 'bg-[#6C1530] border-[#6C1530] text-white dark:bg-[#FFB2BF] dark:border-[#FFB2BF] dark:text-[#620C29]'
+                        : 'bg-white/80 dark:bg-[#201F20]/85 border-[#DBC0C3]/65 dark:border-[#554245]/65 text-[#554245] dark:text-[#DBC0C3] hover:border-[#6C1530]/45 dark:hover:border-[#FFB2BF]/45'
                     }`}
                   >
                     {label}
@@ -866,10 +886,10 @@ export const ListenView: React.FC<ListenViewProps> = ({
                 return (
                   <div
                     key={surahId}
-                    className={`rounded-2xl card-lift border p-3 space-y-1.5 transition-all ${
+                    className={`rounded-2xl card-lift backdrop-blur-lg border p-3 space-y-1.5 transition-all ${
                       isThisTrack
-                        ? 'border-[#0f6b4f] bg-[#0f6b4f]/12 ring-2 ring-[#0f6b4f]/25 dark:ring-[#c9a44c]/35'
-                        : 'border-[#0f6b4f]/12 bg-[#f7f3ea]/75 dark:bg-[#0b1411]/75 hover:border-[#0f6b4f]/35'
+                        ? 'border-[#6C1530]/45 dark:border-[#FFB2BF]/45 bg-[#F8DCDF]/45 dark:bg-[#8A2D46]/28 ring-2 ring-[#6C1530]/18 dark:ring-[#FFB2BF]/22'
+                        : 'border-white/90 dark:border-white/10 bg-white/88 dark:bg-[#201F20]/88 shadow-[0_10px_28px_-12px_rgba(108,21,48,0.10)] dark:shadow-[0_12px_28px_-12px_rgba(0,0,0,0.45)] hover:border-[#6C1530]/35 dark:hover:border-[#FFB2BF]/35'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
@@ -878,12 +898,12 @@ export const ListenView: React.FC<ListenViewProps> = ({
                         onClick={() => handlePlaySurahWithQueue(selectedReciter, selectedMoshaf, surahId, availableSurahIds)}
                         className="flex items-center gap-3 text-start flex-1 min-w-0 min-h-[44px]"
                       >
-                        <span className="w-10 h-10 rounded-full bg-[#0f6b4f] text-white flex items-center justify-center shrink-0">
-                          {isThisTrack && isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
+                        <span className="w-11 h-11 rounded-full bg-[#6C1530] hover:bg-[#8A2D46] text-white dark:bg-[#FFB2BF] dark:text-[#620C29] flex items-center justify-center shadow-[0_8px_20px_-6px_rgba(108,21,48,0.34)] shrink-0">
+                          {isThisTrack && isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 fill-current" />}
                         </span>
                         <div className="min-w-0">
-                          <p className="font-bold text-sm truncate">{title}</p>
-                          <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f] tabular-nums">
+                          <p className="font-bold text-sm text-[#1C1B1C] dark:text-[#E6E1E2] truncate">{title}</p>
+                          <p className="text-[11px] text-[#554245] dark:text-[#DBC0C3] tabular-nums">
                             {String(surahId).padStart(3, '0')}
                             {ch ? ` · ${formatNumber(ch.verses_count, lang)} ${copy.ayah}` : ''}
                           </p>
@@ -896,7 +916,7 @@ export const ListenView: React.FC<ListenViewProps> = ({
                           title={copy.downloaded}
                           aria-label={lang === 'ar' ? `حذف تنزيل ${title}` : `Remove ${title}`}
                           onClick={() => void removeOfflineAudio(url)}
-                          className="w-11 h-11 rounded-full flex items-center justify-center bg-[#0f6b4f]/15 text-[#0f6b4f] dark:text-[#c9a44c] shrink-0"
+                          className="w-11 h-11 rounded-full flex items-center justify-center bg-[#AEEEEB]/75 dark:bg-[#00504E] text-[#2E6E6C] dark:text-[#93D2CF] shrink-0"
                         >
                           <Check className="w-4 h-4" />
                         </button>
@@ -907,10 +927,10 @@ export const ListenView: React.FC<ListenViewProps> = ({
                           aria-label={lang === 'ar' ? `تنزيل ${title}` : `Download ${title}`}
                           disabled={typeof dlPct === 'number'}
                           onClick={() => void handleDownloadSurah(url, title, surahId)}
-                          className="min-w-[44px] h-11 px-2 rounded-full flex items-center justify-center gap-1 text-[#5c6862] hover:bg-[#0f6b4f]/10 hover:text-[#0f6b4f] shrink-0"
+                          className="min-w-[44px] h-11 px-2 rounded-full flex items-center justify-center gap-1 text-[#554245] dark:text-[#DBC0C3] hover:bg-[#F8DCDF]/60 dark:hover:bg-white/10 hover:text-[#6C1530] dark:hover:text-[#FFB2BF] shrink-0"
                         >
                           {typeof dlPct === 'number' ? (
-                            <span className="text-[11px] font-bold text-[#0f6b4f] dark:text-[#c9a44c] tabular-nums">
+                            <span className="text-[11px] font-bold text-[#6C1530] dark:text-[#FFB2BF] tabular-nums">
                               {dlPct}%
                             </span>
                           ) : (
@@ -922,10 +942,13 @@ export const ListenView: React.FC<ListenViewProps> = ({
 
                     {typeof dlPct === 'number' && (
                       <div className="space-y-1 pt-1">
-                        <div className="h-1.5 rounded-full bg-[#0f6b4f]/15 overflow-hidden">
-                          <div className="h-full bg-[#0f6b4f] dark:bg-[#c9a44c] transition-all" style={{ width: `${dlPct}%` }} />
-                        </div>
-                        <p className="text-[11px] text-[#0f6b4f] dark:text-[#c9a44c] font-semibold tabular-nums">
+                        <progress
+                          value={dlPct}
+                          max={100}
+                          aria-label={lang === 'ar' ? 'تقدم التنزيل' : 'Download progress'}
+                          className="crystal-download-progress w-full h-1.5 rounded-full overflow-hidden block"
+                        />
+                        <p className="text-[11px] text-[#6C1530] dark:text-[#FFB2BF] font-semibold tabular-nums">
                           {lang === 'ar' ? `جارٍ التنزيل: ${formatNumber(dlPct, lang)}%` : `Downloading: ${dlPct}%`}
                         </p>
                       </div>
@@ -935,7 +958,7 @@ export const ListenView: React.FC<ListenViewProps> = ({
                       <button
                         type="button"
                         onClick={() => void handleDownloadSurah(url, title, surahId)}
-                        className="text-[11px] font-semibold text-red-600 dark:text-red-400 underline"
+                        className="text-[11px] font-semibold text-[#BA1A1A] dark:text-[#FFB4AB] underline"
                       >
                         {dlErr}
                       </button>
@@ -947,14 +970,14 @@ export const ListenView: React.FC<ListenViewProps> = ({
           </div>
         ) : (
           /* Section B: Ayahs Recited by This Reciter */
-          <div className="rounded-3xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-5 space-y-4">
+          <div className="rounded-[28px] bg-white/85 dark:bg-[#1C1B1C]/86 backdrop-blur-xl border border-white/90 dark:border-white/12 shadow-[0_20px_50px_-12px_rgba(108,21,48,0.12)] dark:shadow-[0_20px_50px_-12px_rgba(0,0,0,0.5)] p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-2 flex-1">
                 <select
                   value={ayahSurahId}
                   onChange={(e) => setAyahSurahId(Number(e.target.value))}
                   aria-label={lang === 'ar' ? 'اختر السورة للآيات' : 'Select surah for verses'}
-                  className="min-h-[44px] px-4 rounded-full bg-[#f7f3ea] dark:bg-[#0b1411] border border-[#0f6b4f]/20 text-xs font-bold"
+                  className="min-h-[44px] px-4 rounded-full bg-white/90 dark:bg-[#141314]/85 border border-[#DBC0C3]/70 dark:border-[#554245]/75 text-xs font-bold text-[#1C1B1C] dark:text-[#E6E1E2] focus:outline-none focus:border-[#6C1530] dark:focus:border-[#FFB2BF]"
                 >
                   {availableSurahIds.map((id) => {
                     const ch = chapters.find((c) => c.id === id);
@@ -967,7 +990,7 @@ export const ListenView: React.FC<ListenViewProps> = ({
                 </select>
 
                 <div className="relative flex-1 min-w-[200px]">
-                  <Search className="w-3.5 h-3.5 text-[#5c6862] absolute top-1/2 -translate-y-1/2 start-3 pointer-events-none" />
+                  <Search className="w-4 h-4 text-[#554245] dark:text-[#DBC0C3] absolute top-1/2 -translate-y-1/2 start-3.5 pointer-events-none" />
                   <input
                     type="text"
                     value={ayahSearch}
@@ -975,12 +998,12 @@ export const ListenView: React.FC<ListenViewProps> = ({
                     placeholder={
                       lang === 'ar' ? 'ابحث عن رقم الآية أو كلماتها...' : 'Search verse number or words...'
                     }
-                    className="w-full min-h-[44px] ps-9 pe-4 rounded-full bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/20 text-xs focus:outline-none focus:border-[#0f6b4f]"
+                    className="w-full min-h-[44px] ps-10 pe-4 rounded-full bg-white/90 dark:bg-[#141314]/85 border border-[#DBC0C3]/65 dark:border-[#554245]/75 text-xs text-[#1C1B1C] dark:text-[#E6E1E2] placeholder:text-[#554245]/75 dark:placeholder:text-[#DBC0C3]/65 focus:outline-none focus:border-[#6C1530] dark:focus:border-[#FFB2BF]"
                   />
                 </div>
               </div>
 
-              <span className="text-xs font-semibold text-[#5c6862] dark:text-[#98a69f]">
+              <span className="text-xs font-semibold text-[#276866] dark:text-[#93D2CF]">
                 {matchedQdcId
                   ? lang === 'ar'
                     ? `تلاوة آية بآية بصوت ${selectedReciter.name}`
@@ -992,8 +1015,8 @@ export const ListenView: React.FC<ListenViewProps> = ({
             </div>
 
             {loadingAyahs ? (
-              <div className="py-16 flex flex-col items-center justify-center gap-3 text-xs text-[#5c6862] dark:text-[#98a69f]">
-                <Loader2 className="w-8 h-8 animate-spin text-[#0f6b4f] dark:text-[#c9a44c]" />
+              <div className="py-16 flex flex-col items-center justify-center gap-3 text-xs text-[#554245] dark:text-[#DBC0C3]">
+                <Loader2 className="w-8 h-8 animate-spin text-[#6C1530] dark:text-[#FFB2BF]" />
                 <span>{lang === 'ar' ? 'جارٍ تحميل آيات السورة...' : 'Loading verses...'}</span>
               </div>
             ) : (
@@ -1009,15 +1032,15 @@ export const ListenView: React.FC<ListenViewProps> = ({
                   return (
                     <div
                       key={v.verse_key}
-                      className={`rounded-2xl card-lift border p-4 space-y-3 transition-all ${
+                      className={`rounded-2xl card-lift backdrop-blur-lg border p-4 space-y-3 transition-all ${
                         isThisVerse
-                          ? 'border-[#0f6b4f] bg-[#0f6b4f]/10 ring-2 ring-[#0f6b4f]/25 dark:ring-[#c9a44c]/35'
-                          : 'border-[#0f6b4f]/12 bg-[#f7f3ea]/75 dark:bg-[#0b1411]/75'
+                          ? 'border-[#6C1530]/45 dark:border-[#FFB2BF]/45 bg-[#F8DCDF]/40 dark:bg-[#8A2D46]/25 ring-2 ring-[#6C1530]/18 dark:ring-[#FFB2BF]/22'
+                          : 'border-white/90 dark:border-white/10 bg-white/88 dark:bg-[#201F20]/88'
                       }`}
                     >
-                      <p className="font-quran text-xl sm:text-2xl leading-[2.1]">{v.text_uthmani}</p>
-                      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#0f6b4f]/10">
-                        <span className="text-xs font-bold text-[#0f6b4f] dark:text-[#c9a44c] tabular-nums">
+                      <p className="font-quran text-xl sm:text-2xl leading-[2.1] text-[#1C1B1C] dark:text-[#E6E1E2]">{v.text_uthmani}</p>
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#DBC0C3]/40 dark:border-[#554245]/40">
+                        <span className="text-xs font-bold text-[#6C1530] dark:text-[#FFB2BF] tabular-nums">
                           {activeChapter?.name_arabic || v.verse_key} · {copy.ayah}{' '}
                           {formatNumber(v.verse_number, lang)}
                         </span>
@@ -1026,7 +1049,7 @@ export const ListenView: React.FC<ListenViewProps> = ({
                           <button
                             type="button"
                             onClick={() => void handlePlayVerseInProfile(v)}
-                            className="min-h-[40px] px-3.5 rounded-full bg-[#0f6b4f] text-white text-xs font-semibold flex items-center gap-1.5 hover:bg-[#0a4e39]"
+                            className="min-h-[40px] px-4 rounded-full bg-[#6C1530] hover:bg-[#8A2D46] text-white dark:bg-[#FFB2BF] dark:hover:bg-[#FFA8B9] dark:text-[#620C29] text-xs font-bold flex items-center gap-1.5"
                           >
                             {isThisVerse && isPlaying ? (
                               <Pause className="w-3.5 h-3.5" />
@@ -1040,7 +1063,7 @@ export const ListenView: React.FC<ListenViewProps> = ({
                             <button
                               type="button"
                               onClick={() => void removeOfflineAudio(vUrl)}
-                              className="min-h-[40px] px-3.5 rounded-full bg-[#0f6b4f]/14 text-[#0f6b4f] dark:text-[#c9a44c] text-xs font-semibold flex items-center gap-1.5"
+                              className="min-h-[40px] px-3.5 rounded-full bg-[#AEEEEB]/80 dark:bg-[#00504E] text-[#2E6E6C] dark:text-[#93D2CF] text-xs font-bold flex items-center gap-1.5"
                             >
                               <Check className="w-3.5 h-3.5" />
                               <span>{lang === 'ar' ? 'في المكتبة' : 'In Library'}</span>
@@ -1050,12 +1073,12 @@ export const ListenView: React.FC<ListenViewProps> = ({
                               type="button"
                               disabled={typeof dlPct === 'number'}
                               onClick={() => void handleDownloadVerseInProfile(v)}
-                              className="min-h-[40px] px-3.5 rounded-full border border-[#0f6b4f]/25 text-xs font-semibold flex items-center gap-1.5 hover:bg-[#0f6b4f]/10"
+                              className="min-h-[40px] px-3.5 rounded-full border border-[#DBC0C3]/70 dark:border-[#554245]/75 bg-white/80 dark:bg-[#2B292B]/80 text-xs font-semibold text-[#1C1B1C] dark:text-[#E6E1E2] flex items-center gap-1.5 hover:border-[#6C1530] dark:hover:border-[#FFB2BF]"
                             >
                               {typeof dlPct === 'number' ? (
                                 <span>{dlPct}%</span>
                               ) : (
-                                <Download className="w-3.5 h-3.5 text-[#0f6b4f] dark:text-[#c9a44c]" />
+                                <Download className="w-3.5 h-3.5 text-[#6C1530] dark:text-[#FFB2BF]" />
                               )}
                               <span>{lang === 'ar' ? 'حفظ للمكتبة' : 'Save'}</span>
                             </button>
@@ -1066,7 +1089,7 @@ export const ListenView: React.FC<ListenViewProps> = ({
                               type="button"
                               onClick={() => onOpenMushafPage(v.page_number)}
                               aria-label={lang === 'ar' ? 'فتح في المصحف' : 'Open in Mushaf'}
-                              className="w-10 h-10 rounded-full border border-[#0f6b4f]/20 flex items-center justify-center hover:bg-[#0f6b4f]/10 text-[#0f6b4f] dark:text-[#c9a44c]"
+                              className="w-10 h-10 rounded-full border border-[#DBC0C3]/70 dark:border-[#554245]/75 bg-white/80 dark:bg-[#2B292B]/80 flex items-center justify-center hover:border-[#6C1530] dark:hover:border-[#FFB2BF] text-[#6C1530] dark:text-[#FFB2BF]"
                             >
                               <BookOpen className="w-4 h-4" />
                             </button>
@@ -1085,14 +1108,16 @@ export const ListenView: React.FC<ListenViewProps> = ({
   }
 
   return (
-    <div className="space-y-5">
-      {/* Page Title & Continue Listening Hero */}
+    <div className="relative isolate space-y-5 pb-4">
+      {crystalBackdropLayer}
+
+      {/* Page Title Hero */}
       <header className="flex flex-wrap items-end justify-between gap-3 px-1">
-        <div>
-          <h1 className="text-xl sm:text-2xl font-bold text-[#0f6b4f] dark:text-[#c9a44c]">
+        <div className="space-y-1">
+          <h1 className="font-quran text-2xl sm:text-3xl font-bold text-[#6C1530] dark:text-[#FFB2BF] leading-tight">
             {lang === 'ar' ? 'الاستماع إلى القرآن الكريم' : 'Listen to the Holy Quran'}
           </h1>
-          <p className="text-xs text-[#5c6862] dark:text-[#98a69f]">
+          <p className="text-xs sm:text-sm text-[#554245] dark:text-[#DBC0C3]">
             {lang === 'ar'
               ? 'اختر قارئك، ابحث بالاسم أو السورة أو الرواية، أو استمع للإذاعات المباشرة'
               : 'Browse reciters by name, surah, or riwaya, or tune into live Quran radio'}
@@ -1100,8 +1125,9 @@ export const ListenView: React.FC<ListenViewProps> = ({
         </div>
       </header>
 
+      {/* Continue Listening Crystal Card */}
       {lastListened && onResumeLastListened && (
-        <section className="rounded-3xl crystal-card card-lift border border-[#c9a44c]/40 p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
+        <section className="rounded-[28px] bg-white/85 dark:bg-[#1C1B1C]/86 backdrop-blur-xl border border-white/90 dark:border-white/12 shadow-[0_20px_50px_-12px_rgba(108,21,48,0.12)] dark:shadow-[0_20px_50px_-12px_rgba(0,0,0,0.5)] p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4 transition-transform duration-200 hover:-translate-y-0.5">
           <div className="flex items-center gap-3.5 min-w-0 flex-1">
             <ReciterAvatar
               name={lastListened.reciterName || lastListened.subtitle}
@@ -1110,12 +1136,14 @@ export const ListenView: React.FC<ListenViewProps> = ({
               active
             />
             <div className="min-w-0 space-y-0.5">
-              <p className="text-xs font-bold text-[#0f6b4f] dark:text-[#c9a44c] flex items-center gap-1.5">
+              <p className="text-[11px] font-bold text-[#276866] dark:text-[#93D2CF] flex items-center gap-1.5">
                 <Headphones className="w-3.5 h-3.5" />
                 <span>{lang === 'ar' ? 'تابع الاستماع' : 'Continue Listening'}</span>
               </p>
-              <h2 className="text-base font-bold truncate">{lastListened.title}</h2>
-              <p className="text-xs text-[#5c6862] dark:text-[#98a69f] truncate">
+              <h2 className="text-base sm:text-lg font-bold text-[#1C1B1C] dark:text-[#E6E1E2] truncate">
+                {lastListened.title}
+              </h2>
+              <p className="text-xs text-[#554245] dark:text-[#DBC0C3] truncate">
                 {lastListened.reciterName || lastListened.subtitle}
               </p>
             </div>
@@ -1125,7 +1153,7 @@ export const ListenView: React.FC<ListenViewProps> = ({
             <button
               type="button"
               onClick={() => onResumeLastListened(lastListened)}
-              className="min-h-[44px] px-5 rounded-full bg-[#0f6b4f] text-white text-xs font-bold flex items-center gap-2 hover:bg-[#0a4e39] whitespace-nowrap"
+              className="min-h-[44px] px-5 rounded-full bg-[#6C1530] hover:bg-[#8A2D46] text-white dark:bg-[#FFB2BF] dark:hover:bg-[#FFA8B9] dark:text-[#620C29] text-xs font-bold flex items-center gap-2 shadow-[0_12px_28px_-6px_rgba(108,21,48,0.35)] dark:shadow-[0_12px_28px_-6px_rgba(255,178,191,0.22)] active:scale-95 transition-all whitespace-nowrap"
             >
               <Play className="w-4 h-4 fill-current" />
               <span>{lang === 'ar' ? 'استئناف' : 'Resume'}</span>
@@ -1137,16 +1165,16 @@ export const ListenView: React.FC<ListenViewProps> = ({
       {audioError && onRetryAudio && (
         <div
           role="alert"
-          className="rounded-2xl bg-red-500/10 border border-red-500/30 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs"
+          className="rounded-2xl bg-[#FFDAD6]/85 dark:bg-[#93000A]/35 backdrop-blur-lg border border-[#BA1A1A]/30 dark:border-[#FFB4AB]/30 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs"
         >
-          <span className="flex items-center gap-2 text-red-700 dark:text-red-300 font-semibold">
+          <span className="flex items-center gap-2 text-[#93000A] dark:text-[#FFDAD6] font-semibold">
             <AlertCircle className="w-4 h-4 shrink-0" />
             <span>{audioError}</span>
           </span>
           <button
             type="button"
             onClick={onRetryAudio}
-            className="min-h-[38px] px-4 rounded-full bg-[#0f6b4f] text-white font-bold flex items-center gap-1.5"
+            className="min-h-[38px] px-4 rounded-full bg-[#6C1530] text-white dark:bg-[#FFB2BF] dark:text-[#620C29] font-bold flex items-center gap-1.5"
           >
             <RefreshCw className="w-3.5 h-3.5" />
             <span>{lang === 'ar' ? 'إعادة المحاولة' : 'Retry'}</span>
@@ -1154,15 +1182,17 @@ export const ListenView: React.FC<ListenViewProps> = ({
         </div>
       )}
 
-      {/* Main Search + Tabs + Collapsible Filter Panel */}
-      <div className="rounded-3xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-4 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2.5">
-          <div className="grid grid-cols-2 p-1 rounded-full bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/10 w-full sm:w-auto">
+      {/* Main Search + Tabs + Collapsible Filter Crystal Card */}
+      <div className="rounded-[28px] bg-white/85 dark:bg-[#1C1B1C]/86 backdrop-blur-xl border border-white/90 dark:border-white/12 shadow-[0_20px_50px_-12px_rgba(108,21,48,0.12)] dark:shadow-[0_20px_50px_-12px_rgba(0,0,0,0.5)] p-4 sm:p-5 space-y-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="grid grid-cols-2 p-1 rounded-full bg-[#F1EDEE]/90 dark:bg-[#141314]/85 border border-[#DBC0C3]/55 dark:border-[#554245]/60 w-full sm:w-auto">
             <button
               type="button"
               onClick={() => setSubTab('reciters')}
-              className={`min-h-[40px] px-4 rounded-full text-xs font-bold transition-colors whitespace-nowrap ${
-                subTab === 'reciters' ? 'bg-[#0f6b4f] text-white shadow-xs' : 'text-[#5c6862] dark:text-[#98a69f]'
+              className={`min-h-[42px] px-4 rounded-full text-xs font-bold transition-all whitespace-nowrap ${
+                subTab === 'reciters'
+                  ? 'bg-[#6C1530] text-white dark:bg-[#FFB2BF] dark:text-[#620C29] shadow-[0_6px_16px_-4px_rgba(108,21,48,0.35)]'
+                  : 'text-[#554245] dark:text-[#DBC0C3]'
               }`}
             >
               {copy.reciters}
@@ -1171,8 +1201,10 @@ export const ListenView: React.FC<ListenViewProps> = ({
             <button
               type="button"
               onClick={() => setSubTab('radios')}
-              className={`min-h-[40px] px-4 rounded-full text-xs font-bold transition-colors whitespace-nowrap ${
-                subTab === 'radios' ? 'bg-[#0f6b4f] text-white shadow-xs' : 'text-[#5c6862] dark:text-[#98a69f]'
+              className={`min-h-[42px] px-4 rounded-full text-xs font-bold transition-all whitespace-nowrap ${
+                subTab === 'radios'
+                  ? 'bg-[#6C1530] text-white dark:bg-[#FFB2BF] dark:text-[#620C29] shadow-[0_6px_16px_-4px_rgba(108,21,48,0.35)]'
+                  : 'text-[#554245] dark:text-[#DBC0C3]'
               }`}
             >
               {lang === 'ar' ? 'الإذاعات المباشرة' : copy.radios}
@@ -1182,7 +1214,7 @@ export const ListenView: React.FC<ListenViewProps> = ({
 
           <div className="flex items-center gap-2 flex-1 w-full sm:w-auto max-w-2xl">
             <div className="relative flex-1 min-w-0">
-              <Search className="w-4 h-4 text-[#5c6862] absolute top-1/2 -translate-y-1/2 start-3.5 pointer-events-none" />
+              <Search className="w-4 h-4 text-[#554245] dark:text-[#DBC0C3] absolute top-1/2 -translate-y-1/2 start-3.5 pointer-events-none" />
               <input
                 type="text"
                 value={searchInput}
@@ -1196,7 +1228,7 @@ export const ListenView: React.FC<ListenViewProps> = ({
                     ? 'ابحث عن اسم الإذاعة...'
                     : 'Search radio station...'
                 }
-                className="w-full min-h-[44px] ps-10 pe-9 rounded-full bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/20 text-xs focus:outline-none focus:border-[#0f6b4f]"
+                className="w-full min-h-[44px] ps-10 pe-9 rounded-full bg-white/92 dark:bg-[#141314]/85 border border-[#DBC0C3]/70 dark:border-[#554245]/75 text-xs text-[#1C1B1C] dark:text-[#E6E1E2] placeholder:text-[#554245]/75 dark:placeholder:text-[#DBC0C3]/65 focus:outline-none focus:border-[#6C1530] dark:focus:border-[#FFB2BF]"
               />
               {searchInput && (
                 <button
@@ -1206,7 +1238,7 @@ export const ListenView: React.FC<ListenViewProps> = ({
                     setSearchQuery('');
                   }}
                   aria-label={lang === 'ar' ? 'مسح البحث' : 'Clear search'}
-                  className="w-8 h-8 rounded-full flex items-center justify-center absolute top-1/2 -translate-y-1/2 end-1.5 text-[#5c6862] hover:bg-[#0f6b4f]/10"
+                  className="w-8 h-8 rounded-full flex items-center justify-center absolute top-1/2 -translate-y-1/2 end-1.5 text-[#554245] dark:text-[#DBC0C3] hover:bg-[#F8DCDF]/60 dark:hover:bg-white/10"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
@@ -1223,16 +1255,17 @@ export const ListenView: React.FC<ListenViewProps> = ({
                   type="button"
                   onClick={() => setFiltersOpen((o) => !o)}
                   aria-expanded={filtersOpen}
-                  className={`min-h-[44px] px-3.5 rounded-full border text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+                  aria-label={lang === 'ar' ? 'تصفية' : 'Filter'}
+                  className={`min-h-[44px] px-3.5 rounded-full border text-xs font-bold flex items-center gap-1.5 transition-all whitespace-nowrap shrink-0 ${
                     filtersOpen || activeFilterCount > 0
-                      ? 'bg-[#0f6b4f]/12 border-[#0f6b4f] text-[#0f6b4f] dark:text-[#c9a44c]'
-                      : 'bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border-[#0f6b4f]/20'
+                      ? 'bg-[#AEEEEB]/85 dark:bg-[#00504E] border-[#276866]/45 dark:border-[#93D2CF]/45 text-[#2E6E6C] dark:text-[#93D2CF]'
+                      : 'bg-white/90 dark:bg-[#2B292B]/90 border-[#DBC0C3]/70 dark:border-[#554245]/70 text-[#276866] dark:text-[#93D2CF] hover:border-[#6C1530]/45 dark:hover:border-[#FFB2BF]/45'
                   }`}
                 >
                   <SlidersHorizontal className="w-4 h-4" />
                   <span>{lang === 'ar' ? 'تصفية' : 'Filter'}</span>
                   {activeFilterCount > 0 && (
-                    <span className="w-5 h-5 rounded-full bg-[#0f6b4f] text-white text-[10px] font-bold flex items-center justify-center tabular-nums">
+                    <span className="w-5 h-5 rounded-full bg-[#6C1530] text-white dark:bg-[#FFB2BF] dark:text-[#620C29] text-[10px] font-bold flex items-center justify-center tabular-nums">
                       {formatNumber(activeFilterCount, lang)}
                     </span>
                   )}
@@ -1269,7 +1302,7 @@ export const ListenView: React.FC<ListenViewProps> = ({
                 }
               }}
               aria-label={lang === 'ar' ? 'تشغيل عشوائي' : 'Shuffle'}
-              className="w-11 h-11 sm:w-auto sm:px-3.5 rounded-full bg-[#c9a44c] text-[#17211d] text-xs font-bold flex items-center justify-center gap-1.5 hover:brightness-105 transition-all whitespace-nowrap disabled:opacity-50 shrink-0"
+              className="w-11 h-11 sm:w-auto sm:px-4 rounded-full bg-white/90 dark:bg-[#2B292B]/90 border border-[#DBC0C3]/70 dark:border-[#554245]/70 text-[#6C1530] dark:text-[#FFB2BF] text-xs font-bold flex items-center justify-center gap-1.5 hover:bg-[#F8DCDF]/60 dark:hover:bg-[#8A2D46]/35 active:scale-95 transition-all whitespace-nowrap disabled:opacity-50 shrink-0"
             >
               <Shuffle className="w-4 h-4" />
               <span className="hidden sm:inline">{lang === 'ar' ? 'عشوائي' : 'Shuffle'}</span>
@@ -1279,8 +1312,8 @@ export const ListenView: React.FC<ListenViewProps> = ({
 
         {/* Direct Surah Play Matches when user searches by Surah name */}
         {subTab === 'reciters' && matchingSurahs.length > 0 && (selectedReciter || reciters[0]) && (
-          <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[#0f6b4f]/10">
-            <span className="text-xs font-bold text-[#0f6b4f] dark:text-[#c9a44c]">
+          <div className="flex flex-wrap items-center gap-2 pt-2.5 border-t border-[#DBC0C3]/45 dark:border-[#554245]/45">
+            <span className="text-xs font-bold text-[#6C1530] dark:text-[#FFB2BF]">
               {lang === 'ar' ? 'تشغيل سريع للسورة:' : 'Quick Play Surah:'}
             </span>
             {matchingSurahs.map((ch) => {
@@ -1292,7 +1325,7 @@ export const ListenView: React.FC<ListenViewProps> = ({
                   key={ch.id}
                   type="button"
                   onClick={() => handlePlaySurahWithQueue(targetRec, targetMoshaf, ch.id)}
-                  className="min-h-[38px] px-3.5 rounded-full bg-[#0f6b4f] text-white text-xs font-semibold flex items-center gap-1.5 hover:bg-[#0a4e39] whitespace-nowrap"
+                  className="min-h-[38px] px-3.5 rounded-full bg-[#6C1530] hover:bg-[#8A2D46] text-white dark:bg-[#FFB2BF] dark:text-[#620C29] text-xs font-bold flex items-center gap-1.5 transition-all whitespace-nowrap"
                 >
                   <Play className="w-3 h-3 fill-current" />
                   <span>
@@ -1306,18 +1339,18 @@ export const ListenView: React.FC<ListenViewProps> = ({
 
         {/* Collapsible Filters Drawer for Reciters */}
         {filtersOpen && !loading && subTab === 'reciters' && (
-          <div className="pt-3 border-t border-[#0f6b4f]/10 space-y-3">
+          <div className="pt-3 border-t border-[#DBC0C3]/45 dark:border-[#554245]/45 space-y-3">
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={() => setFavRecitersOnly((v) => !v)}
-                className={`min-h-[40px] px-3.5 rounded-full border text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                className={`min-h-[40px] px-3.5 rounded-full border text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap ${
                   favRecitersOnly
-                    ? 'bg-[#c9a44c] border-[#c9a44c] text-[#17211d]'
-                    : 'bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border-[#0f6b4f]/20 hover:border-[#c9a44c]'
+                    ? 'bg-[#6C1530] border-[#6C1530] text-white dark:bg-[#FFB2BF] dark:border-[#FFB2BF] dark:text-[#620C29]'
+                    : 'bg-white/85 dark:bg-[#201F20]/85 border-[#DBC0C3]/70 dark:border-[#554245]/70 text-[#554245] dark:text-[#DBC0C3] hover:border-[#6C1530] dark:hover:border-[#FFB2BF]'
                 }`}
               >
-                <Star className={`w-3.5 h-3.5 ${favRecitersOnly ? 'fill-current' : 'text-[#c9a44c]'}`} />
+                <Star className={`w-3.5 h-3.5 ${favRecitersOnly ? 'fill-current' : 'text-[#6C1530] dark:text-[#FFB2BF]'}`} />
                 <span>
                   {lang === 'ar' ? 'المفضلون' : 'Favorites'} ({formatNumber(favoriteReciterIds.length, lang)})
                 </span>
@@ -1327,7 +1360,7 @@ export const ListenView: React.FC<ListenViewProps> = ({
                 value={riwayaFilter}
                 onChange={(e) => setRiwayaFilter(e.target.value)}
                 aria-label={lang === 'ar' ? 'تصفية حسب الرواية' : 'Filter by Riwaya'}
-                className="min-h-[40px] px-4 rounded-full bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/20 text-xs font-semibold flex-1 sm:flex-initial"
+                className="min-h-[40px] px-4 rounded-full bg-white/90 dark:bg-[#141314]/85 border border-[#DBC0C3]/70 dark:border-[#554245]/75 text-xs font-semibold text-[#1C1B1C] dark:text-[#E6E1E2] flex-1 sm:flex-initial focus:outline-none focus:border-[#6C1530] dark:focus:border-[#FFB2BF]"
               >
                 <option value="all">{copy.allRiwayat}</option>
                 {riwayaOptions.map((r) => (
@@ -1339,14 +1372,14 @@ export const ListenView: React.FC<ListenViewProps> = ({
             </div>
 
             {letterOptions.length > 0 && (
-              <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
                 <button
                   type="button"
                   onClick={() => setLetterFilter('all')}
                   className={`min-h-[36px] px-3 rounded-full text-xs font-bold shrink-0 transition-all whitespace-nowrap ${
                     letterFilter === 'all'
-                      ? 'bg-[#0f6b4f] text-white'
-                      : 'bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/15 text-[#5c6862] dark:text-[#98a69f]'
+                      ? 'bg-[#6C1530] text-white dark:bg-[#FFB2BF] dark:text-[#620C29]'
+                      : 'bg-white/85 dark:bg-[#201F20]/85 border border-[#DBC0C3]/65 dark:border-[#554245]/65 text-[#554245] dark:text-[#DBC0C3]'
                   }`}
                 >
                   {lang === 'ar' ? 'كل الحروف' : 'All'}
@@ -1360,8 +1393,8 @@ export const ListenView: React.FC<ListenViewProps> = ({
                       onClick={() => setLetterFilter((prev) => (prev === ltr ? 'all' : ltr))}
                       className={`min-w-[36px] h-9 px-2 rounded-full text-xs font-bold shrink-0 transition-all ${
                         active
-                          ? 'bg-[#0f6b4f] text-white'
-                          : 'bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/15 text-[#5c6862] dark:text-[#98a69f] hover:border-[#c9a44c]'
+                          ? 'bg-[#6C1530] text-white dark:bg-[#FFB2BF] dark:text-[#620C29]'
+                          : 'bg-white/85 dark:bg-[#201F20]/85 border border-[#DBC0C3]/65 dark:border-[#554245]/65 text-[#554245] dark:text-[#DBC0C3] hover:border-[#6C1530]/45 dark:hover:border-[#FFB2BF]/45'
                       }`}
                     >
                       {ltr}
@@ -1375,18 +1408,18 @@ export const ListenView: React.FC<ListenViewProps> = ({
 
         {/* Collapsible Filters Drawer for Radios */}
         {filtersOpen && !loading && subTab === 'radios' && (
-          <div className="pt-3 border-t border-[#0f6b4f]/10 space-y-2.5">
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+          <div className="pt-3 border-t border-[#DBC0C3]/45 dark:border-[#554245]/45 space-y-2.5">
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
               <button
                 type="button"
                 onClick={() => setFavRadiosOnly((v) => !v)}
-                className={`min-h-[38px] px-3.5 rounded-full border text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+                className={`min-h-[38px] px-3.5 rounded-full border text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
                   favRadiosOnly
-                    ? 'bg-[#c9a44c] border-[#c9a44c] text-[#17211d]'
-                    : 'bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border-[#0f6b4f]/20 hover:border-[#c9a44c]'
+                    ? 'bg-[#6C1530] border-[#6C1530] text-white dark:bg-[#FFB2BF] dark:border-[#FFB2BF] dark:text-[#620C29]'
+                    : 'bg-white/85 dark:bg-[#201F20]/85 border-[#DBC0C3]/70 dark:border-[#554245]/70 text-[#554245] dark:text-[#DBC0C3] hover:border-[#6C1530] dark:hover:border-[#FFB2BF]'
                 }`}
               >
-                <Heart className={`w-3.5 h-3.5 ${favRadiosOnly ? 'fill-current' : 'text-[#c9a44c]'}`} />
+                <Heart className={`w-3.5 h-3.5 ${favRadiosOnly ? 'fill-current' : 'text-[#6C1530] dark:text-[#FFB2BF]'}`} />
                 <span>
                   {lang === 'ar' ? 'المفضلة' : 'Favorites'} ({formatNumber(favoriteRadios.length, lang)})
                 </span>
@@ -1407,8 +1440,8 @@ export const ListenView: React.FC<ListenViewProps> = ({
                   onClick={() => setRadioCategory(cat.id)}
                   className={`min-h-[38px] px-3.5 rounded-full text-xs font-bold shrink-0 whitespace-nowrap transition-all ${
                     radioCategory === cat.id
-                      ? 'bg-[#0f6b4f] text-white'
-                      : 'bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/15 text-[#5c6862] dark:text-[#98a69f]'
+                      ? 'bg-[#6C1530] text-white dark:bg-[#FFB2BF] dark:text-[#620C29]'
+                      : 'bg-white/85 dark:bg-[#201F20]/85 border border-[#DBC0C3]/65 dark:border-[#554245]/65 text-[#554245] dark:text-[#DBC0C3]'
                   }`}
                 >
                   {cat.label}
@@ -1419,33 +1452,38 @@ export const ListenView: React.FC<ListenViewProps> = ({
         )}
       </div>
 
-      {/* Featured Reciters Quick Strip with Portraits */}
+      {/* Featured Reciters Quick Strip with Crystal Chips */}
       {!loading && !loadError && subTab === 'reciters' && featuredReciters.length > 0 && (
-        <div className="flex items-center gap-2.5 overflow-x-auto pb-1">
-          {featuredReciters.map((rec) => {
-            const active = selectedReciter?.id === rec.id;
-            return (
-              <button
-                key={rec.id}
-                type="button"
-                onClick={() => openReciterProfile(rec)}
-                className={`min-h-[46px] ps-2 pe-4 py-1 rounded-full border text-xs font-semibold whitespace-nowrap shrink-0 flex items-center gap-2.5 transition-all ${
-                  active
-                    ? 'bg-[#0f6b4f] border-[#0f6b4f] text-white shadow-sm'
-                    : 'crystal-card border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 hover:border-[#c9a44c]'
-                }`}
-              >
-                <ReciterAvatar name={rec.name} reciterId={rec.id} size="sm" active={active} />
-                <span>{rec.name}</span>
-              </button>
-            );
-          })}
-        </div>
+        <section className="space-y-2.5">
+          <h2 className="text-xs sm:text-sm font-bold text-[#554245] dark:text-[#DBC0C3] px-1">
+            {lang === 'ar' ? 'قراء مقترحون' : 'Featured Reciters'}
+          </h2>
+          <div className="flex items-center gap-2.5 overflow-x-auto no-scrollbar pb-1">
+            {featuredReciters.map((rec) => {
+              const active = selectedReciter?.id === rec.id;
+              return (
+                <button
+                  key={rec.id}
+                  type="button"
+                  onClick={() => openReciterProfile(rec)}
+                  className={`min-h-[46px] ps-1.5 pe-4 py-1.5 rounded-full border text-xs font-semibold whitespace-nowrap shrink-0 flex items-center gap-2.5 transition-all backdrop-blur-md ${
+                    active
+                      ? 'bg-[#6C1530] border-[#6C1530] text-white dark:bg-[#FFB2BF] dark:border-[#FFB2BF] dark:text-[#620C29] shadow-[0_8px_20px_-6px_rgba(108,21,48,0.35)]'
+                      : 'bg-white/85 dark:bg-[#1C1B1C]/86 border-white/90 dark:border-white/12 text-[#1C1B1C] dark:text-[#E6E1E2] shadow-sm hover:border-[#6C1530]/40 dark:hover:border-[#FFB2BF]/40'
+                  }`}
+                >
+                  <ReciterAvatar name={rec.name} reciterId={rec.id} size="sm" active={active} />
+                  <span>{rec.name}</span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
       )}
 
       {loading ? (
         <div className="space-y-4">
-          <p className="text-xs font-semibold text-center text-[#5c6862] dark:text-[#98a69f]">
+          <p className="text-xs font-semibold text-center text-[#554245] dark:text-[#DBC0C3]">
             {subTab === 'reciters'
               ? lang === 'ar'
                 ? 'جارٍ تحميل القراء...'
@@ -1454,25 +1492,25 @@ export const ListenView: React.FC<ListenViewProps> = ({
               ? 'جارٍ تحميل الإذاعات...'
               : 'Loading radios...'}
           </p>
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
             {Array.from({ length: 6 }).map((_, idx) => (
               <div
                 key={idx}
-                className="h-20 rounded-2xl crystal-card border border-[#0f6b4f]/12 p-3 flex items-center gap-3 animate-pulse"
+                className="h-20 rounded-2xl bg-white/85 dark:bg-[#1C1B1C]/86 backdrop-blur-xl border border-white/90 dark:border-white/12 p-3.5 flex items-center gap-3 animate-pulse"
               >
-                <div className="w-12 h-12 rounded-full bg-[#0f6b4f]/15 shrink-0" />
+                <div className="w-12 h-12 rounded-full bg-[#6C1530]/12 dark:bg-[#FFB2BF]/12 shrink-0" />
                 <div className="flex-1 space-y-2">
-                  <div className="h-3.5 bg-[#0f6b4f]/15 rounded w-2/3" />
-                  <div className="h-2.5 bg-[#0f6b4f]/10 rounded w-1/2" />
+                  <div className="h-3.5 bg-[#6C1530]/14 dark:bg-[#FFB2BF]/14 rounded w-2/3" />
+                  <div className="h-2.5 bg-[#6C1530]/10 dark:bg-[#FFB2BF]/10 rounded w-1/2" />
                 </div>
               </div>
             ))}
           </div>
         </div>
       ) : loadError ? (
-        <div className="rounded-3xl crystal-card border border-red-500/30 p-8 text-center space-y-3">
-          <AlertCircle className="w-9 h-9 text-red-500 mx-auto" />
-          <h2 className="text-base font-bold">
+        <div className="rounded-[28px] bg-white/85 dark:bg-[#1C1B1C]/86 backdrop-blur-xl border border-[#BA1A1A]/30 dark:border-[#FFB4AB]/30 p-8 text-center space-y-3">
+          <AlertCircle className="w-9 h-9 text-[#BA1A1A] dark:text-[#FFB4AB] mx-auto" />
+          <h2 className="text-base font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">
             {subTab === 'reciters'
               ? lang === 'ar'
                 ? 'تعذر تحميل قائمة القراء'
@@ -1481,23 +1519,23 @@ export const ListenView: React.FC<ListenViewProps> = ({
               ? 'تعذر تحميل الإذاعات'
               : 'Unable to load live radios'}
           </h2>
-          <p className="text-xs text-[#5c6862] dark:text-[#98a69f]">{loadError}</p>
+          <p className="text-xs text-[#554245] dark:text-[#DBC0C3]">{loadError}</p>
           <button
             type="button"
             onClick={() => void loadAudioCatalog()}
-            className="min-h-[44px] px-6 rounded-full bg-[#0f6b4f] text-white text-xs font-bold inline-flex items-center gap-2 hover:bg-[#0a4e39]"
+            className="min-h-[44px] px-6 rounded-full bg-[#6C1530] hover:bg-[#8A2D46] text-white dark:bg-[#FFB2BF] dark:text-[#620C29] text-xs font-bold inline-flex items-center gap-2"
           >
             <RefreshCw className="w-4 h-4" />
             <span>{lang === 'ar' ? 'إعادة المحاولة' : 'Retry'}</span>
           </button>
         </div>
       ) : subTab === 'reciters' ? (
-        <div className="rounded-3xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-4 sm:p-5 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 px-1 pb-2 border-b border-[#0f6b4f]/10 text-xs font-semibold text-[#5c6862] dark:text-[#98a69f]">
+        <div className="space-y-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-xs font-semibold text-[#554245] dark:text-[#DBC0C3]">
             <span>
               {lang === 'ar'
-                ? `عدد القراء المطابق: ${formatNumber(filteredReciters.length, lang)} قارئ`
-                : `${filteredReciters.length} reciters available`}
+                ? `جميع القراء · ${formatNumber(filteredReciters.length, lang)} قارئ`
+                : `All Reciters · ${filteredReciters.length} available`}
             </span>
             {(searchQuery || riwayaFilter !== 'all' || letterFilter !== 'all' || favRecitersOnly) && (
               <button
@@ -1509,7 +1547,7 @@ export const ListenView: React.FC<ListenViewProps> = ({
                   setLetterFilter('all');
                   setFavRecitersOnly(false);
                 }}
-                className="text-[#0f6b4f] dark:text-[#c9a44c] hover:underline"
+                className="text-[#6C1530] dark:text-[#FFB2BF] font-bold hover:underline"
               >
                 {lang === 'ar' ? 'إعادة ضبط الفلاتر' : 'Reset filters'}
               </button>
@@ -1517,14 +1555,14 @@ export const ListenView: React.FC<ListenViewProps> = ({
           </div>
 
           {filteredReciters.length === 0 ? (
-            <div className="py-12 text-center space-y-2">
-              <p className="text-sm font-semibold text-[#5c6862] dark:text-[#98a69f]">
+            <div className="rounded-[28px] bg-white/85 dark:bg-[#1C1B1C]/86 backdrop-blur-xl border border-white/90 dark:border-white/12 py-12 text-center space-y-2">
+              <p className="text-sm font-semibold text-[#554245] dark:text-[#DBC0C3]">
                 {lang === 'ar' ? 'لا يوجد قارئ مطابق لبحثك الحالي.' : 'No matching reciters found.'}
               </p>
             </div>
           ) : (
             <>
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
                 {filteredReciters.slice(0, visibleRecitersCount).map((reciter) => {
                   const primaryMoshaf = reciter.moshaf[0];
                   const active = selectedReciter?.id === reciter.id;
@@ -1533,21 +1571,23 @@ export const ListenView: React.FC<ListenViewProps> = ({
                   return (
                     <div
                       key={reciter.id}
-                      className={`p-3 rounded-2xl card-lift border flex items-center justify-between gap-2 transition-all ${
+                      className={`p-3.5 rounded-2xl card-lift backdrop-blur-xl border flex items-center justify-between gap-2.5 transition-all ${
                         active || isThisPlayingReciter
-                          ? 'border-[#0f6b4f] bg-[#0f6b4f]/10 ring-2 ring-[#0f6b4f]/25 dark:ring-[#c9a44c]/35'
-                          : 'border-[#0f6b4f]/12 bg-[#f7f3ea]/75 dark:bg-[#0b1411]/75 hover:border-[#c9a44c]/60'
+                          ? 'border-[#6C1530]/45 dark:border-[#FFB2BF]/45 bg-[#F8DCDF]/45 dark:bg-[#8A2D46]/28 ring-2 ring-[#6C1530]/18 dark:ring-[#FFB2BF]/22 shadow-[0_14px_34px_-10px_rgba(108,21,48,0.18)]'
+                          : 'border-white/90 dark:border-white/12 bg-white/85 dark:bg-[#1C1B1C]/86 shadow-[0_14px_34px_-12px_rgba(108,21,48,0.10)] dark:shadow-[0_14px_34px_-12px_rgba(0,0,0,0.45)] hover:border-[#6C1530]/35 dark:hover:border-[#FFB2BF]/35'
                       }`}
                     >
                       <button
                         type="button"
                         onClick={() => openReciterProfile(reciter)}
-                        className="flex-1 min-w-0 min-h-[52px] text-start flex items-center gap-3"
+                        className="flex-1 min-w-0 min-h-[52px] text-start flex items-center gap-3.5"
                       >
                         <ReciterAvatar name={reciter.name} reciterId={reciter.id} size="md" active={active} />
-                        <div className="min-w-0">
-                          <p className="font-bold text-sm truncate">{reciter.name}</p>
-                          <p className="text-xs text-[#5c6862] dark:text-[#98a69f] truncate">
+                        <div className="min-w-0 space-y-0.5">
+                          <p className="font-bold text-sm sm:text-[15px] text-[#1C1B1C] dark:text-[#E6E1E2] truncate">
+                            {reciter.name}
+                          </p>
+                          <p className="text-xs text-[#554245] dark:text-[#DBC0C3] truncate">
                             {primaryMoshaf ? extractRiwayaName(primaryMoshaf.name) : ''} ·{' '}
                             {primaryMoshaf ? getRecitationTypeLabel(primaryMoshaf, lang) : ''} ·{' '}
                             {formatNumber(primaryMoshaf?.surah_total || 114, lang)} {copy.surah}
@@ -1564,7 +1604,7 @@ export const ListenView: React.FC<ListenViewProps> = ({
                               handlePlaySurahWithQueue(reciter, primaryMoshaf, startSurah);
                             }}
                             aria-label={lang === 'ar' ? `تشغيل تلاوة ${reciter.name}` : `Play ${reciter.name}`}
-                            className="w-11 h-11 rounded-full bg-[#0f6b4f] text-white flex items-center justify-center hover:bg-[#0a4e39]"
+                            className="w-11 h-11 rounded-full bg-[#6C1530] hover:bg-[#8A2D46] text-white dark:bg-[#FFB2BF] dark:hover:bg-[#FFA8B9] dark:text-[#620C29] flex items-center justify-center shadow-[0_10px_22px_-6px_rgba(108,21,48,0.36)] active:scale-95 transition-all"
                           >
                             {isThisPlayingReciter ? (
                               <Pause className="w-4 h-4" />
@@ -1577,10 +1617,14 @@ export const ListenView: React.FC<ListenViewProps> = ({
                           type="button"
                           onClick={() => toggleFavoriteReciter(reciter.id)}
                           aria-label={lang === 'ar' ? `تفضيل ${reciter.name}` : `Favorite ${reciter.name}`}
-                          className="w-11 h-11 rounded-full flex items-center justify-center hover:bg-[#0f6b4f]/10"
+                          className="w-11 h-11 rounded-full flex items-center justify-center hover:bg-[#F8DCDF]/60 dark:hover:bg-white/10 transition-colors"
                         >
                           <Star
-                            className={`w-4 h-4 ${isFav ? 'fill-[#c9a44c] text-[#c9a44c]' : 'text-[#5c6862]'}`}
+                            className={`w-4 h-4 ${
+                              isFav
+                                ? 'fill-[#6C1530] text-[#6C1530] dark:fill-[#FFB2BF] dark:text-[#FFB2BF]'
+                                : 'text-[#887275] dark:text-[#A38B8E]'
+                            }`}
                           />
                         </button>
                       </div>
@@ -1594,7 +1638,7 @@ export const ListenView: React.FC<ListenViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setVisibleRecitersCount((c) => c + BATCH_SIZE)}
-                    className="min-h-[44px] px-6 rounded-full border border-[#0f6b4f]/25 text-xs font-bold text-[#0f6b4f] dark:text-[#c9a44c] hover:bg-[#0f6b4f]/10"
+                    className="min-h-[44px] px-6 rounded-full bg-white/85 dark:bg-[#1C1B1C]/86 backdrop-blur-lg border border-[#DBC0C3]/75 dark:border-[#554245]/75 text-xs font-bold text-[#6C1530] dark:text-[#FFB2BF] hover:border-[#6C1530] dark:hover:border-[#FFB2BF] shadow-sm transition-all"
                   >
                     {lang === 'ar'
                       ? `عرض المزيد (${formatNumber(filteredReciters.length - visibleRecitersCount, lang)})`
@@ -1607,10 +1651,10 @@ export const ListenView: React.FC<ListenViewProps> = ({
         </div>
       ) : (
         /* Live Radios Tab */
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
           {filteredRadios.length === 0 ? (
-            <div className="col-span-full rounded-3xl crystal-card border border-[#0f6b4f]/15 p-12 text-center space-y-2">
-              <p className="text-sm font-semibold text-[#5c6862] dark:text-[#98a69f]">
+            <div className="col-span-full rounded-[28px] bg-white/85 dark:bg-[#1C1B1C]/86 backdrop-blur-xl border border-white/90 dark:border-white/12 p-12 text-center space-y-2">
+              <p className="text-sm font-semibold text-[#554245] dark:text-[#DBC0C3]">
                 {lang === 'ar' ? 'لا توجد إذاعات مطابقة للبحث' : 'No matching radio stations found'}
               </p>
             </div>
@@ -1624,10 +1668,10 @@ export const ListenView: React.FC<ListenViewProps> = ({
               return (
                 <div
                   key={radio.id}
-                  className={`rounded-2xl crystal-card card-lift border p-4 flex items-center justify-between gap-2.5 transition-all ${
+                  className={`rounded-2xl card-lift backdrop-blur-xl border p-4 flex items-center justify-between gap-2.5 transition-all ${
                     isThis
-                      ? 'border-[#0f6b4f] bg-[#0f6b4f]/10 ring-2 ring-[#0f6b4f]/25 dark:ring-[#c9a44c]/35'
-                      : 'border-[#0f6b4f]/15 dark:border-[#c9a44c]/20'
+                      ? 'border-[#6C1530]/45 dark:border-[#FFB2BF]/45 bg-[#F8DCDF]/45 dark:bg-[#8A2D46]/28 ring-2 ring-[#6C1530]/18 dark:ring-[#FFB2BF]/22 shadow-[0_14px_34px_-10px_rgba(108,21,48,0.18)]'
+                      : 'border-white/90 dark:border-white/12 bg-white/85 dark:bg-[#1C1B1C]/86 shadow-[0_14px_34px_-12px_rgba(108,21,48,0.10)] dark:shadow-[0_14px_34px_-12px_rgba(0,0,0,0.45)] hover:border-[#6C1530]/35 dark:hover:border-[#FFB2BF]/35'
                   }`}
                 >
                   <button
@@ -1654,25 +1698,25 @@ export const ListenView: React.FC<ListenViewProps> = ({
                           active={isThis && isPlaying}
                         />
                         {isThis && isPlaying && (
-                          <span className="absolute -bottom-0.5 -end-0.5 w-4 h-4 rounded-full bg-[#c9a44c] text-[#17211d] flex items-center justify-center shadow-xs">
+                          <span className="absolute -bottom-0.5 -end-0.5 w-4 h-4 rounded-full bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29] flex items-center justify-center shadow-xs">
                             <Pause className="w-2.5 h-2.5" />
                           </span>
                         )}
                       </div>
                     ) : (
-                      <span className="w-11 h-11 rounded-full bg-[#0f6b4f]/14 text-[#0f6b4f] dark:text-[#c9a44c] flex items-center justify-center shrink-0">
+                      <span className="w-11 h-11 rounded-full bg-[#AEEEEB]/75 dark:bg-[#00504E] text-[#2E6E6C] dark:text-[#93D2CF] flex items-center justify-center shrink-0">
                         {isThis && isPlaying ? <Pause className="w-4 h-4" /> : <Radio className="w-4 h-4" />}
                       </span>
                     )}
                     <div className="min-w-0 flex-1 space-y-0.5">
-                      <p className="text-sm font-bold truncate">{radio.name}</p>
-                      <div className="flex items-center gap-2 text-[11px] text-[#5c6862] dark:text-[#98a69f]">
+                      <p className="text-sm font-bold text-[#1C1B1C] dark:text-[#E6E1E2] truncate">{radio.name}</p>
+                      <div className="flex items-center gap-2 text-[11px] text-[#554245] dark:text-[#DBC0C3]">
                         <span
                           className={`font-semibold ${
                             hasThisError
-                              ? 'text-red-600 dark:text-red-400'
+                              ? 'text-[#BA1A1A] dark:text-[#FFB4AB]'
                               : isThis && isPlaying
-                              ? 'text-emerald-700 dark:text-[#c9a44c]'
+                              ? 'text-[#276866] dark:text-[#93D2CF]'
                               : ''
                           }`}
                         >
@@ -1704,7 +1748,7 @@ export const ListenView: React.FC<ListenViewProps> = ({
                         type="button"
                         onClick={onRetryAudio}
                         aria-label={lang === 'ar' ? 'إعادة الاتصال بالإذاعة' : 'Reconnect station'}
-                        className="w-10 h-10 rounded-full bg-[#0f6b4f] text-white flex items-center justify-center"
+                        className="w-10 h-10 rounded-full bg-[#6C1530] text-white dark:bg-[#FFB2BF] dark:text-[#620C29] flex items-center justify-center"
                       >
                         <RefreshCw className="w-3.5 h-3.5" />
                       </button>
@@ -1713,10 +1757,14 @@ export const ListenView: React.FC<ListenViewProps> = ({
                       type="button"
                       aria-label={lang === 'ar' ? `تفضيل ${radio.name}` : `Favorite ${radio.name}`}
                       onClick={() => onToggleFavoriteRadio(radio)}
-                      className="w-11 h-11 rounded-full flex items-center justify-center hover:bg-[#0f6b4f]/10 shrink-0"
+                      className="w-11 h-11 rounded-full flex items-center justify-center hover:bg-[#F8DCDF]/60 dark:hover:bg-white/10 shrink-0 transition-colors"
                     >
                       <Heart
-                        className={`w-4 h-4 ${isFav ? 'fill-[#c9a44c] text-[#c9a44c]' : 'text-[#5c6862]'}`}
+                        className={`w-4 h-4 ${
+                          isFav
+                            ? 'fill-[#6C1530] text-[#6C1530] dark:fill-[#FFB2BF] dark:text-[#FFB2BF]'
+                            : 'text-[#887275] dark:text-[#A38B8E]'
+                        }`}
                       />
                     </button>
                   </div>

@@ -31,21 +31,21 @@ export const OfflineIndicator: React.FC<OfflineIndicatorProps> = ({ lang, hasAud
     return null;
   }
 
-  const bottomOffset = hasAudioBar ? 'bottom-44 lg:bottom-28' : 'bottom-20 lg:bottom-6';
+  const bottomOffset = hasAudioBar ? 'bottom-48 lg:bottom-28' : 'bottom-24 lg:bottom-6';
 
   return (
     <div
       role="status"
       aria-live="polite"
-      className={`fixed ${bottomOffset} start-4 z-40 max-w-xs sm:max-w-sm rounded-full px-4 py-2 text-xs font-semibold shadow-xl border flex items-center gap-2 transition-all ${
+      className={`fixed ${bottomOffset} start-4 z-40 max-w-xs sm:max-w-sm rounded-full px-4 py-2 text-xs font-bold shadow-xl border flex items-center gap-2 transition-all ${
         !isOnline
-          ? 'bg-[#17211d]/95 text-[#f7f3ea] border-[#c9a44c]/55 backdrop-blur-md'
-          : 'bg-[#0f6b4f] text-white border-[#c9a44c]/40'
+          ? 'bg-[#6C1530]/95 dark:bg-[#8A2D46]/95 text-white border-white/25 backdrop-blur-md'
+          : 'bg-[#276866] dark:bg-[#93D2CF] text-white dark:text-[#003736] border-white/25'
       }`}
     >
       {!isOnline ? (
         <>
-          <span className="w-6 h-6 rounded-full bg-[#c9a44c]/25 text-[#c9a44c] flex items-center justify-center shrink-0">
+          <span className="w-6 h-6 rounded-full bg-white/15 text-[#FFA8B9] flex items-center justify-center shrink-0">
             <WifiOff className="w-3.5 h-3.5" />
           </span>
           <span>
@@ -56,7 +56,7 @@ export const OfflineIndicator: React.FC<OfflineIndicatorProps> = ({ lang, hasAud
         </>
       ) : (
         <>
-          <CheckCircle2 className="w-4 h-4 text-[#c9a44c] shrink-0" />
+          <CheckCircle2 className="w-4 h-4 shrink-0" />
           <span>
             {lang === 'ar'
               ? 'عاد الاتصال بالإنترنت · تم استئناف المزامنة'

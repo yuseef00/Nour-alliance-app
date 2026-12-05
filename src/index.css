@@ -48,65 +48,65 @@
   font-family: 'Cairo', system-ui, sans-serif;
 }
 
-/* Crystal Frosted Surfaces — refined single-level elevation & calm clarity */
+/* Crystal Frosted Surfaces ("بلور") — translucent glass elevation & calm clarity */
 .crystal-card {
-  background: rgba(253, 250, 243, 0.94);
-  backdrop-filter: blur(18px) saturate(135%);
-  -webkit-backdrop-filter: blur(18px) saturate(135%);
+  background: rgba(255, 255, 255, 0.85);
+  backdrop-filter: blur(20px) saturate(140%);
+  -webkit-backdrop-filter: blur(20px) saturate(140%);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.92),
-    0 8px 24px -14px rgba(15, 107, 79, 0.12);
+    inset 0 1px 0 rgba(255, 255, 255, 0.94),
+    0 20px 50px -16px rgba(108, 21, 48, 0.12);
 }
 
 .dark .crystal-card {
-  background: rgba(16, 29, 24, 0.92);
+  background: rgba(28, 27, 28, 0.86);
   box-shadow:
-    inset 0 1px 0 rgba(201, 164, 76, 0.14),
-    0 12px 30px -14px rgba(0, 0, 0, 0.52);
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 20px 50px -16px rgba(0, 0, 0, 0.56);
 }
 
 .crystal-dock {
   background:
-    radial-gradient(circle at 90% 10%, rgba(201, 164, 76, 0.2) 0%, transparent 45%),
-    linear-gradient(135deg, rgba(13, 88, 64, 0.97), rgba(7, 47, 35, 0.99));
+    radial-gradient(circle at 90% 10%, rgba(174, 238, 235, 0.18) 0%, transparent 45%),
+    linear-gradient(135deg, rgba(108, 21, 48, 0.96), rgba(66, 12, 29, 0.98));
   backdrop-filter: blur(24px) saturate(155%);
   -webkit-backdrop-filter: blur(24px) saturate(155%);
   box-shadow:
-    inset 0 1px 0 rgba(244, 230, 194, 0.24),
-    inset 0 0 0 1px rgba(201, 164, 76, 0.22),
-    0 20px 44px -14px rgba(6, 40, 29, 0.58);
+    inset 0 1px 0 rgba(255, 178, 191, 0.24),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.16),
+    0 20px 44px -14px rgba(108, 21, 48, 0.48);
 }
 
 .crystal-nav {
-  background: rgba(253, 250, 243, 0.95);
-  backdrop-filter: blur(20px) saturate(145%);
-  -webkit-backdrop-filter: blur(20px) saturate(145%);
+  background: rgba(255, 255, 255, 0.88);
+  backdrop-filter: blur(22px) saturate(150%);
+  -webkit-backdrop-filter: blur(22px) saturate(150%);
 }
 
 .dark .crystal-nav {
-  background: rgba(12, 22, 18, 0.95);
+  background: rgba(28, 27, 28, 0.9);
 }
 
 .hero-emerald-surface {
   background:
-    radial-gradient(circle at 85% 15%, rgba(201, 164, 76, 0.26) 0%, transparent 48%),
-    radial-gradient(circle at 12% 88%, rgba(34, 152, 115, 0.24) 0%, transparent 44%),
-    linear-gradient(135deg, #117556 0%, #0d5c43 56%, #073929 100%);
+    radial-gradient(circle at 85% 15%, rgba(255, 178, 191, 0.24) 0%, transparent 48%),
+    radial-gradient(circle at 12% 88%, rgba(174, 238, 235, 0.18) 0%, transparent 44%),
+    linear-gradient(135deg, #8A2D46 0%, #6C1530 58%, #4F0B20 100%);
   box-shadow:
-    inset 0 1px 0 rgba(244, 230, 194, 0.22),
-    0 20px 44px -18px rgba(8, 62, 45, 0.52);
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    0 24px 48px -18px rgba(108, 21, 48, 0.45);
 }
 
 .surah-ornate-banner {
   background:
-    linear-gradient(90deg, rgba(201, 164, 76, 0.14) 0%, rgba(15, 107, 79, 0.08) 50%, rgba(201, 164, 76, 0.14) 100%);
-  box-shadow: inset 0 0 0 1px rgba(201, 164, 76, 0.35);
+    linear-gradient(90deg, rgba(108, 21, 48, 0.08) 0%, rgba(39, 104, 102, 0.08) 50%, rgba(108, 21, 48, 0.08) 100%);
+  box-shadow: inset 0 0 0 1px rgba(219, 192, 195, 0.55);
 }
 
 .dark .surah-ornate-banner {
   background:
-    linear-gradient(90deg, rgba(201, 164, 76, 0.14) 0%, rgba(34, 152, 115, 0.18) 50%, rgba(201, 164, 76, 0.14) 100%);
-  box-shadow: inset 0 0 0 1px rgba(216, 181, 95, 0.28);
+    linear-gradient(90deg, rgba(255, 178, 191, 0.1) 0%, rgba(147, 210, 207, 0.1) 50%, rgba(255, 178, 191, 0.1) 100%);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
 }
 
 .pt-safe {
@@ -119,14 +119,14 @@
 
 .geometric-pattern {
   background-image:
-    radial-gradient(circle at 12% 14%, rgba(15, 107, 79, 0.08) 0%, transparent 45%),
-    radial-gradient(circle at 88% 82%, rgba(201, 164, 76, 0.09) 0%, transparent 48%);
+    radial-gradient(circle at 12% 14%, rgba(108, 21, 48, 0.05) 0%, transparent 45%),
+    radial-gradient(circle at 88% 82%, rgba(39, 104, 102, 0.06) 0%, transparent 48%);
 }
 
 .dark .geometric-pattern {
   background-image:
-    radial-gradient(circle at 14% 16%, rgba(34, 152, 115, 0.12) 0%, transparent 46%),
-    radial-gradient(circle at 86% 84%, rgba(216, 181, 95, 0.09) 0%, transparent 48%);
+    radial-gradient(circle at 14% 16%, rgba(255, 178, 191, 0.07) 0%, transparent 46%),
+    radial-gradient(circle at 86% 84%, rgba(147, 210, 207, 0.06) 0%, transparent 48%);
 }
 
 @keyframes eqPulse {
@@ -190,20 +190,125 @@
   cursor: pointer;
 }
 
+input[type="range"].crystal-range {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+}
+
+input[type="range"].crystal-range::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 9999px;
+  background: rgba(136, 114, 117, 0.24);
+}
+
+.dark input[type="range"].crystal-range::-webkit-slider-runnable-track {
+  background: rgba(219, 192, 195, 0.2);
+}
+
+input[type="range"].crystal-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 9999px;
+  background: #6c1530;
+  border: 3px solid #ffffff;
+  box-shadow: 0 2px 8px rgba(108, 21, 48, 0.35);
+  margin-top: -5px;
+  cursor: pointer;
+}
+
+.dark input[type="range"].crystal-range::-webkit-slider-thumb {
+  background: #ffb2bf;
+  border-color: #1c1b1c;
+  box-shadow: 0 2px 8px rgba(255, 178, 191, 0.35);
+}
+
+input[type="range"].crystal-range::-moz-range-track {
+  height: 6px;
+  border-radius: 9999px;
+  background: rgba(136, 114, 117, 0.24);
+}
+
+input[type="range"].crystal-range::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 9999px;
+  background: #6c1530;
+  border: 3px solid #ffffff;
+  box-shadow: 0 2px 8px rgba(108, 21, 48, 0.35);
+  cursor: pointer;
+}
+
+.dark input[type="range"].crystal-range::-moz-range-thumb {
+  background: #ffb2bf;
+  border-color: #1c1b1c;
+}
+
 .nour-support-meter::-webkit-progress-bar {
-  background: rgba(15, 107, 79, 0.12);
+  background: rgba(108, 21, 48, 0.12);
   border-radius: 9999px;
 }
 
 .nour-support-meter::-webkit-progress-value {
-  background: linear-gradient(90deg, #0f6b4f, #c9a44c);
+  background: linear-gradient(90deg, #6C1530, #276866);
   border-radius: 9999px;
   transition: width 180ms ease;
 }
 
 .nour-support-meter::-moz-progress-bar {
-  background: linear-gradient(90deg, #0f6b4f, #c9a44c);
+  background: linear-gradient(90deg, #6C1530, #276866);
   border-radius: 9999px;
+}
+
+.dark .nour-support-meter::-webkit-progress-bar {
+  background: rgba(255, 178, 191, 0.16);
+}
+
+.dark .nour-support-meter::-webkit-progress-value {
+  background: linear-gradient(90deg, #FFB2BF, #93D2CF);
+}
+
+.dark .nour-support-meter::-moz-progress-bar {
+  background: linear-gradient(90deg, #FFB2BF, #93D2CF);
+}
+
+.crystal-download-progress::-webkit-progress-bar {
+  background: rgba(108, 21, 48, 0.14);
+  border-radius: 9999px;
+}
+
+.crystal-download-progress::-webkit-progress-value {
+  background: linear-gradient(90deg, #6c1530, #276866);
+  border-radius: 9999px;
+  transition: width 160ms ease;
+}
+
+.crystal-download-progress::-moz-progress-bar {
+  background: linear-gradient(90deg, #6c1530, #276866);
+  border-radius: 9999px;
+}
+
+.dark .crystal-download-progress::-webkit-progress-bar {
+  background: rgba(255, 178, 191, 0.18);
+}
+
+.dark .crystal-download-progress::-webkit-progress-value {
+  background: linear-gradient(90deg, #ffb2bf, #93d2cf);
+}
+
+.dark .crystal-download-progress::-moz-progress-bar {
+  background: linear-gradient(90deg, #ffb2bf, #93d2cf);
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
 }
 
 /* Tajweed coloring tokens matching Quran.com API v4 classes */
@@ -258,22 +363,22 @@
   }
 }
 
-/* Authentic Madina Mushaf Outer & Inner Double Gold Hairline Frame */
+/* Crystal Madina Mushaf Outer & Inner Double Hairline Frame */
 .mushaf-frame {
   position: relative;
   box-shadow:
-    inset 0 0 0 1px rgba(201, 164, 76, 0.38),
-    inset 0 0 0 5px transparent,
-    inset 0 0 0 6px rgba(201, 164, 76, 0.2),
-    0 22px 48px -22px rgba(15, 107, 79, 0.16);
+    inset 0 0 0 1px rgba(219, 192, 195, 0.55),
+    inset 0 0 0 6px transparent,
+    inset 0 0 0 7px rgba(108, 21, 48, 0.08),
+    0 24px 52px -18px rgba(108, 21, 48, 0.14);
 }
 
 .dark .mushaf-frame {
   box-shadow:
-    inset 0 0 0 1px rgba(216, 181, 95, 0.28),
-    inset 0 0 0 5px transparent,
-    inset 0 0 0 6px rgba(216, 181, 95, 0.14),
-    0 24px 52px -22px rgba(0, 0, 0, 0.58);
+    inset 0 0 0 1px rgba(255, 255, 255, 0.14),
+    inset 0 0 0 6px transparent,
+    inset 0 0 0 7px rgba(255, 178, 191, 0.08),
+    0 24px 56px -18px rgba(0, 0, 0, 0.62);
 }
 
 @keyframes mushafFlipFromLeft {
@@ -339,12 +444,12 @@
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(15, 107, 79, 0.22);
+  background: rgba(108, 21, 48, 0.2);
   border-radius: 9999px;
 }
 
 .dark ::-webkit-scrollbar-thumb {
-  background: rgba(216, 181, 95, 0.24);
+  background: rgba(255, 178, 191, 0.24);
 }
 
 /* Official Nour A4 Stationery Print Rules (Admin Dashboard Studio Only) */
