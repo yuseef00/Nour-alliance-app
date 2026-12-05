@@ -35,7 +35,7 @@ import { createSupportTicket, mapFirebaseAuthError, signInGoogle } from '../serv
 import { formatNumber } from '../i18n/translations';
 import { GoogleBrandIcon } from './GoogleBrandIcon';
 import { TICKET_CATEGORIES, TicketCategoryIcon } from './SupportTicketsPanel';
-import assistantEmblemUrl from '../assets/images/nour_assistant_emblem_1796313688451.jpg';
+import assistantEmblemUrl from '../assets/images/crystal_assistant_icon_1796505104077.jpg';
 import crystalBackdropUrl from '../assets/images/crystal_player_backdrop_1796480054499.jpg';
 
 interface NourAiAssistantModalProps {

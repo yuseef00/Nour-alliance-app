@@ -16,7 +16,7 @@ import {
 } from '../services/firebase';
 import { GoogleBrandIcon } from './GoogleBrandIcon';
 import crystalBackdropImg from '../assets/images/crystal_player_backdrop_1796480054499.jpg';
-import nourAssistantEmblem from '../assets/images/nour_assistant_emblem_1796313688451.jpg';
+import nourAssistantEmblem from '../assets/images/crystal_assistant_icon_1796505104077.jpg';
 import nourLogoImg from '../assets/images/nour_logo.png';
 import onboardingReadImg from '../assets/images/onboarding_read_art_1795615768427.jpg';
 import onboardingListenImg from '../assets/images/onboarding_listen_art_1795615769269.jpg';

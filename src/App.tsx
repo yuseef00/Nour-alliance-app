@@ -110,6 +110,7 @@ import { NourAiAssistantModal } from './components/NourAiAssistantModal';
 import { MobileGoogleAuthBridge } from './components/MobileGoogleAuthBridge';
 import { SurveyResponderModal } from './components/SurveyResponderModal';
 import { DeleteAccountModal } from './components/DeleteAccountModal';
+import { CrystalSlotIcon } from './components/CrystalSymbolIcon';
 import { NOUR_SHARE_FEEDBACK_EVENT, shareNourApp } from './utils/shareApp';
 import {
   applyRemotePrayerConfig,
@@ -169,7 +170,7 @@ import {
   writeUserScoped,
 } from './utils/userStorage';
 
-import assistantEmblemUrl from './assets/images/nour_assistant_emblem_1796313688451.jpg';
+import assistantEmblemUrl from './assets/images/crystal_assistant_icon_1796505104077.jpg';
 
 const ACTIVE_UID_KEY = 'nour_active_uid_v1';
 const SPLASH_EMBLEM = '/src/assets/images/nour_logo.png';
@@ -2462,7 +2463,7 @@ function NourRoot() {
   };
 
   const appLogoSlot = resolveAppIconSlot(navIcons, customIcons, 'appLogo', SPLASH_EMBLEM);
-  const tafsirSlot = resolveAppIconSlot(navIcons, customIcons, 'tafsir', '/assets/aistudio/quran_01fb2fd7.png');
+  const tafsirSlot = resolveAppIconSlot(navIcons, customIcons, 'tafsir', '');
   const assistantSlot = resolveAppIconSlot(navIcons, customIcons, 'assistant', assistantEmblemUrl);
   const qiblaSlot = resolveAppIconSlot(navIcons, customIcons, 'qibla', '');
   const adhkarSlot = resolveAppIconSlot(navIcons, customIcons, 'adhkar', '');
@@ -2691,13 +2692,13 @@ function NourRoot() {
                 <>
                   {!item.slot.hidden && (
                     <span
-                      className={`w-9 h-9 rounded-xl p-1.5 flex items-center justify-center shrink-0 transition-all ${
+                      className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 transition-all ${
                         active
-                          ? 'bg-white/95 dark:bg-[#620C29]/15 shadow-xs'
-                          : 'bg-[#F7F2F3] dark:bg-white/10 border border-[#DBC0C3]/35 dark:border-white/10 group-hover:scale-105'
+                          ? 'bg-white/95 dark:bg-[#620C29]/20 text-[#6C1530] dark:text-[#620C29] shadow-xs'
+                          : 'bg-[#F7F2F3] dark:bg-white/10 border border-[#DBC0C3]/35 dark:border-white/10 text-[#6C1530] dark:text-[#FFB2BF] group-hover:scale-105'
                       }`}
                     >
-                      <img src={item.slot.src} alt="" referrerPolicy="no-referrer" className="w-full h-full object-contain" />
+                      <CrystalSlotIcon iconKey={item.id} filled={active} className="text-[21px]" />
                     </span>
                   )}
                   <span className="truncate">{item.label}</span>
@@ -2741,18 +2742,13 @@ function NourRoot() {
             >
               {!tafsirSlot.hidden && (
                 <span
-                  className={`w-9 h-9 rounded-xl p-1.5 flex items-center justify-center shrink-0 transition-all ${
+                  className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 transition-all ${
                     isTafsirRoute
-                      ? 'bg-white/90 dark:bg-white/15 shadow-xs'
-                      : 'bg-[#F7F2F3] dark:bg-white/10 border border-[#DBC0C3]/35 dark:border-white/10 group-hover:scale-105'
+                      ? 'bg-white/90 dark:bg-white/15 text-[#2E6E6C] dark:text-[#93D2CF] shadow-xs'
+                      : 'bg-[#F7F2F3] dark:bg-white/10 border border-[#DBC0C3]/35 dark:border-white/10 text-[#276866] dark:text-[#93D2CF] group-hover:scale-105'
                   }`}
                 >
-                  <img
-                    src={tafsirSlot.src || '/assets/aistudio/quran_01fb2fd7.png'}
-                    alt=""
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-contain"
-                  />
+                  <CrystalSlotIcon iconKey="tafsir" filled={isTafsirRoute} className="text-[21px]" />
                 </span>
               )}
               <span className="truncate">{lang === 'ar' ? 'التفسير والتدبر' : 'Tafsir & Study'}</span>
@@ -2771,11 +2767,7 @@ function NourRoot() {
               {downloadingApp ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
               ) : !appDownloadSlot.hidden ? (
-                appDownloadSlot.src ? (
-                  <img src={appDownloadSlot.src} alt="" referrerPolicy="no-referrer" className="w-4 h-4 object-contain shrink-0" />
-                ) : (
-                  <Download className="w-4 h-4" />
-                )
+                <CrystalSlotIcon iconKey="appDownload" className="text-[19px]" />
               ) : null}
               <span>
                 {downloadingApp
@@ -2957,8 +2949,8 @@ function NourRoot() {
                 className="min-h-[60px] rounded-2xl border border-[#DBC0C3]/40 dark:border-white/10 bg-[#F7F2F3]/90 dark:bg-[#201F20]/90 px-3 py-2.5 flex items-center gap-2.5 text-xs font-bold hover:border-[#6C1530]/40 dark:hover:border-[#FFB2BF]/40 transition-colors text-start"
               >
                 {!desktopNavItems[5].slot.hidden && (
-                  <span className="w-9 h-9 rounded-xl bg-white dark:bg-[#1C1B1C] border border-[#DBC0C3]/35 dark:border-white/10 p-1.5 flex items-center justify-center shrink-0 shadow-xs">
-                    <img src={desktopNavItems[5].slot.src} alt="" referrerPolicy="no-referrer" className="w-full h-full object-contain" />
+                  <span className="w-9 h-9 rounded-xl bg-white dark:bg-[#1C1B1C] border border-[#DBC0C3]/35 dark:border-white/10 flex items-center justify-center shrink-0 shadow-xs text-[#6C1530] dark:text-[#FFB2BF]">
+                    <CrystalSlotIcon iconKey="profile" className="text-[21px]" />
                   </span>
                 )}
                 <span className="truncate">{copy.navProfile}</span>
@@ -2969,8 +2961,8 @@ function NourRoot() {
                 className="min-h-[60px] rounded-2xl border border-[#DBC0C3]/40 dark:border-white/10 bg-[#F7F2F3]/90 dark:bg-[#201F20]/90 px-3 py-2.5 flex items-center gap-2.5 text-xs font-bold hover:border-[#6C1530]/40 dark:hover:border-[#FFB2BF]/40 transition-colors"
               >
                 {!desktopNavItems[3].slot.hidden && (
-                  <span className="w-9 h-9 rounded-xl bg-white dark:bg-[#1C1B1C] border border-[#DBC0C3]/35 dark:border-white/10 p-1.5 flex items-center justify-center shrink-0 shadow-xs">
-                    <img src={desktopNavItems[3].slot.src} alt="" referrerPolicy="no-referrer" className="w-full h-full object-contain" />
+                  <span className="w-9 h-9 rounded-xl bg-white dark:bg-[#1C1B1C] border border-[#DBC0C3]/35 dark:border-white/10 flex items-center justify-center shrink-0 shadow-xs text-[#6C1530] dark:text-[#FFB2BF]">
+                    <CrystalSlotIcon iconKey="library" className="text-[21px]" />
                   </span>
                 )}
                 <span className="truncate">{copy.navLibrary}</span>
@@ -2981,8 +2973,8 @@ function NourRoot() {
                 className="min-h-[60px] rounded-2xl border border-[#DBC0C3]/40 dark:border-white/10 bg-[#F7F2F3]/90 dark:bg-[#201F20]/90 px-3 py-2.5 flex items-center gap-2.5 text-xs font-bold hover:border-[#6C1530]/40 dark:hover:border-[#FFB2BF]/40 transition-colors"
               >
                 {!tafsirSlot.hidden && (
-                  <span className="w-9 h-9 rounded-xl bg-white dark:bg-[#1C1B1C] border border-[#DBC0C3]/35 dark:border-white/10 p-1.5 flex items-center justify-center shrink-0 shadow-xs">
-                    <img src={tafsirSlot.src || '/assets/aistudio/quran_01fb2fd7.png'} alt="" referrerPolicy="no-referrer" className="w-full h-full object-contain" />
+                  <span className="w-9 h-9 rounded-xl bg-white dark:bg-[#1C1B1C] border border-[#DBC0C3]/35 dark:border-white/10 flex items-center justify-center shrink-0 shadow-xs text-[#276866] dark:text-[#93D2CF]">
+                    <CrystalSlotIcon iconKey="tafsir" className="text-[21px]" />
                   </span>
                 )}
                 <span className="truncate">{lang === 'ar' ? 'التفسير' : 'Tafsir'}</span>
@@ -2996,12 +2988,8 @@ function NourRoot() {
                 className="min-h-[60px] rounded-2xl border border-[#DBC0C3]/40 dark:border-white/10 bg-[#F7F2F3]/90 dark:bg-[#201F20]/90 px-3 py-2.5 flex items-center gap-2.5 text-xs font-bold hover:border-[#276866]/45 transition-colors text-start"
               >
                 {!qiblaSlot.hidden && (
-                  <span className="w-9 h-9 rounded-xl bg-[#AEEEEB]/55 dark:bg-[#00504E]/60 border border-[#276866]/20 flex items-center justify-center shrink-0">
-                    {qiblaSlot.src ? (
-                      <img src={qiblaSlot.src} alt="" referrerPolicy="no-referrer" className="w-5 h-5 object-contain" />
-                    ) : (
-                      <Compass className="w-5 h-5 text-[#276866] dark:text-[#93D2CF]" />
-                    )}
+                  <span className="w-9 h-9 rounded-xl bg-[#AEEEEB]/55 dark:bg-[#00504E]/60 border border-[#276866]/20 flex items-center justify-center shrink-0 text-[#276866] dark:text-[#93D2CF]">
+                    <CrystalSlotIcon iconKey="qibla" className="text-[21px]" />
                   </span>
                 )}
                 <span className="truncate">{lang === 'ar' ? 'اتجاه القبلة' : 'Qibla Compass'}</span>
@@ -3017,12 +3005,8 @@ function NourRoot() {
               >
                 <span className="flex items-center gap-2.5 min-w-0">
                   {!adhkarSlot.hidden && (
-                    <span className="w-8 h-8 rounded-xl bg-[#AEEEEB]/55 dark:bg-[#00504E]/60 flex items-center justify-center shrink-0">
-                      {adhkarSlot.src ? (
-                        <img src={adhkarSlot.src} alt="" referrerPolicy="no-referrer" className="w-5 h-5 object-contain" />
-                      ) : (
-                        <HeartHandshake className="w-4 h-4 text-[#276866] dark:text-[#93D2CF]" />
-                      )}
+                    <span className="w-8 h-8 rounded-xl bg-[#AEEEEB]/55 dark:bg-[#00504E]/60 flex items-center justify-center shrink-0 text-[#276866] dark:text-[#93D2CF]">
+                      <CrystalSlotIcon iconKey="adhkar" className="text-[19px]" />
                     </span>
                   )}
                   <span className="truncate">{lang === 'ar' ? 'الأذكار والرقية' : 'Adhkar & Ruqyah'}</span>
@@ -3044,11 +3028,7 @@ function NourRoot() {
                     {downloadingApp ? (
                       <Loader2 className="w-5 h-5 animate-spin shrink-0" />
                     ) : !appDownloadSlot.hidden ? (
-                      appDownloadSlot.src ? (
-                        <img src={appDownloadSlot.src} alt="" referrerPolicy="no-referrer" className="w-5 h-5 object-contain shrink-0" />
-                      ) : (
-                        <Download className="w-5 h-5 shrink-0" />
-                      )
+                      <CrystalSlotIcon iconKey="appDownload" className="text-[20px]" />
                     ) : null}
                     <span className="truncate">
                       {downloadingApp
@@ -3970,29 +3950,24 @@ function NourRoot() {
         </div>
       )}
 
-      {/* Mobile & Tablet 6-Slot Floating Crystal Pill Dock with Integrated Noor Assistant Orb */}
-      <nav
-        aria-label={lang === 'ar' ? 'التنقل السفلي' : 'Mobile Navigation'}
-        className="lg:hidden fixed bottom-3 inset-x-3 z-40 pb-safe"
-      >
-        <div className="rounded-full crystal-nav border border-white/90 dark:border-white/12 shadow-[0_20px_50px_-12px_rgba(108,21,48,0.2)] dark:shadow-[0_20px_50px_-12px_rgba(0,0,0,0.68)] grid grid-cols-6 items-center px-1.5 py-1.5 gap-0.5">
-          {mobileNavItems.slice(0, 2).map((item) => {
+      {/* Mobile & Tablet 5-Tab Crystal Pill Nav + Floating Nour Assistant Orb */}
+      <div className="lg:hidden fixed bottom-2.5 inset-x-2.5 sm:inset-x-4 z-40 pb-safe flex items-center gap-2 sm:gap-2.5">
+        <nav
+          aria-label={lang === 'ar' ? 'التنقل الرئيسي' : 'Mobile Navigation'}
+          className="flex-1 min-w-0 px-1.5 py-1.5 rounded-full bg-white/95 dark:bg-[#1C1B1C]/95 backdrop-blur-2xl border border-white dark:border-white/12 shadow-[0_20px_50px_-10px_rgba(108,21,48,0.22)] dark:shadow-[0_20px_50px_-10px_rgba(0,0,0,0.72)] grid grid-cols-5 items-center gap-0.5"
+        >
+          {mobileNavItems.map((item) => {
             const active = !isNotFoundRoute && !isPrivacyPolicyRoute && activeTab === item.id;
-            const sharedClass = `relative min-h-[48px] rounded-full flex flex-col items-center justify-center gap-0.5 px-1 text-[10px] font-bold transition-all duration-150 ${
+            const sharedClass = `min-h-[48px] flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 rounded-full text-[11px] font-medium active:scale-95 transition-all duration-150 ${
               active
-                ? 'bg-[#AEEEEB] dark:bg-[#00504E] text-[#2E6E6C] dark:text-[#93D2CF] shadow-xs'
-                : 'text-[#554245] dark:text-[#DBC0C3] hover:text-[#6C1530] dark:hover:text-[#FFB2BF]'
+                ? 'bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29] shadow-[0_8px_20px_-4px_rgba(108,21,48,0.35)] font-bold'
+                : 'text-[#554245] dark:text-[#DBC0C3] hover:text-[#1C1B1C] dark:hover:text-[#E6E1E2] hover:bg-[#F7F2F3]/70 dark:hover:bg-white/10'
             }`;
+
             const inner = (
               <>
                 {!item.slot.hidden && (
-                  <span
-                    className={`w-6 h-6 rounded-lg flex items-center justify-center transition-transform duration-150 ${
-                      active ? 'scale-105' : 'opacity-80'
-                    }`}
-                  >
-                    <img src={item.slot.src} alt="" referrerPolicy="no-referrer" className="w-5 h-5 object-contain" />
-                  </span>
+                  <CrystalSlotIcon iconKey={item.id} filled={active} className="text-[20px]" />
                 )}
                 <span className="truncate max-w-full leading-tight">{item.label}</span>
               </>
@@ -4024,77 +3999,29 @@ function NourRoot() {
               </button>
             );
           })}
+        </nav>
 
-          {/* Integrated Center Noor Smart Assistant Orb */}
-          <button
-            type="button"
-            onClick={() => setAiModalOpen(true)}
-            aria-label={lang === 'ar' ? 'فتح رفيق نور الذكي' : 'Open Nour Smart Assistant'}
-            title={lang === 'ar' ? 'رفيق نور الذكي' : 'Nour Smart Assistant'}
-            className="relative flex flex-col items-center justify-center min-h-[48px] px-1 group focus:outline-none"
-          >
-            <span className="-mt-5 w-11 h-11 rounded-full border-[3px] border-white dark:border-[#252425] bg-[#6C1530] dark:bg-[#FFB2BF] shadow-[0_12px_26px_-8px_rgba(108,21,48,0.52)] flex items-center justify-center overflow-hidden group-hover:scale-105 group-active:scale-95 transition-transform">
-              {!assistantSlot.hidden && assistantSlot.src ? (
-                <img src={assistantSlot.src} alt="" referrerPolicy="no-referrer" className="w-full h-full object-cover" />
-              ) : (
-                <Sparkles className="w-5 h-5 text-white dark:text-[#620C29]" />
-              )}
+        <button
+          type="button"
+          onClick={() => setAiModalOpen(true)}
+          aria-label={lang === 'ar' ? 'رفيق نور الذكي' : 'Nour Smart Assistant'}
+          title={lang === 'ar' ? 'رفيق نور الذكي' : 'Nour Smart Assistant'}
+          className="relative w-14 h-14 rounded-full bg-white/95 dark:bg-[#1C1B1C]/95 backdrop-blur-2xl border-2 border-[#6C1530]/25 dark:border-[#FFB2BF]/30 shadow-[0_16px_36px_-6px_rgba(108,21,48,0.32)] dark:shadow-[0_16px_36px_-6px_rgba(0,0,0,0.68)] inline-flex items-center justify-center shrink-0 hover:scale-105 active:scale-95 transition-transform duration-150 focus:outline-none"
+        >
+          {!assistantSlot.hidden && assistantSlot.src ? (
+            <img
+              src={assistantSlot.src}
+              alt={lang === 'ar' ? 'رفيق نور' : 'Nour Assistant'}
+              referrerPolicy="no-referrer"
+              className="w-11 h-11 rounded-full object-cover"
+            />
+          ) : (
+            <span className="w-11 h-11 rounded-full bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29] flex items-center justify-center">
+              <Sparkles className="w-5 h-5" />
             </span>
-            <span className="text-[9px] font-bold text-[#6C1530] dark:text-[#FFB2BF] leading-tight mt-0.5 truncate max-w-full">
-              {lang === 'ar' ? 'رفيق' : 'Assistant'}
-            </span>
-          </button>
-
-          {mobileNavItems.slice(2).map((item) => {
-            const active = !isNotFoundRoute && !isPrivacyPolicyRoute && activeTab === item.id;
-            const sharedClass = `relative min-h-[48px] rounded-full flex flex-col items-center justify-center gap-0.5 px-1 text-[10px] font-bold transition-all duration-150 ${
-              active
-                ? 'bg-[#AEEEEB] dark:bg-[#00504E] text-[#2E6E6C] dark:text-[#93D2CF] shadow-xs'
-                : 'text-[#554245] dark:text-[#DBC0C3] hover:text-[#6C1530] dark:hover:text-[#FFB2BF]'
-            }`;
-            const inner = (
-              <>
-                {!item.slot.hidden && (
-                  <span
-                    className={`w-6 h-6 rounded-lg flex items-center justify-center transition-transform duration-150 ${
-                      active ? 'scale-105' : 'opacity-80'
-                    }`}
-                  >
-                    <img src={item.slot.src} alt="" referrerPolicy="no-referrer" className="w-5 h-5 object-contain" />
-                  </span>
-                )}
-                <span className="truncate max-w-full leading-tight">{item.label}</span>
-              </>
-            );
-
-            if (item.href) {
-              return (
-                <a
-                  key={item.id}
-                  href={item.href}
-                  onClick={(e) => handleLinkClick(e, item.id, item.href)}
-                  className={sharedClass}
-                  aria-current={active ? 'page' : undefined}
-                >
-                  {inner}
-                </a>
-              );
-            }
-
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => navigateToTab(item.id)}
-                className={sharedClass}
-                aria-current={active ? 'page' : undefined}
-              >
-                {inner}
-              </button>
-            );
-          })}
-        </div>
-      </nav>
+          )}
+        </button>
+      </div>
 
       <OfflineIndicator lang={lang} hasAudioBar={!!activeTrack} />
       <NourAiAssistantModal

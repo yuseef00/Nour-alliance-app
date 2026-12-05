@@ -68,6 +68,7 @@ import { resolveAppIconSlot } from '../services/firebase';
 import { ReciterAvatar } from './ReciterAvatar';
 import { SupportTicketsPanel } from './SupportTicketsPanel';
 import { GoogleBrandIcon } from './GoogleBrandIcon';
+import { CrystalSlotIcon } from './CrystalSymbolIcon';
 
 type AvatarAccent = 'gold' | 'emerald' | 'royal' | 'rose';
 
@@ -609,9 +610,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-4 min-w-0 flex-1">
             <div
-              className={`w-16 h-16 sm:w-[70px] sm:h-[70px] rounded-full bg-gradient-to-br from-[#F8DCDF] to-white dark:from-[#8A2D46]/45 dark:to-[#1C1B1C] border-2 ${AVATAR_RING_STYLES[avatarAccent].border} ring-4 ${AVATAR_RING_STYLES[avatarAccent].ring} p-1.5 flex items-center justify-center shadow-sm overflow-hidden shrink-0 transition-all`}
+              className={`w-16 h-16 sm:w-[70px] sm:h-[70px] rounded-full bg-gradient-to-br from-[#F8DCDF] to-white dark:from-[#8A2D46]/45 dark:to-[#1C1B1C] border-2 ${AVATAR_RING_STYLES[avatarAccent].border} ring-4 ${AVATAR_RING_STYLES[avatarAccent].ring} flex items-center justify-center shadow-sm overflow-hidden shrink-0 transition-all text-[#6C1530] dark:text-[#FFB2BF]`}
             >
-              <img src="/src/assets/images/icons/profile.png" alt={profile.displayName} className="w-full h-full object-contain" />
+              <CrystalSlotIcon iconKey="profile" filled className="text-[34px]" />
             </div>
             <div className="space-y-1.5 min-w-0 flex-1">
               {editingName ? (
@@ -1767,13 +1768,11 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                           const dlIcon = resolveAppIconSlot(navIcons, customIcons, 'appDownload', '');
                           if (dlIcon.hidden) return null;
                           return (
-                            <span className="w-8 h-8 rounded-full bg-white/20 dark:bg-black/15 flex items-center justify-center overflow-hidden p-1.5">
+                            <span className="w-8 h-8 rounded-full bg-white/20 dark:bg-black/15 flex items-center justify-center shrink-0">
                               {downloadingApp ? (
                                 <Loader2 className="w-4 h-4 animate-spin" />
-                              ) : dlIcon.src ? (
-                                <img src={dlIcon.src} alt="" referrerPolicy="no-referrer" className="w-full h-full object-contain" />
                               ) : (
-                                <Smartphone className="w-4 h-4" />
+                                <CrystalSlotIcon iconKey="appDownload" className="text-[19px]" />
                               )}
                             </span>
                           );
@@ -1932,7 +1931,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 onClick={onOpenLibrary}
                 className="min-h-[40px] px-4 rounded-full bg-[#AEEEEB]/65 dark:bg-[#00504E]/55 text-[#2E6E6C] dark:text-[#93D2CF] text-xs font-bold hover:brightness-95 transition-all inline-flex items-center gap-2"
               >
-                <img src="/src/assets/images/icons/library.png" alt="" className="w-4 h-4 object-contain shrink-0" />
+                <CrystalSlotIcon iconKey="library" className="text-[18px]" />
                 <span>{lang === 'ar' ? 'فتح المكتبة ←' : 'Open Library →'}</span>
               </button>
             )}

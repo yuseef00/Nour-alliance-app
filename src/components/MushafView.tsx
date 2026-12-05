@@ -49,6 +49,7 @@ import {
 import { resolveAppIconSlot } from '../services/firebase';
 import { ReciterAvatar } from './ReciterAvatar';
 import { VerseSheet } from './VerseSheet';
+import { CrystalSlotIcon } from './CrystalSymbolIcon';
 
 interface MushafViewProps {
   lang: Language;
@@ -179,7 +180,7 @@ export const MushafView: React.FC<MushafViewProps> = ({
   onPlayFromVerse,
   onPlaySurahFromMushaf,
 }) => {
-  const tafsirIconSlot = resolveAppIconSlot(navIcons, customIcons, 'tafsir', '/assets/aistudio/quran_01fb2fd7.png');
+  const tafsirIconSlot = resolveAppIconSlot(navIcons, customIcons, 'tafsir', '');
   const copy = t(lang);
   const initialSyncVerses = getVersesByPageSync(currentPage);
   const [verses, setVerses] = useState<Verse[]>(() => initialSyncVerses || []);
@@ -1389,12 +1390,8 @@ export const MushafView: React.FC<MushafViewProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">
               {!tafsirIconSlot.hidden && (
-                <span className="w-10 h-10 rounded-full bg-[#F8DCDF]/80 dark:bg-[#8A2D46]/40 border border-white/80 dark:border-white/15 p-1.5 flex items-center justify-center shrink-0 shadow-xs">
-                  {tafsirIconSlot.src ? (
-                    <img src={tafsirIconSlot.src} alt="" referrerPolicy="no-referrer" className="w-full h-full object-contain" />
-                  ) : (
-                    <BookOpen className="w-5 h-5 text-[#6C1530] dark:text-[#FFB2BF]" />
-                  )}
+                <span className="w-10 h-10 rounded-full bg-[#F8DCDF]/80 dark:bg-[#8A2D46]/40 border border-white/80 dark:border-white/15 flex items-center justify-center shrink-0 shadow-xs text-[#6C1530] dark:text-[#FFB2BF]">
+                  <CrystalSlotIcon iconKey="tafsir" filled className="text-[22px]" />
                 </span>
               )}
               <div>

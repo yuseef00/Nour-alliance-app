@@ -48,6 +48,30 @@
   font-family: 'Cairo', system-ui, sans-serif;
 }
 
+.material-symbols-outlined {
+  font-family: 'Material Symbols Outlined';
+  font-weight: normal;
+  font-style: normal;
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  line-height: 1 !important;
+  letter-spacing: normal;
+  text-transform: none;
+  box-sizing: content-box;
+  overflow: hidden;
+  white-space: nowrap;
+  word-wrap: normal;
+  direction: ltr;
+  -webkit-font-smoothing: antialiased;
+  vertical-align: middle;
+  font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+}
+
+.material-symbols-outlined.material-symbol-filled {
+  font-variation-settings: 'FILL' 1, 'wght' 500, 'GRAD' 0, 'opsz' 24;
+}
+
 /* Crystal Frosted Surfaces ("بلور") — translucent glass elevation & calm clarity */
 .crystal-card {
   background: rgba(255, 255, 255, 0.85);
@@ -450,6 +474,114 @@ input[type="range"].crystal-range::-moz-range-thumb {
 
 .dark ::-webkit-scrollbar-thumb {
   background: rgba(255, 178, 191, 0.24);
+}
+
+/* =========================================================
+   Noor Crystal Motion — GPU-Accelerated (transform/opacity)
+   ========================================================= */
+
+@keyframes crystalFadeUp {
+  0% {
+    opacity: 0;
+    transform: translateY(14px) scale(0.985);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes crystalOrbFloat {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-3px);
+  }
+}
+
+@keyframes crystalNavRise {
+  0% {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Staggered Crystal entrance for cards and sections (preserving Mushaf touch-flip leaf & print sheets) */
+main article:not(.mushaf-frame):not(.mushaf-enter-from-left):not(.mushaf-enter-from-right):not(.nour-a4-sheet),
+main section:not(.mushaf-frame):not(.mushaf-enter-from-left):not(.mushaf-enter-from-right):not(.nour-a4-sheet) {
+  animation: crystalFadeUp 360ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+
+main article:not(.mushaf-frame):not(.nour-a4-sheet):nth-of-type(1),
+main section:not(.mushaf-frame):not(.nour-a4-sheet):nth-of-type(1) {
+  animation-delay: 40ms;
+}
+
+main article:not(.mushaf-frame):not(.nour-a4-sheet):nth-of-type(2),
+main section:not(.mushaf-frame):not(.nour-a4-sheet):nth-of-type(2) {
+  animation-delay: 90ms;
+}
+
+main article:not(.mushaf-frame):not(.nour-a4-sheet):nth-of-type(3),
+main section:not(.mushaf-frame):not(.nour-a4-sheet):nth-of-type(3) {
+  animation-delay: 140ms;
+}
+
+main article:not(.mushaf-frame):not(.nour-a4-sheet):nth-of-type(4),
+main section:not(.mushaf-frame):not(.nour-a4-sheet):nth-of-type(4) {
+  animation-delay: 190ms;
+}
+
+main article:not(.mushaf-frame):not(.nour-a4-sheet):nth-of-type(5),
+main section:not(.mushaf-frame):not(.nour-a4-sheet):nth-of-type(5) {
+  animation-delay: 240ms;
+}
+
+/* Responsive tactile touch feedback for interactive buttons and nav items */
+button,
+a[role='tab'],
+nav a,
+nav button {
+  transition:
+    transform 150ms ease-out,
+    opacity 150ms ease-out,
+    background-color 150ms ease-out,
+    color 150ms ease-out;
+}
+
+button:not(:disabled):active,
+nav a:active,
+nav button:not(:disabled):active {
+  transform: scale(0.95);
+}
+
+/* Bottom navigation rise & gentle floating Nour Assistant orb */
+nav[aria-label='التنقل الرئيسي'],
+nav[aria-label='Mobile Navigation'] {
+  animation: crystalNavRise 320ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+
+a[aria-label='رفيق نور الذكي'],
+button[aria-label='رفيق نور الذكي'],
+a[aria-label='Nour Smart Assistant'],
+button[aria-label='Nour Smart Assistant'] {
+  animation: crystalOrbFloat 3.6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }
 
 /* Official Nour A4 Stationery Print Rules (Admin Dashboard Studio Only) */

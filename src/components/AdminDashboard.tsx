@@ -127,6 +127,7 @@ import { GoogleBrandIcon } from './GoogleBrandIcon';
 import { AdminStationeryStudio } from './AdminStationeryStudio';
 import { AdminSurveysPanel } from './AdminSurveysPanel';
 import { SurveyResponderModal } from './SurveyResponderModal';
+import { CrystalSlotIcon } from './CrystalSymbolIcon';
 
 interface AdminDashboardProps {
   lang: Language;
@@ -2845,10 +2846,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                               referrerPolicy="no-referrer"
                               className="w-full h-full object-contain"
                             />
-                          ) : (
+                          ) : item.key === 'appLogo' || item.key === 'assistant' ? (
                             <span className="text-[10px] text-[#5c6862] leading-tight">
-                              {lang === 'ar' ? 'أيقونة النظام' : 'Vector'}
+                              {lang === 'ar' ? 'افتراضي' : 'Default'}
                             </span>
+                          ) : (
+                            <CrystalSlotIcon
+                              iconKey={item.key}
+                              className="text-[24px] text-[#0f6b4f] dark:text-[#c9a44c]"
+                            />
                           )}
                         </div>
 

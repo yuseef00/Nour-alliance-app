@@ -18,6 +18,7 @@ import { fetchAyahAudioUrl, fetchQdcReciters, fetchTafsirByAyah, matchReciterToQ
 import { getOfflineTracksMeta, OFFLINE_UPDATED_EVENT, removeOfflineAudio, saveAudioOffline } from '../services/mp3QuranApi';
 import { resolveAppIconSlot } from '../services/firebase';
 import { ReciterAvatar } from './ReciterAvatar';
+import { CrystalSlotIcon } from './CrystalSymbolIcon';
 
 interface VerseSheetProps {
   verse: Verse | null;
@@ -61,7 +62,7 @@ export const VerseSheet: React.FC<VerseSheetProps> = ({
   onPlayVerse,
 }) => {
   const copy = t(lang);
-  const tafsirIconSlot = resolveAppIconSlot(navIcons, customIcons, 'tafsir', '/assets/aistudio/quran_01fb2fd7.png');
+  const tafsirIconSlot = resolveAppIconSlot(navIcons, customIcons, 'tafsir', '');
   const displayReciterName = activeReciterName || (lang === 'ar' ? 'مشاري راشد العفاسي' : 'Mishary Rashid Alafasy');
   const [tafsirSlug, setTafsirSlug] = useState<TafsirSlug>('muyassar');
   const [tafsirText, setTafsirText] = useState('');
@@ -401,12 +402,9 @@ export const VerseSheet: React.FC<VerseSheetProps> = ({
         <div className="space-y-3 pt-3 border-t border-[#DBC0C3]/35 dark:border-white/10">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h3 className="text-sm font-bold text-[#1C1B1C] dark:text-[#E6E1E2] flex items-center gap-2">
-              {!tafsirIconSlot.hidden &&
-                (tafsirIconSlot.src ? (
-                  <img src={tafsirIconSlot.src} alt="" referrerPolicy="no-referrer" className="w-5 h-5 object-contain shrink-0" />
-                ) : (
-                  <BookOpen className="w-4 h-4 text-[#6C1530] dark:text-[#FFB2BF] shrink-0" />
-                ))}
+              {!tafsirIconSlot.hidden && (
+                <CrystalSlotIcon iconKey="tafsir" filled className="text-[20px] text-[#6C1530] dark:text-[#FFB2BF]" />
+              )}
               <span>{copy.tafsir}</span>
             </h3>
             <div className="flex gap-1 p-1 rounded-full bg-[#F7F2F3] dark:bg-[#201F20]">

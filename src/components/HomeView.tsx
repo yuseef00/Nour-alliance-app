@@ -60,7 +60,8 @@ import { formatApkSizeMb, isAppDownloadAvailable, resolveAppIconSlot } from '../
 import { readUserScoped, writeUserScoped } from '../utils/userStorage';
 import { shareNourApp } from '../utils/shareApp';
 import { ReciterAvatar } from './ReciterAvatar';
-import assistantEmblemUrl from '../assets/images/nour_assistant_emblem_1796313688451.jpg';
+import { CrystalSlotIcon } from './CrystalSymbolIcon';
+import assistantEmblemUrl from '../assets/images/crystal_assistant_icon_1796505104077.jpg';
 import openingMihrabUrl from '../assets/images/nour_opening_mihrab_1796313688079.jpg';
 
 interface HomeViewProps {
@@ -638,8 +639,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
           }
           className="flex items-center gap-2.5 text-start min-w-0 flex-1 hover:opacity-85 transition-opacity min-h-[38px]"
         >
-          <span className="w-8 h-8 rounded-full bg-[#F8DCDF] dark:bg-[#8A2D46]/45 flex items-center justify-center shrink-0">
-            <Clock className="w-4 h-4 text-[#6C1530] dark:text-[#FFB2BF]" />
+          <span className="w-8 h-8 rounded-full bg-[#F8DCDF] dark:bg-[#8A2D46]/45 flex items-center justify-center shrink-0 text-[#6C1530] dark:text-[#FFB2BF]">
+            <CrystalSlotIcon iconKey="worship" className="text-[18px]" />
           </span>
           <span className="text-xs sm:text-sm font-bold text-[#1C1B1C] dark:text-[#E6E1E2] truncate">
             {lang === 'ar'
@@ -682,12 +683,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 const appDlIcon = resolveAppIconSlot(navIcons, customIcons, 'appDownload', '');
                 if (appDlIcon.hidden) return null;
                 return (
-                  <div className="w-11 h-11 rounded-2xl bg-white/15 border border-white/25 flex items-center justify-center shrink-0 overflow-hidden p-1.5">
-                    {appDlIcon.src ? (
-                      <img src={appDlIcon.src} alt="" referrerPolicy="no-referrer" className="w-full h-full object-contain" />
-                    ) : (
-                      <Smartphone className="w-5 h-5 text-[#AEEEEB]" />
-                    )}
+                  <div className="w-11 h-11 rounded-2xl bg-white/15 border border-white/25 flex items-center justify-center shrink-0 text-[#AEEEEB]">
+                    <CrystalSlotIcon iconKey="appDownload" className="text-[22px]" />
                   </div>
                 );
               })()}
@@ -982,7 +979,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
         </div>
         <div className="flex items-stretch gap-2.5 overflow-x-auto pb-1 px-1 no-scrollbar lg:grid lg:grid-cols-4 lg:overflow-visible">
           {quickDestinations.map((item, idx) => {
-            const ItemIcon = item.Icon;
             const iconKeyMap: Record<string, string> = {
               tafsir: 'tafsir',
               radios: 'radios',
@@ -995,19 +991,12 @@ export const HomeView: React.FC<HomeViewProps> = ({
               yasin: 'quran',
               mulk: 'quran',
             };
-            const defaultQuickImg =
-              item.id === 'tafsir'
-                ? '/assets/aistudio/quran_01fb2fd7.png'
-                : item.id === 'ai_assistant'
-                ? assistantEmblemUrl
-                : item.id === 'radios'
-                ? '/src/assets/images/icons/music-headphone.png'
-                : item.id === 'library'
-                ? '/src/assets/images/icons/library.png'
-                : item.id === 'baqarah' || item.id === 'kahf' || item.id === 'yasin' || item.id === 'mulk'
-                ? '/src/assets/images/icons/book.png'
-                : '';
-            const slot = resolveAppIconSlot(navIcons, customIcons, iconKeyMap[item.id] || item.id, defaultQuickImg);
+            const slot = resolveAppIconSlot(
+              navIcons,
+              customIcons,
+              iconKeyMap[item.id] || item.id,
+              item.id === 'ai_assistant' ? assistantEmblemUrl : ''
+            );
             const isTealTile = idx % 2 === 1;
             return (
               <button
@@ -1019,22 +1008,20 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 {!slot.hidden && (
                   <span
                     className={`w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 overflow-hidden ${
-                      item.id === 'ai_assistant' ? '' : 'p-1.5'
-                    } ${
                       isTealTile
                         ? 'bg-[#AEEEEB] dark:bg-[#00504E]/65 text-[#2E6E6C] dark:text-[#93D2CF]'
                         : 'bg-[#F8DCDF] dark:bg-[#8A2D46]/55 text-[#6C1530] dark:text-[#FFB2BF]'
                     }`}
                   >
-                    {slot.src ? (
+                    {item.id === 'ai_assistant' ? (
                       <img
-                        src={slot.src}
+                        src={slot.src || assistantEmblemUrl}
                         alt=""
                         referrerPolicy="no-referrer"
-                        className={`w-full h-full ${item.id === 'ai_assistant' ? 'object-cover' : 'object-contain'}`}
+                        className="w-full h-full object-cover"
                       />
                     ) : (
-                      <ItemIcon className="w-4 h-4" />
+                      <CrystalSlotIcon iconKey={item.id} className="text-[21px]" />
                     )}
                   </span>
                 )}

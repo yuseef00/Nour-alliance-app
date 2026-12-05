@@ -21,6 +21,7 @@ import { CustomIconRecord, Language, NavIconsConfig, PrayerRemoteConfig } from '
 import crystalBackdropImg from '../assets/images/crystal_player_backdrop_1796480054499.jpg';
 import { formatNumber, t } from '../i18n/translations';
 import { resolveAppIconSlot } from '../services/firebase';
+import { CrystalSlotIcon } from './CrystalSymbolIcon';
 import {
   checkNativeAdhanOverlayStatus,
   clearPrayerBoardNotification,
@@ -480,19 +481,18 @@ export const WorshipView: React.FC<WorshipViewProps> = ({
         >
           {(
             [
-              { id: 'prayer', targetKey: 'prayerTimes', label: lang === 'ar' ? 'الصلاة' : 'Prayer', Icon: Clock },
-              { id: 'adhkar', targetKey: 'adhkar', label: lang === 'ar' ? 'الأذكار' : 'Adhkar', Icon: HeartHandshake },
-              { id: 'tasbih', targetKey: 'tasbih', label: lang === 'ar' ? 'المسبحة' : 'Tasbih', Icon: Sparkles },
-              { id: 'qibla', targetKey: 'qibla', label: lang === 'ar' ? 'القبلة' : 'Qibla', Icon: Compass },
+              { id: 'prayer', targetKey: 'prayerTimes', label: lang === 'ar' ? 'الصلاة' : 'Prayer' },
+              { id: 'adhkar', targetKey: 'adhkar', label: lang === 'ar' ? 'الأذكار' : 'Adhkar' },
+              { id: 'tasbih', targetKey: 'tasbih', label: lang === 'ar' ? 'المسبحة' : 'Tasbih' },
+              { id: 'qibla', targetKey: 'qibla', label: lang === 'ar' ? 'القبلة' : 'Qibla' },
             ] as const
           ).map((tab) => {
-            const TabIcon = tab.Icon;
             const active = activeSection === tab.id;
             const slot = resolveAppIconSlot(
               navIcons,
               customIcons,
               tab.targetKey,
-              tab.id === 'tasbih' ? '' : undefined
+              ''
             );
             return (
               <button
@@ -505,12 +505,13 @@ export const WorshipView: React.FC<WorshipViewProps> = ({
                     : 'text-[#554245] dark:text-[#DBC0C3] hover:bg-[#F8DCDF]/45 dark:hover:bg-white/6'
                 }`}
               >
-                {!slot.hidden &&
-                  (slot.src ? (
-                    <img src={slot.src} alt="" referrerPolicy="no-referrer" className="w-4 h-4 object-contain shrink-0" />
-                  ) : (
-                    <TabIcon className="w-3.5 h-3.5 shrink-0" />
-                  ))}
+                {!slot.hidden && (
+                  <CrystalSlotIcon
+                    iconKey={tab.id === 'prayer' ? 'worship' : tab.targetKey}
+                    filled={active}
+                    className="text-[17px]"
+                  />
+                )}
                 <span className="truncate">{tab.label}</span>
               </button>
             );

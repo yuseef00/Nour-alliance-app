@@ -56,6 +56,7 @@ import {
 } from '../services/mp3QuranApi';
 import { resolveAppIconSlot } from '../services/firebase';
 import { ReciterAvatar } from './ReciterAvatar';
+import { CrystalSlotIcon } from './CrystalSymbolIcon';
 import type { WorshipSectionTab } from './WorshipView';
 import crystalBackdropImg from '../assets/images/crystal_player_backdrop_1796480054499.jpg';
 
@@ -115,7 +116,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   onOpenReciter,
 }) => {
   const copy = t(lang);
-  const libraryHeaderIcon = resolveAppIconSlot(navIcons, customIcons, 'library', '/src/assets/images/icons/library.png');
+  const libraryHeaderIcon = resolveAppIconSlot(navIcons, customIcons, 'library', '');
   const [subTab, setSubTab] = useState<LibrarySubTab>('overview');
 
   // Offline Mushaf & Audio state
@@ -305,12 +306,8 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
           </div>
 
           {!libraryHeaderIcon.hidden && (
-            <div className="w-12 h-12 rounded-2xl bg-white/85 dark:bg-[#1C1B1C]/86 backdrop-blur-md border border-white/90 dark:border-white/12 shadow-sm flex items-center justify-center shrink-0 overflow-hidden p-1.5">
-              {libraryHeaderIcon.src ? (
-                <img src={libraryHeaderIcon.src} alt="" referrerPolicy="no-referrer" className="w-full h-full object-contain" />
-              ) : (
-                <BookOpen className="w-5 h-5 text-[#6C1530] dark:text-[#FFB2BF]" />
-              )}
+            <div className="w-12 h-12 rounded-2xl bg-white/85 dark:bg-[#1C1B1C]/86 backdrop-blur-md border border-white/90 dark:border-white/12 shadow-sm flex items-center justify-center shrink-0 text-[#6C1530] dark:text-[#FFB2BF]">
+              <CrystalSlotIcon iconKey="library" filled className="text-[24px]" />
             </div>
           )}
         </div>
@@ -423,7 +420,6 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                   onOpenWorshipSection ? onOpenWorshipSection('qibla') : onNavigateTab('worship', '/prayer-times'),
               },
             ].map((row) => {
-              const RowIcon = row.Icon;
               const rowSlotKey: Record<string, string> = {
                 reciters: 'listen',
                 bookmarks: 'library',
@@ -433,9 +429,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                 prayer: 'prayerTimes',
                 qibla: 'qibla',
               };
-              const defaultRowImg =
-                row.id === 'downloads' ? '/src/assets/images/icons/library.png' : '';
-              const slot = resolveAppIconSlot(navIcons, customIcons, rowSlotKey[row.id] || row.id, defaultRowImg);
+              const slot = resolveAppIconSlot(navIcons, customIcons, rowSlotKey[row.id] || row.id, '');
               const isTeal = row.tone === 'teal';
               return (
                 <button
@@ -447,17 +441,13 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                   <span className="flex items-center gap-3 min-w-0">
                     {!slot.hidden && (
                       <span
-                        className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 overflow-hidden p-1.5 ${
+                        className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${
                           isTeal
                             ? 'bg-[#AEEEEB]/75 dark:bg-[#00504E] text-[#2E6E6C] dark:text-[#93D2CF]'
                             : 'bg-[#F8DCDF]/75 dark:bg-[#8A2D46]/40 text-[#6C1530] dark:text-[#FFB2BF]'
                         }`}
                       >
-                        {slot.src ? (
-                          <img src={slot.src} alt="" referrerPolicy="no-referrer" className="w-full h-full object-contain" />
-                        ) : (
-                          <RowIcon className="w-4 h-4" />
-                        )}
+                        <CrystalSlotIcon iconKey={row.id} className="text-[19px]" />
                       </span>
                     )}
                     <span className="text-sm sm:text-[15px] font-bold text-[#1C1B1C] dark:text-[#E6E1E2] truncate">

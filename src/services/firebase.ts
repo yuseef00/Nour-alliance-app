@@ -1477,20 +1477,20 @@ export const BUILTIN_APP_ICON_KEYS: readonly BuiltinAppIconKey[] = [
 ] as const;
 
 export const DEFAULT_NAV_ICONS: NavIconsConfig = {
-  home: '/src/assets/images/icons/home.png',
-  quran: '/src/assets/images/icons/book.png',
-  listen: '/src/assets/images/icons/music-headphone.png',
-  library: '/src/assets/images/icons/library.png',
-  worship: '/src/assets/images/icons/man.png',
-  profile: '/src/assets/images/icons/profile.png',
+  home: '',
+  quran: '',
+  listen: '',
+  library: '',
+  worship: '',
+  profile: '',
   appLogo: '/src/assets/images/nour_logo.png',
-  tafsir: '/assets/aistudio/quran_01fb2fd7.png',
+  tafsir: '',
   assistant: '',
   qibla: '',
   adhkar: '',
   radios: '',
   prayerTimes: '',
-  downloads: '/src/assets/images/icons/library.png',
+  downloads: '',
   appDownload: '',
 };
 
