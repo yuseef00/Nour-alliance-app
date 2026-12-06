@@ -52,9 +52,13 @@ import {
 import firebaseConfig from '../../firebase-applet-config.json';
 import {
   AdminRoleRecord,
+  AiConfig,
+  AiFontFamily,
+  AiFontScale,
   AppAppearance,
   AppDownloadConfig,
   AppDownloadSourceType,
+  AppLogoScale,
   AppReleaseChannel,
   AppReleaseRecord,
   AppReleaseRolloutMode,
@@ -273,6 +277,7 @@ async function fetchFirestoreRestAppearance(): Promise<AppAppearance | null> {
         backgroundUrl?: { stringValue?: string };
         backgroundOpacity?: { doubleValue?: number; integerValue?: string };
         backgroundBlur?: { integerValue?: string; doubleValue?: number };
+        appLogoScale?: { stringValue?: string };
         updatedBy?: { stringValue?: string };
         updatedAt?: { timestampValue?: string };
       };
@@ -288,6 +293,7 @@ async function fetchFirestoreRestAppearance(): Promise<AppAppearance | null> {
       backgroundUrl: safeUrl || (bgType === 'none' ? '' : DEFAULT_APP_APPEARANCE.backgroundUrl),
       backgroundOpacity: Math.min(0.9, Math.max(0.05, Number.isFinite(opacityRaw) ? opacityRaw : 0.26)),
       backgroundBlur: Math.min(24, Math.max(0, Math.round(Number.isFinite(blurRaw) ? blurRaw : 0))),
+      appLogoScale: normalizeAppLogoScale(f.appLogoScale?.stringValue),
       updatedBy: f.updatedBy?.stringValue,
       updatedAt: f.updatedAt?.timestampValue,
     };
@@ -1366,11 +1372,107 @@ export async function toggleFavoriteRadioRemote(
 
 export const ROOT_ADMIN_EMAIL = 'ywsfkrt300@gmail.com';
 
+export const APP_LOGO_SCALE_OPTIONS: readonly {
+  id: AppLogoScale;
+  labelAr: string;
+  labelEn: string;
+  percentLabel: string;
+}[] = [
+  { id: 'xs', labelAr: 'صغير جداً', labelEn: 'XS', percentLabel: '75%' },
+  { id: 'sm', labelAr: 'صغير', labelEn: 'Small', percentLabel: '88%' },
+  { id: 'md', labelAr: 'متوسط (افتراضي)', labelEn: 'Medium', percentLabel: '100%' },
+  { id: 'lg', labelAr: 'كبير', labelEn: 'Large', percentLabel: '120%' },
+  { id: 'xl', labelAr: 'كبير جداً', labelEn: 'XL', percentLabel: '140%' },
+  { id: '2xl', labelAr: 'ضخم', labelEn: '2XL', percentLabel: '165%' },
+];
+
+export function normalizeAppLogoScale(raw?: unknown): AppLogoScale {
+  if (
+    raw === 'xs' ||
+    raw === 'sm' ||
+    raw === 'md' ||
+    raw === 'lg' ||
+    raw === 'xl' ||
+    raw === '2xl'
+  ) {
+    return raw;
+  }
+  return 'md';
+}
+
+export type AppLogoSlotContext =
+  | 'headerMobile'
+  | 'headerDesktop'
+  | 'drawer'
+  | 'modal'
+  | 'card'
+  | 'splash';
+
+const LOGO_SIZE_CLASS_MAP: Record<AppLogoSlotContext, Record<AppLogoScale, string>> = {
+  headerMobile: {
+    xs: 'w-5 h-5',
+    sm: 'w-6 h-6',
+    md: 'w-7 h-7',
+    lg: 'w-8 h-8',
+    xl: 'w-10 h-10',
+    '2xl': 'w-11 h-11',
+  },
+  headerDesktop: {
+    xs: 'w-8 h-8',
+    sm: 'w-9 h-9',
+    md: 'w-11 h-11',
+    lg: 'w-14 h-14',
+    xl: 'w-16 h-16',
+    '2xl': 'w-20 h-20',
+  },
+  drawer: {
+    xs: 'w-9 h-9',
+    sm: 'w-10 h-10',
+    md: 'w-12 h-12',
+    lg: 'w-14 h-14',
+    xl: 'w-16 h-16',
+    '2xl': 'w-20 h-20',
+  },
+  modal: {
+    xs: 'w-11 h-11',
+    sm: 'w-12 h-12',
+    md: 'w-14 h-14',
+    lg: 'w-16 h-16',
+    xl: 'w-20 h-20',
+    '2xl': 'w-24 h-24',
+  },
+  card: {
+    xs: 'w-14 h-14',
+    sm: 'w-16 h-16',
+    md: 'w-20 h-20',
+    lg: 'w-24 h-24',
+    xl: 'w-28 h-28',
+    '2xl': 'w-32 h-32',
+  },
+  splash: {
+    xs: 'w-16 h-16 sm:w-20 sm:h-20',
+    sm: 'w-20 h-20 sm:w-24 sm:h-24',
+    md: 'w-24 h-24 sm:w-28 sm:h-28',
+    lg: 'w-28 h-28 sm:w-32 sm:h-32',
+    xl: 'w-32 h-32 sm:w-36 sm:h-36',
+    '2xl': 'w-36 h-36 sm:w-44 sm:h-44',
+  },
+};
+
+export function getAppLogoSizeClass(
+  scale: AppLogoScale | undefined,
+  context: AppLogoSlotContext
+): string {
+  const safeScale = normalizeAppLogoScale(scale);
+  return LOGO_SIZE_CLASS_MAP[context][safeScale];
+}
+
 export const DEFAULT_APP_APPEARANCE: AppAppearance = {
   backgroundType: 'default_mosque',
   backgroundUrl: '/src/assets/images/mosque_backdrop.png',
   backgroundOpacity: 0.26,
   backgroundBlur: 0,
+  appLogoScale: 'md',
 };
 
 export function sanitizeAppearanceUrl(rawUrl: string): string {
@@ -1416,6 +1518,7 @@ export function subscribeToAppAppearance(cb: (appearance: AppAppearance) => void
           backgroundUrl: safeUrl || (d.backgroundType === 'none' ? '' : DEFAULT_APP_APPEARANCE.backgroundUrl),
           backgroundOpacity: Math.min(0.9, Math.max(0.05, Number(d.backgroundOpacity ?? 0.26))),
           backgroundBlur: Math.min(24, Math.max(0, Math.round(Number(d.backgroundBlur ?? 0)))),
+          appLogoScale: normalizeAppLogoScale(d.appLogoScale),
           updatedBy: d.updatedBy ? String(d.updatedBy) : undefined,
           updatedAt: d.updatedAt instanceof Timestamp ? d.updatedAt.toDate().toISOString() : undefined,
         });
@@ -1446,6 +1549,7 @@ export async function updateAppAppearance(appearance: AppAppearance): Promise<vo
     backgroundUrl: safeUrl,
     backgroundOpacity: Math.min(0.9, Math.max(0.05, Number(appearance.backgroundOpacity))),
     backgroundBlur: Math.min(24, Math.max(0, Math.round(Number(appearance.backgroundBlur)))),
+    appLogoScale: normalizeAppLogoScale(appearance.appLogoScale),
     updatedBy: auth.currentUser.uid,
     updatedAt: serverTimestamp(),
   };
@@ -3198,6 +3302,250 @@ export async function updatePrayerRemoteConfig(config: PrayerRemoteConfig): Prom
       prepVoicePhraseAr: cleanPhrase,
       defaultSoundMode: cleanSoundMode,
       configRevision: nextRevision,
+      updatedBy: auth.currentUser.uid,
+      updatedAt: new Date().toISOString(),
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export const AI_FONT_FAMILY_OPTIONS: readonly {
+  id: AiFontFamily;
+  labelAr: string;
+  labelEn: string;
+  descAr: string;
+  descEn: string;
+  cssClass: string;
+}[] = [
+  {
+    id: 'readex',
+    labelAr: 'Readex Pro (حديث وواضح — مُوصى به)',
+    labelEn: 'Readex Pro (Crisp Modern — Recommended)',
+    descAr: 'خط عربي هندسي فائق الوضوح للقراءة السريعة والردود الطويلة.',
+    descEn: 'Clean geometric Arabic & Latin font ideal for scannable AI replies.',
+    cssClass: 'font-ai-readex',
+  },
+  {
+    id: 'naskh',
+    labelAr: 'نسخ عربي كلاسيكي (Noto Naskh Arabic)',
+    labelEn: 'Noto Naskh Arabic (Editorial)',
+    descAr: 'خط نسخي متوازن ومريح للعين في النصوص الدينية والتفسير.',
+    descEn: 'Balanced classical Naskh readability for religious guidance.',
+    cssClass: 'font-ai-naskh',
+  },
+  {
+    id: 'amiri',
+    labelAr: 'الأميري التراثي (Amiri)',
+    labelEn: 'Amiri (Classical Quranic)',
+    descAr: 'طابع مصحفي تراثي أنيق يناسب الآيات والأحاديث والأدعية.',
+    descEn: 'Elegant classical typography suited to verses & supplications.',
+    cssClass: 'font-ai-amiri',
+  },
+  {
+    id: 'cairo',
+    labelAr: 'القاهرة (Cairo)',
+    labelEn: 'Cairo (Standard UI)',
+    descAr: 'الخط القياسي لواجهة تطبيق نور.',
+    descEn: 'Standard Nour UI typeface.',
+    cssClass: 'font-ai-cairo',
+  },
+];
+
+export const AI_FONT_SCALE_OPTIONS: readonly {
+  id: AiFontScale;
+  labelAr: string;
+  labelEn: string;
+  textClass: string;
+}[] = [
+  { id: 'sm', labelAr: 'صغير', labelEn: 'Small', textClass: 'text-xs sm:text-[13px] leading-[1.8]' },
+  { id: 'md', labelAr: 'مريح (افتراضي)', labelEn: 'Comfortable', textClass: 'text-[13.5px] sm:text-[15px] leading-[1.9]' },
+  { id: 'lg', labelAr: 'كبير', labelEn: 'Large', textClass: 'text-[15px] sm:text-base leading-[1.95]' },
+  { id: 'xl', labelAr: 'كبير جداً', labelEn: 'Extra Large', textClass: 'text-base sm:text-[17.5px] leading-[2]' },
+];
+
+export const DEFAULT_AI_CONFIG: AiConfig = {
+  enabled: true,
+  directivesAr: '',
+  directivesEn: '',
+  quickCommands: [],
+  fontFamily: 'readex',
+  fontScale: 'md',
+};
+
+const VALID_AI_FONT_FAMILIES = new Set<AiFontFamily>(['cairo', 'readex', 'naskh', 'amiri']);
+const VALID_AI_FONT_SCALES = new Set<AiFontScale>(['sm', 'md', 'lg', 'xl']);
+
+export function normalizeAiFontFamily(raw?: unknown): AiFontFamily {
+  if (typeof raw === 'string' && VALID_AI_FONT_FAMILIES.has(raw as AiFontFamily)) {
+    return raw as AiFontFamily;
+  }
+  return 'readex';
+}
+
+export function normalizeAiFontScale(raw?: unknown): AiFontScale {
+  if (typeof raw === 'string' && VALID_AI_FONT_SCALES.has(raw as AiFontScale)) {
+    return raw as AiFontScale;
+  }
+  return 'md';
+}
+
+export function getAiFontClass(family: AiFontFamily | undefined): string {
+  const safe = normalizeAiFontFamily(family);
+  return AI_FONT_FAMILY_OPTIONS.find((f) => f.id === safe)?.cssClass || 'font-ai-readex';
+}
+
+export function getAiTextSizeClass(scale: AiFontScale | undefined): string {
+  const safe = normalizeAiFontScale(scale);
+  return AI_FONT_SCALE_OPTIONS.find((s) => s.id === safe)?.textClass || 'text-[13.5px] sm:text-[15px] leading-[1.9]';
+}
+
+function sanitizeQuickCommands(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const cleaned: string[] = [];
+  for (const item of raw) {
+    if (typeof item !== 'string') continue;
+    const trimmed = item.replace(/[\r\n\t]+/g, ' ').trim().slice(0, 120);
+    if (trimmed && !cleaned.includes(trimmed)) {
+      cleaned.push(trimmed);
+    }
+    if (cleaned.length >= 10) break;
+  }
+  return cleaned;
+}
+
+function normalizeAiConfig(d: Record<string, unknown>): AiConfig {
+  return {
+    enabled: d.enabled !== undefined ? Boolean(d.enabled) : true,
+    directivesAr: typeof d.directivesAr === 'string' ? d.directivesAr.slice(0, 2500) : '',
+    directivesEn: typeof d.directivesEn === 'string' ? d.directivesEn.slice(0, 2500) : '',
+    quickCommands: sanitizeQuickCommands(d.quickCommands),
+    fontFamily: normalizeAiFontFamily(d.fontFamily),
+    fontScale: normalizeAiFontScale(d.fontScale),
+    updatedBy: d.updatedBy ? String(d.updatedBy) : undefined,
+    updatedAt:
+      d.updatedAt instanceof Timestamp
+        ? d.updatedAt.toDate().toISOString()
+        : typeof d.updatedAt === 'string'
+        ? d.updatedAt
+        : undefined,
+  };
+}
+
+async function fetchFirestoreRestAiConfig(): Promise<AiConfig | null> {
+  if (typeof fetch !== 'function') return null;
+  const endpoint = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+    firebaseConfig.projectId
+  )}/databases/${encodeURIComponent(
+    firebaseConfig.firestoreDatabaseId
+  )}/documents/appConfig/aiConfig?key=${encodeURIComponent(firebaseConfig.apiKey)}`;
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = controller && typeof window !== 'undefined' ? window.setTimeout(() => controller.abort(), 9000) : null;
+  try {
+    const res = await fetch(endpoint, controller ? { signal: controller.signal } : undefined);
+    if (!res.ok) return null;
+    const json = (await res.json()) as {
+      fields?: {
+        enabled?: { booleanValue?: boolean };
+        directivesAr?: { stringValue?: string };
+        directivesEn?: { stringValue?: string };
+        quickCommands?: { arrayValue?: { values?: Array<{ stringValue?: string }> } };
+        fontFamily?: { stringValue?: string };
+        fontScale?: { stringValue?: string };
+        updatedBy?: { stringValue?: string };
+        updatedAt?: { timestampValue?: string };
+      };
+    };
+    const f = json?.fields;
+    if (!f) return null;
+    const cmds = (f.quickCommands?.arrayValue?.values || [])
+      .map((v) => v.stringValue || '')
+      .filter(Boolean);
+    return normalizeAiConfig({
+      enabled: f.enabled?.booleanValue,
+      directivesAr: f.directivesAr?.stringValue,
+      directivesEn: f.directivesEn?.stringValue,
+      quickCommands: cmds,
+      fontFamily: f.fontFamily?.stringValue,
+      fontScale: f.fontScale?.stringValue,
+      updatedBy: f.updatedBy?.stringValue,
+      updatedAt: f.updatedAt?.timestampValue,
+    });
+  } catch {
+    return null;
+  } finally {
+    if (timer !== null && typeof window !== 'undefined') {
+      window.clearTimeout(timer);
+    }
+  }
+}
+
+export function subscribeToAiConfig(cb: (config: AiConfig) => void): () => void {
+  let cancelled = false;
+  let unsub: (() => void) | null = null;
+
+  void fetchFirestoreRestAiConfig().then((restCfg) => {
+    if (!cancelled && restCfg) {
+      cb(restCfg);
+    }
+  });
+
+  void connectionReadyPromise.then((sdkReachable) => {
+    if (cancelled || !sdkReachable) return;
+    const ref = doc(db, 'appConfig', 'aiConfig');
+    unsub = onSnapshot(
+      ref,
+      (snap) => {
+        if (cancelled) return;
+        if (!snap.exists()) {
+          cb(DEFAULT_AI_CONFIG);
+          return;
+        }
+        cb(normalizeAiConfig(snap.data() as Record<string, unknown>));
+      },
+      (error) => {
+        console.warn('AI config subscription warning:', error);
+      }
+    );
+  });
+
+  return () => {
+    cancelled = true;
+    unsub?.();
+  };
+}
+
+export async function updateAiConfig(config: AiConfig): Promise<AiConfig> {
+  if (!auth.currentUser || !auth.currentUser.emailVerified) {
+    throw new Error('Verified admin authentication required');
+  }
+  const cleanDirectivesAr = config.directivesAr.trim().slice(0, 2500);
+  const cleanDirectivesEn = config.directivesEn.trim().slice(0, 2500);
+  const cleanCommands = sanitizeQuickCommands(config.quickCommands);
+  const cleanFontFamily = normalizeAiFontFamily(config.fontFamily);
+  const cleanFontScale = normalizeAiFontScale(config.fontScale);
+
+  const path = 'appConfig/aiConfig';
+  const payload = {
+    enabled: Boolean(config.enabled),
+    directivesAr: cleanDirectivesAr,
+    directivesEn: cleanDirectivesEn,
+    quickCommands: cleanCommands,
+    fontFamily: cleanFontFamily,
+    fontScale: cleanFontScale,
+    updatedBy: auth.currentUser.uid,
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    await setDoc(doc(db, 'appConfig', 'aiConfig'), payload);
+    return {
+      enabled: Boolean(config.enabled),
+      directivesAr: cleanDirectivesAr,
+      directivesEn: cleanDirectivesEn,
+      quickCommands: cleanCommands,
+      fontFamily: cleanFontFamily,
+      fontScale: cleanFontScale,
       updatedBy: auth.currentUser.uid,
       updatedAt: new Date().toISOString(),
     };

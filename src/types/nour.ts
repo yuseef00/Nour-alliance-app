@@ -167,12 +167,14 @@ export interface AdhkarItem {
 }
 
 export type BackgroundType = 'default_mosque' | 'preset' | 'custom_url' | 'custom_upload' | 'none';
+export type AppLogoScale = 'xs' | 'sm' | 'md' | 'lg' | 'xl' | '2xl';
 
 export interface AppAppearance {
   backgroundType: BackgroundType;
   backgroundUrl: string;
   backgroundOpacity: number;
   backgroundBlur: number;
+  appLogoScale?: AppLogoScale;
   updatedBy?: string;
   updatedAt?: string;
 }
@@ -349,6 +351,19 @@ export interface PrayerRemoteConfig {
 }
 
 export type AiAssistantMode = 'dream' | 'religious' | 'general';
+export type AiFontFamily = 'cairo' | 'readex' | 'naskh' | 'amiri';
+export type AiFontScale = 'sm' | 'md' | 'lg' | 'xl';
+
+export interface AiConfig {
+  enabled: boolean;
+  directivesAr: string;
+  directivesEn: string;
+  quickCommands: string[];
+  fontFamily: AiFontFamily;
+  fontScale: AiFontScale;
+  updatedBy?: string;
+  updatedAt?: string;
+}
 
 export interface AiQuotaStatus {
   dailyLimit: number;

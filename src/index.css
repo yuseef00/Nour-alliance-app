@@ -48,6 +48,25 @@
   font-family: 'Cairo', system-ui, sans-serif;
 }
 
+.font-ai-cairo {
+  font-family: 'Cairo', system-ui, -apple-system, sans-serif;
+}
+
+.font-ai-readex {
+  font-family: 'Readex Pro', 'Cairo', system-ui, sans-serif;
+  font-feature-settings: "kern" 1, "liga" 1;
+}
+
+.font-ai-naskh {
+  font-family: 'Noto Naskh Arabic', 'Amiri', 'Cairo', serif;
+  font-feature-settings: "kern" 1, "liga" 1;
+}
+
+.font-ai-amiri {
+  font-family: 'Amiri', 'Noto Naskh Arabic', serif;
+  font-feature-settings: "kern" 1, "liga" 1;
+}
+
 .material-symbols-outlined {
   font-family: 'Material Symbols Outlined';
   font-weight: normal;
@@ -367,9 +386,9 @@ input[type="range"].crystal-range::-moz-range-thumb {
 /* Elevated Motion & Interaction Tokens */
 .card-lift {
   transition:
-    transform 160ms cubic-bezier(0.16, 1, 0.3, 1),
-    border-color 160ms ease,
-    box-shadow 160ms ease;
+    transform 100ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 100ms ease,
+    box-shadow 100ms ease;
 }
 
 .card-lift:hover {
@@ -477,17 +496,46 @@ input[type="range"].crystal-range::-moz-range-thumb {
 }
 
 /* =========================================================
-   Noor Crystal Motion — GPU-Accelerated (transform/opacity)
+   Noor Fast Motion — Snappy GPU-Only (transform / opacity)
    ========================================================= */
 
-@keyframes crystalFadeUp {
+:root {
+  --noor-ease-fast: cubic-bezier(0.22, 1, 0.36, 1);
+  --noor-dur-enter: 130ms;
+  --noor-dur-tab: 100ms;
+  --noor-dur-tap: 85ms;
+}
+
+@keyframes fastFadeUp {
   0% {
     opacity: 0;
-    transform: translateY(14px) scale(0.985);
+    transform: translateY(6px);
   }
   100% {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: translateY(0);
+  }
+}
+
+@keyframes fastTabSwitch {
+  0% {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes fastNavRise {
+  0% {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
   }
 }
 
@@ -501,70 +549,61 @@ input[type="range"].crystal-range::-moz-range-thumb {
   }
 }
 
-@keyframes crystalNavRise {
-  0% {
-    opacity: 0;
-    transform: translateY(18px);
-  }
-  100% {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-/* Staggered Crystal entrance for cards and sections (preserving Mushaf touch-flip leaf & print sheets) */
+/* Fast card & section entrance (preserving Mushaf touch-flip leaf & print sheets) */
 main article:not(.mushaf-frame):not(.mushaf-enter-from-left):not(.mushaf-enter-from-right):not(.nour-a4-sheet),
 main section:not(.mushaf-frame):not(.mushaf-enter-from-left):not(.mushaf-enter-from-right):not(.nour-a4-sheet) {
-  animation: crystalFadeUp 360ms cubic-bezier(0.2, 0, 0, 1) both;
+  animation: fastFadeUp var(--noor-dur-enter) var(--noor-ease-fast) both;
+  will-change: transform, opacity;
 }
 
+/* Light stagger capped at 3 elements (0ms - 40ms) */
 main article:not(.mushaf-frame):not(.nour-a4-sheet):nth-of-type(1),
 main section:not(.mushaf-frame):not(.nour-a4-sheet):nth-of-type(1) {
-  animation-delay: 40ms;
+  animation-delay: 0ms;
 }
 
 main article:not(.mushaf-frame):not(.nour-a4-sheet):nth-of-type(2),
 main section:not(.mushaf-frame):not(.nour-a4-sheet):nth-of-type(2) {
-  animation-delay: 90ms;
+  animation-delay: 20ms;
 }
 
 main article:not(.mushaf-frame):not(.nour-a4-sheet):nth-of-type(3),
 main section:not(.mushaf-frame):not(.nour-a4-sheet):nth-of-type(3) {
-  animation-delay: 140ms;
+  animation-delay: 40ms;
 }
 
-main article:not(.mushaf-frame):not(.nour-a4-sheet):nth-of-type(4),
-main section:not(.mushaf-frame):not(.nour-a4-sheet):nth-of-type(4) {
-  animation-delay: 190ms;
+main article:not(.mushaf-frame):not(.nour-a4-sheet):nth-of-type(n+4),
+main section:not(.mushaf-frame):not(.nour-a4-sheet):nth-of-type(n+4) {
+  animation-delay: 0ms;
 }
 
-main article:not(.mushaf-frame):not(.nour-a4-sheet):nth-of-type(5),
-main section:not(.mushaf-frame):not(.nour-a4-sheet):nth-of-type(5) {
-  animation-delay: 240ms;
+/* Fast tab panel switch (100ms) */
+[role='tabpanel'].is-active {
+  animation: fastTabSwitch var(--noor-dur-tab) var(--noor-ease-fast) both;
 }
 
-/* Responsive tactile touch feedback for interactive buttons and nav items */
+/* Instant tactile touch feedback for buttons, tabs, and nav links (85ms) */
 button,
 a[role='tab'],
 nav a,
 nav button {
   transition:
-    transform 150ms ease-out,
-    opacity 150ms ease-out,
-    background-color 150ms ease-out,
-    color 150ms ease-out;
+    transform var(--noor-dur-tap) ease-out,
+    opacity var(--noor-dur-tap) ease-out,
+    background-color var(--noor-dur-tap) ease-out,
+    color var(--noor-dur-tap) ease-out;
 }
 
 button:not(:disabled):active,
 nav a:active,
 nav button:not(:disabled):active {
-  transform: scale(0.95);
+  transform: scale(0.96);
 }
 
-/* Bottom navigation rise & gentle floating Nour Assistant orb */
+/* Fast bottom navigation rise & gentle floating Nour Assistant orb */
 nav[aria-label='التنقل الرئيسي'],
 nav[aria-label='Mobile Navigation'] {
-  animation: crystalNavRise 320ms cubic-bezier(0.2, 0, 0, 1) both;
+  animation: fastNavRise 110ms var(--noor-ease-fast) both;
 }
 
 a[aria-label='رفيق نور الذكي'],

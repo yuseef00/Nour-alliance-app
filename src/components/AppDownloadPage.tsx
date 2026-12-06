@@ -1,7 +1,7 @@
 import React from 'react';
 import { ArrowLeft, ArrowRight, CheckCircle2, Download, Globe, Loader2, ShieldCheck, Smartphone } from 'lucide-react';
-import { AppDownloadConfig, CustomIconRecord, Language, NavIconsConfig } from '../types/nour';
-import { formatApkSizeMb, isAppDownloadAvailable, resolveAppIconSlot } from '../services/firebase';
+import { AppDownloadConfig, AppLogoScale, CustomIconRecord, Language, NavIconsConfig } from '../types/nour';
+import { formatApkSizeMb, getAppLogoSizeClass, isAppDownloadAvailable, resolveAppIconSlot } from '../services/firebase';
 import { AppBackdrop } from './AppBackdrop';
 
 const SPLASH_EMBLEM = '/assets/aistudio/1000510656_59c81d11.png';
@@ -12,6 +12,7 @@ interface AppDownloadPageProps {
   downloadingApp: boolean;
   downloadAppProgress: number;
   downloadAppError: string | null;
+  logoScale?: AppLogoScale;
   navIcons?: NavIconsConfig;
   customIcons?: CustomIconRecord[];
   onDownloadApp: () => void;
@@ -24,6 +25,7 @@ export const AppDownloadPage: React.FC<AppDownloadPageProps> = ({
   downloadingApp,
   downloadAppProgress,
   downloadAppError,
+  logoScale,
   navIcons,
   customIcons,
   onDownloadApp,
@@ -54,7 +56,7 @@ export const AppDownloadPage: React.FC<AppDownloadPageProps> = ({
               src={logoSlot.src || SPLASH_EMBLEM}
               alt={lang === 'ar' ? 'شعار تطبيق نور' : 'Nour App Logo'}
               referrerPolicy="no-referrer"
-              className="w-24 h-24 mx-auto object-contain"
+              className={`${getAppLogoSizeClass(logoScale, 'card')} mx-auto object-contain`}
             />
           )}
 

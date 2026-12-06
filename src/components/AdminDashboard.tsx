@@ -2,8 +2,10 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { User } from 'firebase/auth';
 import {
   AdminRoleRecord,
+  AiConfig,
   AppAppearance,
   AppDownloadConfig,
+  AppLogoScale,
   AppReleaseChannel,
   AppReleaseRecord,
   AppReleaseRolloutMode,
@@ -23,9 +25,13 @@ import {
 } from '../types/nour';
 import {
   addAdminRole,
+  AI_FONT_FAMILY_OPTIONS,
+  AI_FONT_SCALE_OPTIONS,
+  APP_LOGO_SCALE_OPTIONS,
   auth,
   BUILTIN_APP_ICON_KEYS,
   checkIsAdmin,
+  DEFAULT_AI_CONFIG,
   DEFAULT_APP_APPEARANCE,
   DEFAULT_APP_DOWNLOAD_CONFIG,
   DEFAULT_APP_UPDATE_CONFIG,
@@ -35,12 +41,18 @@ import {
   deleteAppRelease,
   deleteCustomIcon,
   formatApkSizeMb,
+  getAiFontClass,
+  getAiTextSizeClass,
+  getAppLogoSizeClass,
   ICON_HIDDEN_VALUE,
   isAppDownloadAvailable,
+  normalizeAppLogoScale,
   publishAppRelease,
+  resolveAppIconSlot,
   subscribeToAppReleases,
   subscribeToCustomIcons,
   subscribeToNavIcons,
+  updateAiConfig,
   updateAppReleaseStatus,
   updateNavIcons,
   updatePrayerRemoteConfig,
@@ -100,11 +112,13 @@ interface AdminDashboardProps {
   currentAppUpdate: AppUpdateConfig;
   currentAppDownload: AppDownloadConfig;
   currentPrayerConfig: PrayerRemoteConfig;
+  currentAiConfig: AiConfig;
   onExitAdmin: () => void;
 }
 
 type AdminTab =
   | 'analytics'
+  | 'aiAssistant'
   | 'prayerSync'
   | 'surveys'
   | 'updates'
@@ -287,6 +301,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   currentAppUpdate,
   currentAppDownload,
   currentPrayerConfig,
+  currentAiConfig,
   onExitAdmin,
 }) => {
   const [user, setUser] = useState<User | null>(() => auth.currentUser);
@@ -508,6 +523,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [testingPrayerVoice, setTestingPrayerVoice] = useState(false);
   const [prayerCfgNotice, setPrayerCfgNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
+  // AI Assistant Directives & Typography State
+  const [draftAiConfig, setDraftAiConfig] = useState<AiConfig>(currentAiConfig || DEFAULT_AI_CONFIG);
+  const [newAiCommandInput, setNewAiCommandInput] = useState('');
+  const [savingAiConfig, setSavingAiConfig] = useState(false);
+  const [aiConfigNotice, setAiConfigNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
   // Reciter Portraits Manager State
   const [recitersList, setRecitersList] = useState<Reciter[]>([]);
   const [loadingReciters, setLoadingReciters] = useState(false);
@@ -549,6 +570,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   useEffect(() => {
     setDraftPrayerCfg(currentPrayerConfig || DEFAULT_PRAYER_REMOTE_CONFIG);
   }, [currentPrayerConfig]);
+
+  useEffect(() => {
+    setDraftAiConfig(currentAiConfig || DEFAULT_AI_CONFIG);
+  }, [currentAiConfig]);
 
   useEffect(() => {
     const unsub = subscribeToAuth(async (u) => {
@@ -683,7 +708,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       await updateAppAppearance(target);
       setAppearanceNotice({
         type: 'ok',
-        text: lang === 'ar' ? 'تم تحديث خلفية التطبيق لجميع المستخدمين بنجاح.' : 'App background updated for all visitors.',
+        text:
+          lang === 'ar'
+            ? 'تم حفظ وتطبيق الخلفية وحجم الشعار لجميع المستخدمين بنجاح.'
+            : 'App background and logo size updated for all visitors.',
       });
     } catch (err) {
       setAppearanceNotice({
@@ -692,6 +720,83 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       });
     } finally {
       setSavingAppearance(false);
+    }
+  };
+
+  const stepDraftLogoScale = (direction: -1 | 1) => {
+    const order = APP_LOGO_SCALE_OPTIONS.map((o) => o.id);
+    const cur = normalizeAppLogoScale(draftAppearance.appLogoScale);
+    const idx = Math.max(0, order.indexOf(cur));
+    const nextIdx = Math.min(order.length - 1, Math.max(0, idx + direction));
+    setDraftAppearance((prev) => ({ ...prev, appLogoScale: order[nextIdx] }));
+  };
+
+  const handleSaveLogoScaleQuick = async (nextScale?: AppLogoScale) => {
+    const targetScale = nextScale || normalizeAppLogoScale(draftAppearance.appLogoScale);
+    const nextAppearance: AppAppearance = {
+      ...draftAppearance,
+      appLogoScale: targetScale,
+    };
+    setDraftAppearance(nextAppearance);
+    setSavingAppearance(true);
+    setNavIconsNotice(null);
+    setAppearanceNotice(null);
+    try {
+      await updateAppAppearance(nextAppearance);
+      const okMsg =
+        lang === 'ar'
+          ? 'تم تحديث حجم شعار التطبيق وتطبيقه في جميع الشاشات.'
+          : 'App logo size saved and applied across the app.';
+      setNavIconsNotice({ type: 'ok', text: okMsg });
+      setAppearanceNotice({ type: 'ok', text: okMsg });
+    } catch (err) {
+      const errMsg = err instanceof Error ? err.message : 'Failed to save logo size';
+      setNavIconsNotice({ type: 'err', text: errMsg });
+      setAppearanceNotice({ type: 'err', text: errMsg });
+    } finally {
+      setSavingAppearance(false);
+    }
+  };
+
+  const handleAddQuickAiCommand = (rawCmd: string) => {
+    const clean = rawCmd.replace(/[\r\n\t]+/g, ' ').trim().slice(0, 120);
+    if (!clean) return;
+    setDraftAiConfig((prev) => {
+      if (prev.quickCommands.includes(clean) || prev.quickCommands.length >= 10) {
+        return prev;
+      }
+      return { ...prev, quickCommands: [...prev.quickCommands, clean] };
+    });
+    setNewAiCommandInput('');
+  };
+
+  const handleRemoveQuickAiCommand = (cmdToRemove: string) => {
+    setDraftAiConfig((prev) => ({
+      ...prev,
+      quickCommands: prev.quickCommands.filter((c) => c !== cmdToRemove),
+    }));
+  };
+
+  const handleSaveAiConfig = async (target: AiConfig = draftAiConfig) => {
+    setSavingAiConfig(true);
+    setAiConfigNotice(null);
+    try {
+      const saved = await updateAiConfig(target);
+      setDraftAiConfig(saved);
+      setAiConfigNotice({
+        type: 'ok',
+        text:
+          lang === 'ar'
+            ? 'تم حفظ توجيهات وأوامر الذكاء الاصطناعي وإعدادات الخط وتفعيلها فوراً.'
+            : 'AI directives, commands, and typography settings saved and applied live.',
+      });
+    } catch (err) {
+      setAiConfigNotice({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Failed to save AI configuration',
+      });
+    } finally {
+      setSavingAiConfig(false);
     }
   };
 
@@ -1582,6 +1687,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     URL.revokeObjectURL(url);
   };
 
+  const adminLogoSlot = resolveAppIconSlot(navIcons, customIconsList, 'appLogo', nourLogoImg);
+  const currentLogoScale = normalizeAppLogoScale(draftAppearance.appLogoScale);
+
   // LOCKED GATE VIEW
   if (checkingAuth || !isAdmin) {
     return (
@@ -1599,11 +1707,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         <div className="w-full max-w-md rounded-3xl bg-white/85 dark:bg-[#1C1B1C]/86 backdrop-blur-xl border border-white/90 dark:border-white/12 p-7 sm:p-8 space-y-6 shadow-[0_20px_50px_-12px_rgba(108,21,48,0.16)] dark:shadow-[0_20px_50px_-12px_rgba(0,0,0,0.6)] relative z-10">
           <div className="flex flex-col items-center text-center space-y-3">
             <div className="relative flex items-center justify-center">
-              <img
-                src={nourLogoImg}
-                alt="نور"
-                className="w-16 h-16 rounded-full object-contain p-1 bg-white dark:bg-[#201F20] border-2 border-[#F8DCDF] dark:border-[#8A2D46] shadow-md"
-              />
+              {!adminLogoSlot.hidden && (
+                <img
+                  src={adminLogoSlot.src || nourLogoImg}
+                  alt="نور"
+                  className={`${getAppLogoSizeClass(currentAppearance.appLogoScale, 'modal')} rounded-full object-contain p-1 bg-white dark:bg-[#201F20] border-2 border-[#F8DCDF] dark:border-[#8A2D46] shadow-md transition-all`}
+                />
+              )}
               <span className="absolute -bottom-1 -end-1 w-7 h-7 rounded-full bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29] border-2 border-white dark:border-[#1C1B1C] flex items-center justify-center shadow-sm">
                 <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
                   {user && !checkingAuth ? 'gpp_maybe' : 'lock'}
@@ -1709,14 +1819,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   // UNLOCKED ADMIN CONSOLE
   const tabs: { id: AdminTab; labelAr: string; labelEn: string }[] = [
     { id: 'analytics', labelAr: 'التحليلات والزيارات', labelEn: 'Analytics' },
+    { id: 'aiAssistant', labelAr: 'توجيهات الذكاء الاصطناعي والخط', labelEn: 'AI Directives & Font' },
     { id: 'prayerSync', labelAr: 'منبه وصوت الصلاة التلقائي', labelEn: 'Prayer Voice Sync' },
     { id: 'surveys', labelAr: 'الاستبيانات والمشاركات', labelEn: 'Surveys' },
     { id: 'updates', labelAr: 'التحديثات والنسخ الصادرة', labelEn: 'Updates & Releases' },
     { id: 'appDownload', labelAr: 'ملف وتحميل التطبيق (APK)', labelEn: 'App Download (APK)' },
     { id: 'users', labelAr: 'المستخدمون', labelEn: 'Users' },
     { id: 'reciters', labelAr: 'صور القراء', labelEn: 'Reciter Photos' },
-    { id: 'appearance', labelAr: 'خلفية التطبيق', labelEn: 'Appearance' },
-    { id: 'navIcons', labelAr: 'أيقونات شريط التنقل', labelEn: 'Nav Icons' },
+    { id: 'appearance', labelAr: 'خلفية التطبيق وحجم الشعار', labelEn: 'Appearance & Logo Size' },
+    { id: 'navIcons', labelAr: 'الأيقونات والشعار', labelEn: 'Icons & Logo' },
     { id: 'stationery', labelAr: 'قالب الورقة والطباعة', labelEn: 'Official Stationery' },
     {
       id: 'support',
@@ -1743,12 +1854,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         {/* Unified Crystal Admin Header */}
         <header className="nour-no-print p-4 sm:p-5 rounded-3xl bg-white/85 dark:bg-[#1C1B1C]/86 backdrop-blur-xl border border-white/90 dark:border-white/12 shadow-[0_20px_50px_-12px_rgba(108,21,48,0.12)] dark:shadow-[0_20px_50px_-12px_rgba(0,0,0,0.55)] flex flex-col md:flex-row md:items-center md:justify-between gap-4">
           <div className="flex items-center gap-3.5 min-w-0">
-            <img
-              src={nourLogoImg}
-              alt="نور"
-              referrerPolicy="no-referrer"
-              className="w-11 h-11 rounded-full object-contain p-0.5 bg-white dark:bg-[#201F20] border border-[#DBC0C3]/75 dark:border-white/20 shrink-0 shadow-sm"
-            />
+            {!adminLogoSlot.hidden && (
+              <img
+                src={adminLogoSlot.src || nourLogoImg}
+                alt="نور"
+                referrerPolicy="no-referrer"
+                className={`${getAppLogoSizeClass(currentAppearance.appLogoScale, 'headerDesktop')} rounded-full object-contain p-0.5 bg-white dark:bg-[#201F20] border border-[#DBC0C3]/75 dark:border-white/20 shrink-0 shadow-sm transition-all`}
+              />
+            )}
             <div className="flex flex-col min-w-0">
               <h1 className="text-base sm:text-lg font-bold text-[#1C1B1C] dark:text-[#E6E1E2] text-balance truncate">
                 {lang === 'ar' ? 'لوحة تحكم المشرف — نور' : 'Nour Admin Console'}
@@ -2849,13 +2962,118 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         }`}
                       />
                     )}
-                    <div className="relative z-10 w-full max-w-xs rounded-2xl bg-white/85 dark:bg-[#1C1B1C]/86 backdrop-blur-xl border border-white/90 dark:border-white/15 p-4 text-center space-y-1 shadow-lg">
+                    <div className="relative z-10 w-full max-w-xs rounded-2xl bg-white/85 dark:bg-[#1C1B1C]/86 backdrop-blur-xl border border-white/90 dark:border-white/15 p-4 text-center space-y-2 shadow-lg">
+                      {!adminLogoSlot.hidden && (
+                        <img
+                          src={adminLogoSlot.src || nourLogoImg}
+                          alt="Nour Logo"
+                          className={`${getAppLogoSizeClass(currentLogoScale, 'headerDesktop')} mx-auto object-contain transition-all duration-200`}
+                        />
+                      )}
                       <p className="font-quran text-xl font-bold text-[#6C1530] dark:text-[#FFB2BF]">نور</p>
                       <p className="text-[11px] text-[#554245] dark:text-[#DBC0C3]">
-                        {lang === 'ar' ? 'هكذا ستظهر البطاقات البلورية فوق الخلفية' : 'Crystal cards preview over background'}
+                        {lang === 'ar' ? 'هكذا سيظهر الشعار والبطاقات فوق الخلفية' : 'Live logo & crystal card preview'}
                       </p>
                     </div>
                   </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Dedicated App Logo Resizing Card */}
+            <div className="rounded-3xl bg-white/85 dark:bg-[#1C1B1C]/86 backdrop-blur-xl border border-white/90 dark:border-white/12 shadow-[0_20px_50px_-12px_rgba(108,21,48,0.12)] dark:shadow-[0_20px_50px_-12px_rgba(0,0,0,0.55)] p-5 sm:p-6 space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className="w-10 h-10 rounded-xl bg-[#AEEEEB]/70 dark:bg-[#00504E]/55 text-[#276866] dark:text-[#93D2CF] inline-flex items-center justify-center shrink-0">
+                    <span className="material-symbols-outlined text-[20px]" aria-hidden="true">aspect_ratio</span>
+                  </span>
+                  <div className="min-w-0">
+                    <h2 className="text-base font-bold text-[#1C1B1C] dark:text-[#E6E1E2] truncate">
+                      {lang === 'ar' ? 'تكبير وتصغير شعار التطبيق (Logo Size)' : 'App Logo Size Control'}
+                    </h2>
+                    <p className="text-xs text-[#554245] dark:text-[#DBC0C3]">
+                      {lang === 'ar'
+                        ? 'تحكم بحجم شعار «نور» في الشريط العلوي، شاشة الترحيب، صفحات الدخول والتحميل، ولوحة المشرف.'
+                        : 'Resize the Nour logo globally across headers, splash, auth, download, and admin views.'}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    disabled={currentLogoScale === 'xs'}
+                    onClick={() => stepDraftLogoScale(-1)}
+                    aria-label={lang === 'ar' ? 'تصغير الشعار' : 'Shrink logo'}
+                    className="w-10 h-10 rounded-full bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/65 dark:border-white/15 flex items-center justify-center text-[#6C1530] dark:text-[#FFB2BF] hover:bg-[#F8DCDF]/55 disabled:opacity-40 transition-colors"
+                  >
+                    <span className="material-symbols-outlined text-[20px]" aria-hidden="true">zoom_out</span>
+                  </button>
+                  <span className="min-w-[84px] text-center px-3 py-1.5 rounded-full bg-[#F8DCDF]/65 dark:bg-[#8A2D46]/40 text-xs font-bold text-[#6C1530] dark:text-[#FFB2BF]">
+                    {APP_LOGO_SCALE_OPTIONS.find((o) => o.id === currentLogoScale)?.percentLabel || '100%'}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={currentLogoScale === '2xl'}
+                    onClick={() => stepDraftLogoScale(1)}
+                    aria-label={lang === 'ar' ? 'تكبير الشعار' : 'Enlarge logo'}
+                    className="w-10 h-10 rounded-full bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/65 dark:border-white/15 flex items-center justify-center text-[#276866] dark:text-[#93D2CF] hover:bg-[#AEEEEB]/45 disabled:opacity-40 transition-colors"
+                  >
+                    <span className="material-symbols-outlined text-[20px]" aria-hidden="true">zoom_in</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-center">
+                <div className="md:col-span-7 grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                  {APP_LOGO_SCALE_OPTIONS.map((opt) => {
+                    const selected = currentLogoScale === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setDraftAppearance((prev) => ({ ...prev, appLogoScale: opt.id }))}
+                        className={`p-3 rounded-2xl border text-start transition-all space-y-1 ${
+                          selected
+                            ? 'border-2 border-[#6C1530] dark:border-[#FFB2BF] bg-[#F8DCDF]/45 dark:bg-[#8A2D46]/30 shadow-xs'
+                            : 'border-[#DBC0C3]/55 dark:border-white/12 bg-[#F7F2F3] dark:bg-[#201F20] hover:border-[#6C1530]/45'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">
+                            {lang === 'ar' ? opt.labelAr : opt.labelEn}
+                          </span>
+                          <span className="text-[11px] font-mono font-bold text-[#276866] dark:text-[#93D2CF]">
+                            {opt.percentLabel}
+                          </span>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="md:col-span-5 rounded-2xl border border-[#DBC0C3]/55 dark:border-white/12 bg-[#FDF8F9] dark:bg-[#141314] p-4 flex flex-col items-center justify-center gap-3 min-h-[172px]">
+                  {!adminLogoSlot.hidden ? (
+                    <img
+                      src={adminLogoSlot.src || nourLogoImg}
+                      alt={lang === 'ar' ? 'معاينة حجم الشعار' : 'Logo Size Preview'}
+                      referrerPolicy="no-referrer"
+                      className={`${getAppLogoSizeClass(currentLogoScale, 'card')} object-contain transition-all duration-200 drop-shadow-md`}
+                    />
+                  ) : (
+                    <span className="text-xs font-bold text-[#93000A] dark:text-[#FFB4AB]">
+                      {lang === 'ar' ? 'الشعار مخفي حالياً من تبويب الأيقونات' : 'Logo currently hidden in Icons tab'}
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    disabled={savingAppearance}
+                    onClick={() => void handleSaveLogoScaleQuick()}
+                    className="min-h-[40px] px-5 rounded-full bg-[#6C1530] hover:bg-[#8A2D46] dark:bg-[#FFB2BF] dark:text-[#620C29] text-white text-xs font-bold inline-flex items-center gap-2 disabled:opacity-60 shadow-sm transition-colors"
+                  >
+                    <span className="material-symbols-outlined text-[16px]" aria-hidden="true">check_circle</span>
+                    <span>{lang === 'ar' ? 'حفظ وتطبيق حجم الشعار' : 'Save & Apply Logo Size'}</span>
+                  </button>
                 </div>
               </div>
             </div>
@@ -2902,6 +3120,59 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   {navIconsNotice.text}
                 </div>
               )}
+
+              {/* Quick Logo Scale Bar right inside Icons & Logo tab */}
+              <div className="rounded-2xl border border-[#6C1530]/20 dark:border-[#FFB2BF]/25 bg-[#F8DCDF]/25 dark:bg-[#8A2D46]/15 p-4 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  {!adminLogoSlot.hidden && (
+                    <img
+                      src={adminLogoSlot.src || nourLogoImg}
+                      alt="نور"
+                      referrerPolicy="no-referrer"
+                      className={`${getAppLogoSizeClass(currentLogoScale, 'headerDesktop')} object-contain transition-all duration-200 shrink-0`}
+                    />
+                  )}
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">
+                      {lang === 'ar' ? 'حجم شعار التطبيق العام (App Logo Scale)' : 'Global App Logo Scale'}
+                    </p>
+                    <p className="text-[11px] text-[#554245] dark:text-[#DBC0C3]">
+                      {lang === 'ar'
+                        ? `الحجم المختار: ${APP_LOGO_SCALE_OPTIONS.find((o) => o.id === currentLogoScale)?.labelAr || 'متوسط'} (${APP_LOGO_SCALE_OPTIONS.find((o) => o.id === currentLogoScale)?.percentLabel || '100%'})`
+                        : `Selected: ${APP_LOGO_SCALE_OPTIONS.find((o) => o.id === currentLogoScale)?.labelEn || 'Medium'} (${APP_LOGO_SCALE_OPTIONS.find((o) => o.id === currentLogoScale)?.percentLabel || '100%'})`}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={currentLogoScale === 'xs'}
+                    onClick={() => stepDraftLogoScale(-1)}
+                    className="min-h-[36px] px-3 rounded-full bg-white dark:bg-[#201F20] border border-[#DBC0C3]/65 dark:border-white/15 text-xs font-bold text-[#6C1530] dark:text-[#FFB2BF] inline-flex items-center gap-1 disabled:opacity-40"
+                  >
+                    <span className="material-symbols-outlined text-[16px]" aria-hidden="true">zoom_out</span>
+                    <span>{lang === 'ar' ? 'تصغير' : 'Shrink'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={currentLogoScale === '2xl'}
+                    onClick={() => stepDraftLogoScale(1)}
+                    className="min-h-[36px] px-3 rounded-full bg-white dark:bg-[#201F20] border border-[#DBC0C3]/65 dark:border-white/15 text-xs font-bold text-[#276866] dark:text-[#93D2CF] inline-flex items-center gap-1 disabled:opacity-40"
+                  >
+                    <span className="material-symbols-outlined text-[16px]" aria-hidden="true">zoom_in</span>
+                    <span>{lang === 'ar' ? 'تكبير' : 'Enlarge'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={savingAppearance}
+                    onClick={() => void handleSaveLogoScaleQuick()}
+                    className="min-h-[36px] px-4 rounded-full bg-[#276866] hover:bg-[#1e5351] dark:bg-[#93D2CF] dark:text-[#003736] text-white text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-60"
+                  >
+                    <span className="material-symbols-outlined text-[15px]" aria-hidden="true">save</span>
+                    <span>{lang === 'ar' ? 'حفظ الحجم' : 'Save Size'}</span>
+                  </button>
+                </div>
+              </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                 {(
@@ -4859,9 +5130,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-3">
                       <img
-                        src={nourLogoImg}
+                        src={adminLogoSlot.src || nourLogoImg}
                         alt="نور"
-                        className="w-11 h-11 rounded-2xl object-contain p-1 border border-white/25 bg-white/15 shrink-0"
+                        className={`${getAppLogoSizeClass(currentLogoScale, 'headerDesktop')} rounded-2xl object-contain p-1 border border-white/25 bg-white/15 shrink-0 transition-all`}
                       />
                       <div>
                         <p className="text-sm font-bold">
@@ -5303,6 +5574,350 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         )}
         {/* TAB: OFFICIAL STATIONERY & CALLIGRAPHY PRINT STUDIO */}
         {activeTab === 'stationery' && <AdminStationeryStudio lang={lang} />}
+
+        {/* TAB: AI ASSISTANT DIRECTIVES, COMMANDS & TYPOGRAPHY */}
+        {activeTab === 'aiAssistant' && (
+          <div className="space-y-5">
+            {aiConfigNotice && (
+              <div
+                className={`rounded-2xl px-4 py-3 text-xs font-semibold border ${
+                  aiConfigNotice.type === 'ok'
+                    ? 'bg-[#AEEEEB]/55 dark:bg-[#00504E]/45 border-[#276866]/35 dark:border-[#93D2CF]/35 text-[#2E6E6C] dark:text-[#93D2CF]'
+                    : 'bg-[#FFDAD6]/80 dark:bg-[#93000A]/35 border-[#BA1A1A]/35 text-[#93000A] dark:text-[#FFB4AB]'
+                }`}
+              >
+                {aiConfigNotice.text}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+              {/* Left Column: Directives & Commands */}
+              <div className="lg:col-span-7 rounded-3xl bg-white/85 dark:bg-[#1C1B1C]/86 backdrop-blur-xl border border-white/90 dark:border-white/12 shadow-[0_20px_50px_-12px_rgba(108,21,48,0.12)] dark:shadow-[0_20px_50px_-12px_rgba(0,0,0,0.55)] p-5 sm:p-6 space-y-5">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className="w-10 h-10 rounded-xl bg-[#F8DCDF] dark:bg-[#8A2D46]/45 text-[#6C1530] dark:text-[#FFA8B9] inline-flex items-center justify-center shrink-0">
+                      <span className="material-symbols-outlined text-[20px]" aria-hidden="true">psychology</span>
+                    </span>
+                    <div className="min-w-0">
+                      <h2 className="text-base font-bold text-[#1C1B1C] dark:text-[#E6E1E2] truncate">
+                        {lang === 'ar' ? 'توجيهات وأوامر الذكاء الاصطناعي' : 'AI Assistant Directives & Commands'}
+                      </h2>
+                      <p className="text-xs text-[#554245] dark:text-[#DBC0C3]">
+                        {lang === 'ar'
+                          ? 'أعطِ «رفيق نور الذكي» أوامر سلوكية، تنبيهات للمستخدمين، أو قواعد أسلوب يلتزم بها في جميع الردود.'
+                          : 'Configure live directives, announcements, and behavioral commands applied to every AI response.'}
+                      </p>
+                    </div>
+                  </div>
+
+                  <label className="inline-flex items-center gap-2 cursor-pointer px-3.5 py-2 rounded-full bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/55 dark:border-white/12">
+                    <input
+                      type="checkbox"
+                      checked={draftAiConfig.enabled}
+                      onChange={(e) =>
+                        setDraftAiConfig((prev) => ({ ...prev, enabled: e.target.checked }))
+                      }
+                      className="w-4 h-4 accent-[#276866]"
+                    />
+                    <span className="text-xs font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">
+                      {draftAiConfig.enabled
+                        ? lang === 'ar'
+                          ? 'التوجيهات مفعّلة'
+                          : 'Directives Active'
+                        : lang === 'ar'
+                        ? 'التوجيهات معطّلة'
+                        : 'Directives Paused'}
+                    </span>
+                  </label>
+                </div>
+
+                {/* Structured Admin Commands */}
+                <div className="space-y-3 rounded-2xl bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/50 dark:border-white/10 p-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-xs font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">
+                      {lang === 'ar'
+                        ? `قائمة الأوامر المباشرة (${formatNumber(draftAiConfig.quickCommands.length, lang)} / ١٠)`
+                        : `Active Command Rules (${draftAiConfig.quickCommands.length}/10)`}
+                    </p>
+                    <span className="text-[11px] text-[#554245] dark:text-[#DBC0C3]">
+                      {lang === 'ar' ? 'تُنفّذ كأوامر ملزمة للمساعد' : 'Applied directly to system prompt'}
+                    </span>
+                  </div>
+
+                  {/* Quick Preset Command Chips */}
+                  <div className="flex flex-wrap gap-1.5">
+                    {[
+                      'رتّب الإجابة على شكل نقاط واضحة ومختصرة.',
+                      'اذكر اسم السورة ورقم الآية بدقة عند الاستشهاد بالقرآن.',
+                      'أضف تذكيراً لطيفاً بميزة تنزيل السور للهاتف عند السؤال عن الاستماع.',
+                      'اختم الإجابة بدعاء قصير أو كلمة طيبة مناسبة للموضوع.',
+                      'وجّه المستخدم لزر الدعم المباشر فوراً إذا كان سؤاله عن عطل فني.',
+                    ].map((presetCmd) => {
+                      const alreadyAdded = draftAiConfig.quickCommands.includes(presetCmd);
+                      return (
+                        <button
+                          key={presetCmd}
+                          type="button"
+                          disabled={alreadyAdded || draftAiConfig.quickCommands.length >= 10}
+                          onClick={() => handleAddQuickAiCommand(presetCmd)}
+                          className={`px-3 py-1.5 rounded-full text-[11px] font-semibold border transition-all text-start ${
+                            alreadyAdded
+                              ? 'bg-[#AEEEEB]/55 dark:bg-[#00504E]/55 border-[#276866]/40 text-[#2E6E6C] dark:text-[#93D2CF] opacity-75'
+                              : 'bg-white dark:bg-[#141314] border-[#DBC0C3]/65 dark:border-white/15 text-[#1C1B1C] dark:text-[#E6E1E2] hover:border-[#6C1530]'
+                          }`}
+                        >
+                          + {presetCmd}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Custom Command Adder */}
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      maxLength={120}
+                      value={newAiCommandInput}
+                      onChange={(e) => setNewAiCommandInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          handleAddQuickAiCommand(newAiCommandInput);
+                        }
+                      }}
+                      placeholder={
+                        lang === 'ar'
+                          ? 'اكتب أمراً مخصصاً (مثال: ابدأ الترحيب باسم التطبيق ونبّه على تحديث النسخة)...'
+                          : 'Add custom command (e.g., Always highlight Surah numbers)...'
+                      }
+                      className="flex-1 min-w-0 min-h-[40px] px-3.5 rounded-xl bg-white dark:bg-[#141314] border border-[#DBC0C3]/65 dark:border-white/15 text-xs text-[#1C1B1C] dark:text-[#E6E1E2]"
+                    />
+                    <button
+                      type="button"
+                      disabled={!newAiCommandInput.trim() || draftAiConfig.quickCommands.length >= 10}
+                      onClick={() => handleAddQuickAiCommand(newAiCommandInput)}
+                      className="min-h-[40px] px-4 rounded-xl bg-[#276866] hover:bg-[#1e5351] dark:bg-[#93D2CF] dark:text-[#003736] text-white text-xs font-bold shrink-0 disabled:opacity-50"
+                    >
+                      {lang === 'ar' ? 'إضافة أمر' : 'Add'}
+                    </button>
+                  </div>
+
+                  {/* Active Commands List */}
+                  {draftAiConfig.quickCommands.length > 0 && (
+                    <div className="flex flex-wrap gap-2 pt-1">
+                      {draftAiConfig.quickCommands.map((cmd, idx) => (
+                        <span
+                          key={`${cmd}_${idx}`}
+                          className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#6C1530] dark:bg-[#8A2D46] text-white text-[11px] font-semibold shadow-xs"
+                        >
+                          <span>{cmd}</span>
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveQuickAiCommand(cmd)}
+                            aria-label={lang === 'ar' ? 'حذف الأمر' : 'Remove command'}
+                            className="w-4 h-4 rounded-full bg-white/20 hover:bg-white/35 flex items-center justify-center text-[11px] leading-none"
+                          >
+                            ×
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Arabic Directives Textarea */}
+                <label className="block space-y-1.5 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">
+                      {lang === 'ar'
+                        ? 'التوجيهات والأوامر التفصيلية (عربي)'
+                        : 'Detailed Admin Directives (Arabic)'}
+                    </span>
+                    <span className="font-mono text-[11px] text-[#554245] dark:text-[#DBC0C3]">
+                      {draftAiConfig.directivesAr.length} / 2500
+                    </span>
+                  </div>
+                  <textarea
+                    rows={5}
+                    maxLength={2500}
+                    value={draftAiConfig.directivesAr}
+                    onChange={(e) =>
+                      setDraftAiConfig((prev) => ({ ...prev, directivesAr: e.target.value }))
+                    }
+                    placeholder={
+                      lang === 'ar'
+                        ? 'اكتب هنا أي توجيهات أو أوامر تفصيلية يلتزم بها المساعد الذكي، مثل:\n- عند السؤال عن الميزات الجديدة اذكر إمكانية تنزيل السور مباشرة للهاتف.\n- خاطب المستخدم بأسلوب هادئ ومُشجع.\n- اجعل الفقرات قصيرة وواضحة.'
+                        : 'Write custom instructions/commands for the Arabic AI assistant...'
+                    }
+                    className="w-full p-3.5 rounded-2xl bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/65 dark:border-white/15 text-xs leading-relaxed text-[#1C1B1C] dark:text-[#E6E1E2] focus:outline-none focus:border-[#6C1530]"
+                  />
+                </label>
+
+                {/* English Directives Textarea */}
+                <label className="block space-y-1.5 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">
+                      {lang === 'ar'
+                        ? 'التوجيهات والأوامر بالإنجليزية (اختياري)'
+                        : 'Detailed Admin Directives (English — Optional)'}
+                    </span>
+                    <span className="font-mono text-[11px] text-[#554245] dark:text-[#DBC0C3]">
+                      {draftAiConfig.directivesEn.length} / 2500
+                    </span>
+                  </div>
+                  <textarea
+                    rows={3}
+                    maxLength={2500}
+                    dir="ltr"
+                    value={draftAiConfig.directivesEn}
+                    onChange={(e) =>
+                      setDraftAiConfig((prev) => ({ ...prev, directivesEn: e.target.value }))
+                    }
+                    placeholder="Optional English directives/instructions when users chat in English..."
+                    className="w-full p-3.5 rounded-2xl bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/65 dark:border-white/15 text-xs leading-relaxed text-[#1C1B1C] dark:text-[#E6E1E2] focus:outline-none focus:border-[#276866]"
+                  />
+                </label>
+              </div>
+
+              {/* Right Column: AI Typography Controls + Live Preview + Save */}
+              <div className="lg:col-span-5 rounded-3xl bg-white/85 dark:bg-[#1C1B1C]/86 backdrop-blur-xl border border-white/90 dark:border-white/12 shadow-[0_20px_50px_-12px_rgba(108,21,48,0.12)] dark:shadow-[0_20px_50px_-12px_rgba(0,0,0,0.55)] p-5 sm:p-6 space-y-5">
+                <div className="flex items-center gap-3">
+                  <span className="w-10 h-10 rounded-xl bg-[#AEEEEB]/70 dark:bg-[#00504E]/55 text-[#276866] dark:text-[#93D2CF] inline-flex items-center justify-center shrink-0">
+                    <span className="material-symbols-outlined text-[20px]" aria-hidden="true">text_fields</span>
+                  </span>
+                  <div className="min-w-0">
+                    <h3 className="text-base font-bold text-[#1C1B1C] dark:text-[#E6E1E2] truncate">
+                      {lang === 'ar' ? 'خط ومقروئية الذكاء الاصطناعي' : 'AI Assistant Typography'}
+                    </h3>
+                    <p className="text-xs text-[#554245] dark:text-[#DBC0C3]">
+                      {lang === 'ar'
+                        ? 'تحكم بنوع الخط وحجمه الافتراضي في محادثات «رفيق نور الذكي».'
+                        : 'Set the default font family and reading scale inside Nour AI chat.'}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="space-y-2.5">
+                  <p className="text-xs font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">
+                    {lang === 'ar' ? 'نوع خط المحادثة:' : 'Chat Font Family:'}
+                  </p>
+                  <div className="space-y-2">
+                    {AI_FONT_FAMILY_OPTIONS.map((fontOpt) => {
+                      const active = draftAiConfig.fontFamily === fontOpt.id;
+                      return (
+                        <button
+                          key={fontOpt.id}
+                          type="button"
+                          onClick={() =>
+                            setDraftAiConfig((prev) => ({ ...prev, fontFamily: fontOpt.id }))
+                          }
+                          className={`w-full text-start p-3 rounded-2xl border transition-all space-y-1 ${
+                            active
+                              ? 'border-2 border-[#6C1530] dark:border-[#FFB2BF] bg-[#F8DCDF]/40 dark:bg-[#8A2D46]/25'
+                              : 'border-[#DBC0C3]/55 dark:border-white/12 bg-[#F7F2F3] dark:bg-[#201F20] hover:border-[#6C1530]/45'
+                          }`}
+                        >
+                          <p className={`text-sm font-bold text-[#1C1B1C] dark:text-[#E6E1E2] ${fontOpt.cssClass}`}>
+                            {lang === 'ar' ? fontOpt.labelAr : fontOpt.labelEn}
+                          </p>
+                          <p className="text-[11px] text-[#554245] dark:text-[#DBC0C3]">
+                            {lang === 'ar' ? fontOpt.descAr : fontOpt.descEn}
+                          </p>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <p className="text-xs font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">
+                    {lang === 'ar' ? 'حجم الخط الافتراضي:' : 'Default Font Scale:'}
+                  </p>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    {AI_FONT_SCALE_OPTIONS.map((scaleOpt) => {
+                      const active = draftAiConfig.fontScale === scaleOpt.id;
+                      return (
+                        <button
+                          key={scaleOpt.id}
+                          type="button"
+                          onClick={() =>
+                            setDraftAiConfig((prev) => ({ ...prev, fontScale: scaleOpt.id }))
+                          }
+                          className={`min-h-[40px] px-2.5 rounded-xl border text-xs font-bold transition-all ${
+                            active
+                              ? 'bg-[#276866] dark:bg-[#93D2CF] text-white dark:text-[#003736] border-transparent shadow-xs'
+                              : 'bg-[#F7F2F3] dark:bg-[#201F20] border-[#DBC0C3]/55 dark:border-white/12 text-[#1C1B1C] dark:text-[#E6E1E2]'
+                          }`}
+                        >
+                          {lang === 'ar' ? scaleOpt.labelAr : scaleOpt.labelEn}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Live Typography Preview Bubble */}
+                <div className="space-y-2">
+                  <p className="text-xs font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">
+                    {lang === 'ar' ? 'معاينة حية لخط ردود المساعد:' : 'Live Assistant Typography Preview:'}
+                  </p>
+                  <div className="rounded-2xl border border-[#DBC0C3]/55 dark:border-white/12 bg-[#FDF8F9] dark:bg-[#141314] p-4 space-y-2.5">
+                    <div
+                      className={`${getAiFontClass(draftAiConfig.fontFamily)} ${getAiTextSizeClass(
+                        draftAiConfig.fontScale
+                      )} text-[#1C1B1C] dark:text-[#E6E1E2] space-y-2`}
+                    >
+                      <p className="font-bold text-[#6C1530] dark:text-[#FFB2BF]">
+                        {lang === 'ar' ? 'فضل تلاوة القرآن وتدبره:' : 'Virtue of Reciting & Reflecting:'}
+                      </p>
+                      <p>
+                        {lang === 'ar' ? 'قال الله تعالى:' : 'Allah says:'}{' '}
+                        <span className="font-quran text-[#276866] dark:text-[#93D2CF] bg-[#AEEEEB]/35 dark:bg-[#00504E]/45 px-2 py-0.5 rounded-lg inline-block">
+                          ﴿وَرَتِّلِ الْقُرْآنَ تَرْتِيلًا﴾
+                        </span>
+                      </p>
+                      <ul className="space-y-1 ps-4 list-disc">
+                        <li>
+                          {lang === 'ar'
+                            ? 'توضيح مريح للقراءة مع تباين متوازن بين العناوين والآيات.'
+                            : 'Balanced spacing between headings, bullets, and Quranic text.'}
+                        </li>
+                      </ul>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    disabled={savingAiConfig}
+                    onClick={() => void handleSaveAiConfig()}
+                    className="flex-1 min-h-[46px] px-5 rounded-full bg-[#6C1530] hover:bg-[#8A2D46] dark:bg-[#FFB2BF] dark:text-[#620C29] text-white text-xs font-bold flex items-center justify-center gap-2 disabled:opacity-60 shadow-sm transition-colors"
+                  >
+                    <span className="material-symbols-outlined text-[18px]" aria-hidden="true">check_circle</span>
+                    <span>
+                      {savingAiConfig
+                        ? lang === 'ar'
+                          ? 'جاري الحفظ...'
+                          : 'Saving...'
+                        : lang === 'ar'
+                        ? 'حفظ وتطبيق التوجيهات والخط'
+                        : 'Save & Apply Directives & Font'}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setDraftAiConfig(DEFAULT_AI_CONFIG)}
+                    className="min-h-[46px] px-4 rounded-full bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/65 dark:border-white/15 text-xs font-bold text-[#1C1B1C] dark:text-[#E6E1E2] hover:border-[#6C1530]/45"
+                  >
+                    {lang === 'ar' ? 'الافتراضي' : 'Reset'}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
       </main>
 
       {previewSurvey && (

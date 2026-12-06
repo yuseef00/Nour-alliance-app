@@ -9,6 +9,7 @@ import { LocalNotifications } from '@capacitor/local-notifications';
 import { AnimatePresence, motion } from 'motion/react';
 import { Bell, CheckCircle2, ClipboardList, Compass, Download, ExternalLink, HeartHandshake, Loader2, MailCheck, Menu, Moon, RefreshCw, Rocket, Share2, ShieldCheck, Smartphone, Sparkles, Square, Sun, Volume2, X } from 'lucide-react';
 import {
+  AiConfig,
   AppAppearance,
   AppDownloadConfig,
   CustomIconRecord,
@@ -37,6 +38,7 @@ import {
   auth,
   checkIsAdmin,
   consumeGoogleRedirectResult,
+  DEFAULT_AI_CONFIG,
   DEFAULT_APP_APPEARANCE,
   DEFAULT_APP_DOWNLOAD_CONFIG,
   DEFAULT_APP_UPDATE_CONFIG,
@@ -48,6 +50,7 @@ import {
   fetchMemorizationItems,
   fetchSurveyById,
   fetchUserBookmarks,
+  getAppLogoSizeClass,
   getCurrentUserAuthMethods,
   isAppDownloadAvailable,
   isCurrentSessionRecent,
@@ -64,6 +67,7 @@ import {
   resolveAppIconSlot,
   signInWithGoogleNativeCallbackUrl,
   subscribeToActiveInAppSurveys,
+  subscribeToAiConfig,
   subscribeToAppAppearance,
   subscribeToAppDownload,
   subscribeToAppUpdate,
@@ -88,7 +92,7 @@ import {
   fetchVersePageNumber,
   matchReciterToQdcId,
 } from './services/quranApi';
-import { buildSurahAudioUrl, extractRadioReciterHint, fetchReciters, resolveAudioPlaybackUrl } from './services/mp3QuranApi';
+import { buildSurahAudioUrl, downloadSurahToDevice, extractRadioReciterHint, fetchReciters, resolveAudioPlaybackUrl } from './services/mp3QuranApi';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { AuthFlow } from './components/AuthFlow';
 import { LaunchSplash } from './components/LaunchSplash';
@@ -363,6 +367,7 @@ function NourRoot() {
   const [worshipSectionTab, setWorshipSectionTab] = useState<WorshipSectionTab | null>(null);
   const [worshipAdhkarTab, setWorshipAdhkarTab] = useState<'morning' | 'evening' | 'ruqyah' | null>(null);
   const [appearance, setAppearance] = useState<AppAppearance>(DEFAULT_APP_APPEARANCE);
+  const [aiConfig, setAiConfig] = useState<AiConfig>(DEFAULT_AI_CONFIG);
   const [navIcons, setNavIcons] = useState<NavIconsConfig>(DEFAULT_NAV_ICONS);
   const [customIcons, setCustomIcons] = useState<CustomIconRecord[]>([]);
   const [portraitsVersion, setPortraitsVersion] = useState(0);
@@ -558,9 +563,10 @@ function NourRoot() {
     }
   }, []);
 
-  // Subscribe to global appearance config, icons, forced update config, custom reciter portraits & record anonymous visit
+  // Subscribe to global appearance config, AI config, icons, forced update config, custom reciter portraits & record anonymous visit
   useEffect(() => {
     const unsubAppearance = subscribeToAppAppearance(setAppearance);
+    const unsubAiConfig = subscribeToAiConfig(setAiConfig);
     const unsubNavIcons = subscribeToNavIcons(setNavIcons);
     const unsubCustomIcons = subscribeToCustomIcons(setCustomIcons);
     const unsubAppUpdate = subscribeToAppUpdate(setAppUpdateConfig);
@@ -583,6 +589,7 @@ function NourRoot() {
     }
     return () => {
       unsubAppearance();
+      unsubAiConfig();
       unsubNavIcons();
       unsubCustomIcons();
       unsubAppUpdate();
@@ -1836,6 +1843,38 @@ function NourRoot() {
     }
   };
 
+  const handleDownloadSurahFromMushaf = async (surahId: number): Promise<string | null> => {
+    try {
+      const reciters = await fetchReciters(lang);
+      const rec = reciters.find((r) => r.id === profile.defaultReciterId) || reciters[0];
+      const moshaf = rec?.moshaf[0];
+      if (!rec || !moshaf) return null;
+      const ch = chapters.find((c) => c.id === surahId);
+      const title = ch
+        ? lang === 'ar'
+          ? `سورة ${ch.name_arabic}`
+          : `Surah ${ch.name_simple}`
+        : `Surah ${surahId}`;
+      const res = await downloadSurahToDevice({
+        url: buildSurahAudioUrl(moshaf, surahId),
+        title,
+        reciterName: rec.name,
+        surahNumber: surahId,
+      });
+      return res.mode === 'native'
+        ? lang === 'ar'
+          ? `بدأ تنزيل «${title}» بصوت ${rec.name} إلى مجلد التنزيلات في هاتفك.`
+          : `Downloading "${title}" (${rec.name}) to ${res.folder || 'Downloads/Nour'}.`
+        : lang === 'ar'
+        ? `تم تنزيل «${title}» بصوت ${rec.name} (MP3) إلى جهازك.`
+        : `Downloaded "${title}" (${rec.name}) MP3 to your device.`;
+    } catch {
+      return lang === 'ar'
+        ? 'تعذر تنزيل السورة للهاتف حالياً. تحقق من الاتصال.'
+        : 'Unable to download Surah to your phone right now.';
+    }
+  };
+
   const handleTrackReadingAyah = useCallback((page: number, surahNum: number, ayahNum: number) => {
     const today = new Date().toISOString().slice(0, 10);
     setAccountBundle((prev) => {
@@ -2363,6 +2402,7 @@ function NourRoot() {
         currentAppUpdate={appUpdateConfig}
         currentAppDownload={appDownloadConfig}
         currentPrayerConfig={prayerRemoteConfig}
+        currentAiConfig={aiConfig}
         onExitAdmin={() => {
           window.history.pushState(null, '', '/');
           setIsAdminRoute(false);
@@ -2380,6 +2420,7 @@ function NourRoot() {
         action={pendingAuthAction}
         lang={lang}
         theme={theme}
+        logoScale={appearance.appLogoScale}
         navIcons={navIcons}
         customIcons={customIcons}
         onToggleLang={toggleLanguage}
@@ -2409,6 +2450,7 @@ function NourRoot() {
         downloadingApp={downloadingApp}
         downloadAppProgress={downloadAppProgress}
         downloadAppError={downloadAppError}
+        logoScale={appearance.appLogoScale}
         navIcons={navIcons}
         customIcons={customIcons}
         onDownloadApp={() => void handleDownloadAndroidApp()}
@@ -2482,7 +2524,7 @@ function NourRoot() {
           <img
             src={appLogoSlot.src || SPLASH_EMBLEM}
             alt={lang === 'ar' ? 'شعار نور' : 'Nour emblem'}
-            className="w-16 h-16 mx-auto object-contain"
+            className={`${getAppLogoSizeClass(appearance.appLogoScale, 'modal')} mx-auto object-contain`}
           />
         )}
 
@@ -2572,6 +2614,7 @@ function NourRoot() {
       {showLaunchSplash && (
         <LaunchSplash
           lang={lang}
+          logoScale={appearance.appLogoScale}
           navIcons={navIcons}
           customIcons={customIcons}
           onFinish={() => setShowLaunchSplash(false)}
@@ -2595,6 +2638,7 @@ function NourRoot() {
             stage={stage}
             lang={lang}
             theme={theme}
+            logoScale={appearance.appLogoScale}
             navIcons={navIcons}
             customIcons={customIcons}
             initialEmail={resetPrefillEmail}
@@ -2667,7 +2711,7 @@ function NourRoot() {
                 src={appLogoSlot.src || SPLASH_EMBLEM}
                 alt="شعار نور للقرآن الكريم"
                 referrerPolicy="no-referrer"
-                className="w-11 h-11 object-contain shrink-0"
+                className={`${getAppLogoSizeClass(appearance.appLogoScale, 'headerDesktop')} object-contain shrink-0`}
               />
             )}
             <div>
@@ -2847,7 +2891,7 @@ function NourRoot() {
               src={appLogoSlot.src || SPLASH_EMBLEM}
               alt="شعار نور للقرآن الكريم"
               referrerPolicy="no-referrer"
-              className="w-7 h-7 object-contain shrink-0"
+              className={`${getAppLogoSizeClass(appearance.appLogoScale, 'headerMobile')} object-contain shrink-0`}
             />
           )}
           <span className="font-quran text-lg font-bold text-[#6C1530] dark:text-[#FFB2BF] truncate leading-none">{copy.appName}</span>
@@ -2913,7 +2957,7 @@ function NourRoot() {
             <div className="rounded-2xl bg-[#6C1530] dark:bg-[#8A2D46] text-white p-4 flex items-center justify-between gap-3 shadow-[0_14px_32px_-12px_rgba(108,21,48,0.45)]">
               <div className="flex items-center gap-3 min-w-0">
                 {!appLogoSlot.hidden && (
-                  <span className="w-12 h-12 rounded-full bg-white/15 border border-white/25 p-1.5 flex items-center justify-center shrink-0">
+                  <span className={`${getAppLogoSizeClass(appearance.appLogoScale, 'drawer')} rounded-full bg-white/15 border border-white/25 p-1.5 flex items-center justify-center shrink-0`}>
                     <img
                       src={appLogoSlot.src || SPLASH_EMBLEM}
                       alt={copy.appName}
@@ -3513,7 +3557,7 @@ function NourRoot() {
                 <img
                   src={appLogoSlot.src || SPLASH_EMBLEM}
                   alt="شعار نور للقرآن الكريم"
-                  className="w-20 h-20 mx-auto object-contain"
+                  className={`${getAppLogoSizeClass(appearance.appLogoScale, 'card')} mx-auto object-contain`}
                 />
               )}
               <p className="text-4xl font-extrabold text-[#276866] dark:text-[#93D2CF]">404</p>
@@ -3543,14 +3587,12 @@ function NourRoot() {
               </div>
             </section>
           ) : (
-            <AnimatePresence mode="wait">
-              <motion.div
-                key={activeTab}
-                initial={{ opacity: 0, y: 8 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -6 }}
-                transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
-              >
+            <motion.div
+              key={activeTab}
+              initial={{ opacity: 0, y: 3 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.1, ease: [0.22, 1, 0.36, 1] }}
+            >
                 {activeTab === 'home' && (
                   <HomeView
                     lang={lang}
@@ -3621,6 +3663,7 @@ function NourRoot() {
                     onSaveBookmark={handleSaveBookmark}
                     onPlayFromVerse={handlePlayFromVerse}
                     onPlaySurahFromMushaf={handlePlaySurahFromMushaf}
+                    onDownloadSurahFromMushaf={handleDownloadSurahFromMushaf}
                   />
                 )}
 
@@ -3753,7 +3796,6 @@ function NourRoot() {
                   />
                 )}
               </motion.div>
-            </AnimatePresence>
           )}
 
           {/* Semantic Desktop Navigation Footer (hidden on mobile to keep views uncluttered) */}
@@ -4029,6 +4071,7 @@ function NourRoot() {
         lang={lang}
         isGuest={Boolean(profile.isGuest) || profile.uid === 'guest'}
         userName={profile.displayName}
+        aiConfig={aiConfig}
         onClose={() => setAiModalOpen(false)}
         onOpenAuth={(mode) => {
           setAiModalOpen(false);

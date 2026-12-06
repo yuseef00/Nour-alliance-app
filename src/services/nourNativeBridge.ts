@@ -74,6 +74,12 @@ interface NourNativePluginInterface {
   }): Promise<void>;
   openExternalUrl(options: { url: string }): Promise<void>;
   consumePendingAuthCallback(): Promise<{ url?: string | null }>;
+  downloadAudioToDevice(options: {
+    url: string;
+    fileName: string;
+    title: string;
+    subtitle?: string;
+  }): Promise<{ queued?: boolean; downloadId?: number; fileName?: string; folder?: string }>;
   addListener(
     eventName: 'mediaAction',
     listenerFunc: (event: { action?: NativeMediaActionType; seekMs?: number }) => void
@@ -383,6 +389,27 @@ export async function stopNativeAdhanOverlay(): Promise<void> {
     await NourNative.stopAdhanOverlay();
   } catch {
     // ignore stop overlay warnings
+  }
+}
+
+export async function downloadNativeAudioToDevice(options: {
+  url: string;
+  fileName: string;
+  title: string;
+  subtitle?: string;
+}): Promise<{ queued: boolean; fileName?: string; folder?: string }> {
+  if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'android') {
+    return { queued: false };
+  }
+  try {
+    const res = await NourNative.downloadAudioToDevice(options);
+    return {
+      queued: Boolean(res?.queued),
+      fileName: res?.fileName,
+      folder: res?.folder,
+    };
+  } catch {
+    return { queued: false };
   }
 }
 

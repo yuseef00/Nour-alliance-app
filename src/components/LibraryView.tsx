@@ -7,6 +7,7 @@ import {
   Clock,
   Compass,
   Download,
+  FolderDown,
   HardDrive,
   Headphones,
   Heart,
@@ -47,6 +48,7 @@ import {
 } from '../services/quranApi';
 import {
   clearAllOfflineAudio,
+  downloadSurahToDevice,
   fetchReciters,
   getOfflineAudioTotalBytes,
   getOfflineTracksMeta,
@@ -130,6 +132,8 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   const [resolvedLastVerseText, setResolvedLastVerseText] = useState<string>('');
   const [recitersCatalog, setRecitersCatalog] = useState<Reciter[]>([]);
   const [builtInOfflineReady, setBuiltInOfflineReady] = useState(true);
+  const [exportingAudioUrl, setExportingAudioUrl] = useState<string | null>(null);
+  const [exportAudioNotice, setExportAudioNotice] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
   const refreshOfflineState = async () => {
@@ -1101,7 +1105,24 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                 </div>
               </div>
             ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div className="space-y-3">
+                {exportAudioNotice && (
+                  <div
+                    role="status"
+                    className="rounded-2xl px-4 py-2.5 text-xs font-semibold flex items-center justify-between gap-2 bg-[#AEEEEB]/75 dark:bg-[#00504E]/75 border border-[#276866]/25 text-[#1C4D4B] dark:text-[#AEEEEB]"
+                  >
+                    <span>{exportAudioNotice}</span>
+                    <button
+                      type="button"
+                      onClick={() => setExportAudioNotice(null)}
+                      aria-label={lang === 'ar' ? 'إغلاق التنبيه' : 'Dismiss'}
+                      className="w-7 h-7 rounded-full hover:bg-black/10 flex items-center justify-center shrink-0"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 {filteredAudio.map((item) => {
                   const kind = item.kind || (item.verseKey ? 'ayah' : 'surah');
                   const active = activeTrack?.url === item.url;
@@ -1162,6 +1183,44 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                           )}
                           <button
                             type="button"
+                            disabled={exportingAudioUrl === item.url}
+                            onClick={async () => {
+                              setExportingAudioUrl(item.url);
+                              setExportAudioNotice(null);
+                              try {
+                                const res = await downloadSurahToDevice({
+                                  url: item.url,
+                                  title: item.title,
+                                  reciterName: item.reciterName || item.subtitle,
+                                  surahNumber: item.surahNumber,
+                                });
+                                setExportAudioNotice(
+                                  res.mode === 'native'
+                                    ? lang === 'ar'
+                                      ? `بدأ تنزيل «${item.title}» إلى مجلد التنزيلات (${res.folder || 'Downloads/Nour'}) في هاتفك.`
+                                      : `Downloading "${item.title}" to phone (${res.folder || 'Downloads/Nour'}).`
+                                    : lang === 'ar'
+                                    ? `تم تنزيل «${item.title}» بصيغة MP3 على جهازك.`
+                                    : `Saved "${item.title}" MP3 to your device.`
+                                );
+                              } catch {
+                                setExportAudioNotice(
+                                  lang === 'ar'
+                                    ? `تعذر تنزيل «${item.title}» إلى الهاتف حالياً.`
+                                    : `Unable to download "${item.title}" to phone.`
+                                );
+                              } finally {
+                                setExportingAudioUrl(null);
+                              }
+                            }}
+                            title={lang === 'ar' ? 'تنزيل مباشرة للهاتف (MP3)' : 'Download MP3 to phone'}
+                            aria-label={lang === 'ar' ? `تنزيل ${item.title} للهاتف` : `Download ${item.title} to phone`}
+                            className="w-11 h-11 rounded-full border border-[#276866]/35 dark:border-[#93D2CF]/35 bg-[#AEEEEB]/45 dark:bg-[#00504E]/55 flex items-center justify-center text-[#2E6E6C] dark:text-[#93D2CF] hover:brightness-95 disabled:opacity-60"
+                          >
+                            <FolderDown className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
                             onClick={() => void removeOfflineAudio(item.url)}
                             aria-label={lang === 'ar' ? 'حذف من المكتبة' : 'Delete from library'}
                             className="w-11 h-11 rounded-full flex items-center justify-center text-[#BA1A1A] dark:text-[#FFB4AB] hover:bg-[#FFDAD6]/60 dark:hover:bg-[#93000A]/30"
@@ -1182,6 +1241,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                     </div>
                   );
                 })}
+              </div>
               </div>
             )}
           </section>

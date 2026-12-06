@@ -15,10 +15,11 @@ import {
   ShieldCheck,
   Sun,
 } from 'lucide-react';
-import { CustomIconRecord, Language, NavIconsConfig, ThemeMode } from '../types/nour';
+import { AppLogoScale, CustomIconRecord, Language, NavIconsConfig, ThemeMode } from '../types/nour';
 import {
   applyEmailVerificationCode,
   confirmNewPassword,
+  getAppLogoSizeClass,
   mapFirebaseAuthError,
   reloadCurrentUser,
   resendVerificationEmail,
@@ -39,6 +40,7 @@ interface AuthActionPageProps {
   action: AuthActionPageState;
   lang: Language;
   theme: ThemeMode;
+  logoScale?: AppLogoScale;
   navIcons?: NavIconsConfig;
   customIcons?: CustomIconRecord[];
   onToggleLang: () => void;
@@ -52,6 +54,7 @@ export const AuthActionPage: React.FC<AuthActionPageProps> = ({
   action,
   lang,
   theme,
+  logoScale,
   navIcons,
   customIcons,
   onToggleLang,
@@ -331,7 +334,7 @@ export const AuthActionPage: React.FC<AuthActionPageProps> = ({
                     src={logoSlot.src || SPLASH_EMBLEM}
                     alt={lang === 'ar' ? 'شعار نور' : 'Nour logo'}
                     referrerPolicy="no-referrer"
-                    className="w-12 h-12 object-contain shrink-0 drop-shadow-[0_0_14px_rgba(253,250,243,0.35)]"
+                    className={`${getAppLogoSizeClass(logoScale, 'modal')} object-contain shrink-0 drop-shadow-[0_0_14px_rgba(253,250,243,0.35)]`}
                   />
                 )}
                 <div>

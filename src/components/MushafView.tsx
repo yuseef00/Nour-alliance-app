@@ -5,6 +5,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Compass,
+  FolderDown,
   Headphones,
   LayoutGrid,
   List,
@@ -69,6 +70,7 @@ interface MushafViewProps {
   onSaveBookmark: (verse: Verse, color: HighlightColor, note: string) => void;
   onPlayFromVerse: (verse: Verse) => void;
   onPlaySurahFromMushaf: (surahId: number) => void;
+  onDownloadSurahFromMushaf?: (surahId: number) => Promise<string | null> | void;
 }
 
 const JUZ_START_PAGES = [
@@ -179,6 +181,7 @@ export const MushafView: React.FC<MushafViewProps> = ({
   onSaveBookmark,
   onPlayFromVerse,
   onPlaySurahFromMushaf,
+  onDownloadSurahFromMushaf,
 }) => {
   const tafsirIconSlot = resolveAppIconSlot(navIcons, customIcons, 'tafsir', '');
   const copy = t(lang);
@@ -205,6 +208,8 @@ export const MushafView: React.FC<MushafViewProps> = ({
   const [swipeMode, setSwipeMode] = useState<MushafSwipeMode>(() => getSavedSwipeMode());
   const [focusMode, setFocusMode] = useState(false);
   const [pageBookmarkFeedback, setPageBookmarkFeedback] = useState(false);
+  const [downloadingSurahId, setDownloadingSurahId] = useState<number | null>(null);
+  const [surahDownloadNotice, setSurahDownloadNotice] = useState<{ surahId: number; text: string } | null>(null);
   const [trackedVerseKey, setTrackedVerseKey] = useState<string>(() => initialSyncVerses?.[0]?.verse_key || '');
   const [autoScrollTrack, setAutoScrollTrack] = useState(true);
   const [pageEnterAnim, setPageEnterAnim] = useState<'' | 'mushaf-enter-from-left' | 'mushaf-enter-from-right'>('');
@@ -1090,6 +1095,33 @@ export const MushafView: React.FC<MushafViewProps> = ({
                                 <Play className="w-3.5 h-3.5 fill-current" />
                                 <span>{lang === 'ar' ? 'من آية ١' : 'Ayah 1'}</span>
                               </button>
+                              {onDownloadSurahFromMushaf && (
+                                <button
+                                  type="button"
+                                  disabled={downloadingSurahId === surahId}
+                                  onClick={async () => {
+                                    setDownloadingSurahId(surahId);
+                                    setSurahDownloadNotice(null);
+                                    try {
+                                      const msg = await onDownloadSurahFromMushaf(surahId);
+                                      if (typeof msg === 'string' && msg) {
+                                        setSurahDownloadNotice({ surahId, text: msg });
+                                      }
+                                    } finally {
+                                      setDownloadingSurahId(null);
+                                    }
+                                  }}
+                                  aria-label={lang === 'ar' ? 'تنزيل السورة مباشرة للهاتف' : 'Download Surah to phone'}
+                                  title={lang === 'ar' ? 'تنزيل السورة مباشرة للهاتف (MP3)' : 'Download Surah to phone (MP3)'}
+                                  className="w-9 h-9 rounded-full bg-[#AEEEEB]/75 dark:bg-[#00504E]/80 text-[#2E6E6C] dark:text-[#93D2CF] flex items-center justify-center hover:brightness-95 disabled:opacity-60 transition-all"
+                                >
+                                  {downloadingSurahId === surahId ? (
+                                    <Loader2 className="w-4 h-4 animate-spin" />
+                                  ) : (
+                                    <FolderDown className="w-4 h-4" />
+                                  )}
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 onClick={() => onPlaySurahFromMushaf(surahId)}
@@ -1110,6 +1142,11 @@ export const MushafView: React.FC<MushafViewProps> = ({
                               </button>
                             </div>
                           </div>
+                          {surahDownloadNotice?.surahId === surahId && (
+                            <p className="mt-1.5 text-center font-ui text-[11px] font-semibold text-[#276866] dark:text-[#93D2CF]">
+                              {surahDownloadNotice.text}
+                            </p>
+                          )}
                           {ch?.bismillah_pre && (
                             <p className="font-quran text-center text-xl sm:text-2xl my-3 text-[#1C1B1C] dark:text-[#E6E1E2]">
                               بِسْمِ ٱللَّهِ ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ

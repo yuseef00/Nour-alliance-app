@@ -1,5 +1,7 @@
 package com.yuseeftel.nourquran;
 
+import android.Manifest;
+import android.app.DownloadManager;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
@@ -17,6 +19,7 @@ import android.hardware.SensorEventListener;
 import android.hardware.SensorManager;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Environment;
 import android.provider.Settings;
 
 import androidx.core.app.NotificationCompat;
@@ -671,5 +674,66 @@ public class NourNativePlugin extends Plugin implements SensorEventListener {
             NourAdhanAudioService.stopServiceAndSilence(ctx);
         }
         call.resolve();
+    }
+
+    @PluginMethod
+    public void downloadAudioToDevice(PluginCall call) {
+        String rawUrl = call.getString("url", "");
+        if (rawUrl == null || (!rawUrl.startsWith("https://") && !rawUrl.startsWith("http://"))) {
+            call.reject("Invalid audio URL");
+            return;
+        }
+        Context ctx = getContext();
+        if (ctx == null) {
+            call.reject("Android context unavailable");
+            return;
+        }
+        DownloadManager dm = (DownloadManager) ctx.getSystemService(Context.DOWNLOAD_SERVICE);
+        if (dm == null) {
+            call.reject("DownloadManager unavailable");
+            return;
+        }
+
+        String rawName = call.getString("fileName", "nour_surah.mp3");
+        String cleanName = (rawName != null ? rawName : "nour_surah.mp3")
+            .replaceAll("[\\\\/:*?\"<>|\\x00-\\x1F]", "_")
+            .trim();
+        if (cleanName.isEmpty()) {
+            cleanName = "nour_surah.mp3";
+        }
+        if (!cleanName.toLowerCase().endsWith(".mp3")) {
+            cleanName = cleanName + ".mp3";
+        }
+
+        String title = call.getString("title", cleanName);
+        String subtitle = call.getString("subtitle", "تطبيق نور — القرآن الكريم");
+
+        try {
+            DownloadManager.Request req = new DownloadManager.Request(Uri.parse(rawUrl));
+            req.setTitle(title != null && !title.isEmpty() ? title : cleanName);
+            req.setDescription(subtitle != null && !subtitle.isEmpty() ? subtitle : "نور — رفيق القرآن");
+            req.setMimeType("audio/mpeg");
+            req.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+            req.setAllowedOverMetered(true);
+            req.setAllowedOverRoaming(true);
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                req.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "Nour/" + cleanName);
+            } else if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED) {
+                req.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "Nour/" + cleanName);
+            } else {
+                req.setDestinationInExternalFilesDir(ctx, Environment.DIRECTORY_DOWNLOADS, cleanName);
+            }
+
+            long downloadId = dm.enqueue(req);
+            JSObject ret = new JSObject();
+            ret.put("queued", true);
+            ret.put("downloadId", downloadId);
+            ret.put("fileName", cleanName);
+            ret.put("folder", "Downloads/Nour");
+            call.resolve(ret);
+        } catch (Exception ex) {
+            call.reject("Failed to enqueue audio download", ex);
+        }
     }
 }

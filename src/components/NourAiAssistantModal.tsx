@@ -16,11 +16,15 @@ import {
   Send,
   Sparkles,
   Trash2,
+  Type,
   UserPlus,
   X,
 } from 'lucide-react';
 import {
   AiAssistantMode,
+  AiConfig,
+  AiFontFamily,
+  AiFontScale,
   AiQuotaStatus,
   Language,
   SupportTicketCategory,
@@ -31,7 +35,16 @@ import {
   fetchAiQuota,
   normalizeQuotaStatus,
 } from '../services/aiAssistantService';
-import { createSupportTicket, mapFirebaseAuthError, signInGoogle } from '../services/firebase';
+import {
+  AI_FONT_FAMILY_OPTIONS,
+  AI_FONT_SCALE_OPTIONS,
+  createSupportTicket,
+  DEFAULT_AI_CONFIG,
+  getAiFontClass,
+  getAiTextSizeClass,
+  mapFirebaseAuthError,
+  signInGoogle,
+} from '../services/firebase';
 import { formatNumber } from '../i18n/translations';
 import { GoogleBrandIcon } from './GoogleBrandIcon';
 import { TICKET_CATEGORIES, TicketCategoryIcon } from './SupportTicketsPanel';
@@ -43,6 +56,7 @@ interface NourAiAssistantModalProps {
   lang: Language;
   isGuest: boolean;
   userName?: string;
+  aiConfig?: AiConfig;
   onClose: () => void;
   onOpenAuth?: (mode: 'login' | 'signup') => void;
   onNavigateRoute?: (path: string) => void;
@@ -227,6 +241,7 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
   lang,
   isGuest,
   userName,
+  aiConfig = DEFAULT_AI_CONFIG,
   onClose,
   onOpenAuth,
   onNavigateRoute,
@@ -243,6 +258,9 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [fontBarOpen, setFontBarOpen] = useState(false);
+  const [fontFamilyOverride, setFontFamilyOverride] = useState<AiFontFamily | null>(null);
+  const [fontScaleOverride, setFontScaleOverride] = useState<AiFontScale | null>(null);
   const listEndRef = useRef<HTMLDivElement | null>(null);
 
   // Inline Quick Support Ticket Form (0 AI point cost)
@@ -302,6 +320,10 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
   const hasEnoughPoints = quota.pointsRemaining >= quota.costPerRequest;
   const cooldownLabel = formatCooldownRemaining(quota.resetAtIso, nowTickMs, lang);
   const cleanUserName = userName && userName !== 'ضيف نور' && userName !== 'Nour Guest' ? userName.trim() : '';
+  const effectiveFontFamily = fontFamilyOverride ?? aiConfig?.fontFamily ?? DEFAULT_AI_CONFIG.fontFamily;
+  const effectiveFontScale = fontScaleOverride ?? aiConfig?.fontScale ?? DEFAULT_AI_CONFIG.fontScale;
+  const aiFontClass = getAiFontClass(effectiveFontFamily);
+  const aiTextSizeClass = getAiTextSizeClass(effectiveFontScale);
 
   const handleSubmit = async (overrideQuestion?: string) => {
     const q = (overrideQuestion ?? input).trim();
@@ -455,25 +477,206 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
     }
   };
 
-  const renderMessageTextWithLinks = (text: string) => {
-    const urlRegex = /(https:\/\/nouralqran\.vercel\.app(?:\/[^\s)]*)?)/gi;
-    const parts = text.split(urlRegex);
-    return parts.map((part, idx) => {
-      if (part.match(/^https:\/\/nouralqran\.vercel\.app/i)) {
-        return (
-          <button
-            key={`${part}_${idx}`}
-            type="button"
-            onClick={() => handleRouteClick(part)}
-            className="inline-flex items-center gap-1 underline font-bold text-[#276866] dark:text-[#93D2CF] hover:opacity-80 mx-0.5 break-all text-start"
-          >
-            <span>{part}</span>
-            <ExternalLink className="w-3 h-3 shrink-0 inline" />
-          </button>
+  const renderInlineTokens = (line: string, keyPrefix: string): React.ReactNode[] => {
+    const tokenRegex =
+      /(https:\/\/nouralqran\.vercel\.app(?:\/[^\s)»"'،؛]*)?|﴿[^﴾]+﴾|«[^»]+»|\*\*[^*]+\*\*)/gi;
+    const nodes: React.ReactNode[] = [];
+    let lastIndex = 0;
+    let match: RegExpExecArray | null;
+    let tokenIdx = 0;
+
+    while ((match = tokenRegex.exec(line)) !== null) {
+      if (match.index > lastIndex) {
+        nodes.push(
+          <React.Fragment key={`${keyPrefix}_txt_${tokenIdx++}`}>
+            {line.slice(lastIndex, match.index)}
+          </React.Fragment>
         );
       }
-      return <React.Fragment key={idx}>{part}</React.Fragment>;
-    });
+
+      const token = match[0];
+      if (/^https:\/\/nouralqran\.vercel\.app/i.test(token)) {
+        nodes.push(
+          <button
+            key={`${keyPrefix}_url_${tokenIdx++}`}
+            type="button"
+            onClick={() => handleRouteClick(token)}
+            className="inline-flex items-center gap-1 underline decoration-[#276866]/55 dark:decoration-[#93D2CF]/55 underline-offset-2 font-bold text-[#276866] dark:text-[#93D2CF] hover:opacity-80 mx-0.5 break-all text-start"
+          >
+            <span>{token}</span>
+            <ExternalLink className="w-3.5 h-3.5 shrink-0 inline" />
+          </button>
+        );
+      } else if (token.startsWith('﴿') && token.endsWith('﴾')) {
+        nodes.push(
+          <span
+            key={`${keyPrefix}_verse_${tokenIdx++}`}
+            className="font-quran text-[1.15em] leading-[1.9] text-[#276866] dark:text-[#93D2CF] bg-[#AEEEEB]/35 dark:bg-[#00504E]/45 border border-[#276866]/15 dark:border-[#93D2CF]/20 px-2 py-0.5 rounded-lg inline-block mx-0.5"
+          >
+            {token}
+          </span>
+        );
+      } else if (token.startsWith('«') && token.endsWith('»')) {
+        nodes.push(
+          <span
+            key={`${keyPrefix}_quote_${tokenIdx++}`}
+            className="font-semibold text-[#6C1530] dark:text-[#FFB2BF]"
+          >
+            {token}
+          </span>
+        );
+      } else if (token.startsWith('**') && token.endsWith('**') && token.length > 4) {
+        nodes.push(
+          <strong
+            key={`${keyPrefix}_bold_${tokenIdx++}`}
+            className="font-bold text-[#1C1B1C] dark:text-white"
+          >
+            {token.slice(2, -2)}
+          </strong>
+        );
+      } else {
+        nodes.push(
+          <React.Fragment key={`${keyPrefix}_raw_${tokenIdx++}`}>{token}</React.Fragment>
+        );
+      }
+
+      lastIndex = match.index + token.length;
+    }
+
+    if (lastIndex < line.length) {
+      nodes.push(
+        <React.Fragment key={`${keyPrefix}_tail`}>{line.slice(lastIndex)}</React.Fragment>
+      );
+    }
+
+    return nodes;
+  };
+
+  const renderFormattedAiMessage = (text: string) => {
+    const lines = text.split(/\r?\n/);
+    const blocks: React.ReactNode[] = [];
+    let i = 0;
+
+    while (i < lines.length) {
+      const rawLine = lines[i];
+      const trimmed = rawLine.trim();
+
+      if (!trimmed) {
+        i++;
+        continue;
+      }
+
+      // Markdown heading (#, ##, ###)
+      const headingMatch = trimmed.match(/^#{1,3}\s+(.+)$/);
+      if (headingMatch) {
+        blocks.push(
+          <h4
+            key={`h_${i}`}
+            className="font-bold text-[#6C1530] dark:text-[#FFB2BF] text-[1.06em] pt-1 first:pt-0"
+          >
+            {renderInlineTokens(headingMatch[1].trim(), `h_${i}`)}
+          </h4>
+        );
+        i++;
+        continue;
+      }
+
+      // Bullet list (-, *, •, ▪)
+      if (/^(?:[-*•▪])\s+/.test(trimmed)) {
+        const items: string[] = [];
+        const startIdx = i;
+        while (i < lines.length && /^(?:[-*•▪])\s+/.test(lines[i].trim())) {
+          items.push(lines[i].trim().replace(/^(?:[-*•▪])\s+/, ''));
+          i++;
+        }
+        blocks.push(
+          <ul
+            key={`ul_${startIdx}`}
+            className="space-y-1.5 ps-5 list-disc marker:text-[#6C1530] dark:marker:text-[#FFB2BF]"
+          >
+            {items.map((itemText, idx) => (
+              <li key={`li_${startIdx}_${idx}`} className="ps-0.5">
+                {renderInlineTokens(itemText, `ul_${startIdx}_${idx}`)}
+              </li>
+            ))}
+          </ul>
+        );
+        continue;
+      }
+
+      // Numbered list (1., ١., 1))
+      if (/^(?:[\d٠-٩]+)[.)]\s+/.test(trimmed)) {
+        const items: string[] = [];
+        const startIdx = i;
+        while (i < lines.length && /^(?:[\d٠-٩]+)[.)]\s+/.test(lines[i].trim())) {
+          items.push(lines[i].trim().replace(/^(?:[\d٠-٩]+)[.)]\s+/, ''));
+          i++;
+        }
+        blocks.push(
+          <ol
+            key={`ol_${startIdx}`}
+            className="space-y-1.5 ps-5 list-decimal marker:font-bold marker:text-[#276866] dark:marker:text-[#93D2CF]"
+          >
+            {items.map((itemText, idx) => (
+              <li key={`oli_${startIdx}_${idx}`} className="ps-0.5">
+                {renderInlineTokens(itemText, `ol_${startIdx}_${idx}`)}
+              </li>
+            ))}
+          </ol>
+        );
+        continue;
+      }
+
+      // Blockquote (> ...)
+      if (/^>\s+/.test(trimmed)) {
+        const quoteLines: string[] = [];
+        const startIdx = i;
+        while (i < lines.length && /^>\s+/.test(lines[i].trim())) {
+          quoteLines.push(lines[i].trim().replace(/^>\s+/, ''));
+          i++;
+        }
+        blocks.push(
+          <blockquote
+            key={`bq_${startIdx}`}
+            className="border-s-3 border-[#276866] dark:border-[#93D2CF] bg-[#AEEEEB]/20 dark:bg-[#00504E]/25 rounded-e-xl px-3.5 py-2 space-y-1"
+          >
+            {quoteLines.map((ql, idx) => (
+              <p key={`bqp_${startIdx}_${idx}`}>
+                {renderInlineTokens(ql, `bq_${startIdx}_${idx}`)}
+              </p>
+            ))}
+          </blockquote>
+        );
+        continue;
+      }
+
+      // Consecutive normal text lines grouped into a paragraph
+      const paraLines: string[] = [];
+      const startIdx = i;
+      while (
+        i < lines.length &&
+        lines[i].trim() !== '' &&
+        !/^#{1,3}\s+/.test(lines[i].trim()) &&
+        !/^(?:[-*•▪])\s+/.test(lines[i].trim()) &&
+        !/^(?:[\d٠-٩]+)[.)]\s+/.test(lines[i].trim()) &&
+        !/^>\s+/.test(lines[i].trim())
+      ) {
+        paraLines.push(lines[i].trim());
+        i++;
+      }
+      blocks.push(
+        <p key={`p_${startIdx}`}>
+          {paraLines.map((pl, idx) => (
+            <React.Fragment key={`pl_${startIdx}_${idx}`}>
+              {idx > 0 && <br />}
+              {renderInlineTokens(pl, `p_${startIdx}_${idx}`)}
+            </React.Fragment>
+          ))}
+        </p>
+      );
+    }
+
+    return <div className="space-y-2.5">{blocks}</div>;
   };
 
   return (
@@ -526,6 +729,22 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
+            {!isGuest && viewMode === 'chat' && (
+              <button
+                type="button"
+                onClick={() => setFontBarOpen((prev) => !prev)}
+                aria-expanded={fontBarOpen}
+                aria-label={isAr ? 'تنسيق وحجم خط المحادثة' : 'Typography & font size'}
+                title={isAr ? 'تنسيق وحجم الخط' : 'Font & Size'}
+                className={`w-10 h-10 rounded-full border flex items-center justify-center transition-colors ${
+                  fontBarOpen
+                    ? 'bg-[#AEEEEB] dark:bg-[#00504E] text-[#2E6E6C] dark:text-[#93D2CF] border-transparent'
+                    : 'bg-white/12 hover:bg-white/22 text-white border-white/20'
+                }`}
+              >
+                <Type className="w-4 h-4" />
+              </button>
+            )}
             {!isGuest && (
               <button
                 type="button"
@@ -914,6 +1133,70 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
               <p className="text-[11px] text-[#554245] dark:text-[#DBC0C3] px-1">
                 {isAr ? activeModeMeta.hintAr : activeModeMeta.hintEn}
               </p>
+
+              {fontBarOpen && (
+                <div className="rounded-2xl bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/50 dark:border-white/12 p-2.5 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold text-[#6C1530] dark:text-[#FFB2BF]">
+                      {isAr ? 'خط ردود المساعد:' : 'Assistant Font:'}
+                    </span>
+                    <div className="flex flex-wrap items-center gap-1">
+                      {AI_FONT_FAMILY_OPTIONS.map((fontOpt) => {
+                        const active = effectiveFontFamily === fontOpt.id;
+                        return (
+                          <button
+                            key={fontOpt.id}
+                            type="button"
+                            onClick={() => setFontFamilyOverride(fontOpt.id)}
+                            className={`px-2.5 py-1 rounded-full text-[11px] font-bold transition-colors ${fontOpt.cssClass} ${
+                              active
+                                ? 'bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29]'
+                                : 'bg-white dark:bg-[#141314] text-[#554245] dark:text-[#DBC0C3] border border-[#DBC0C3]/45 dark:border-white/10'
+                            }`}
+                          >
+                            {fontOpt.id === 'readex'
+                              ? 'Readex'
+                              : fontOpt.id === 'naskh'
+                              ? isAr
+                                ? 'نسخ'
+                                : 'Naskh'
+                              : fontOpt.id === 'amiri'
+                              ? isAr
+                                ? 'الأميري'
+                                : 'Amiri'
+                              : 'Cairo'}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold text-[#276866] dark:text-[#93D2CF]">
+                      {isAr ? 'حجم الخط:' : 'Text Size:'}
+                    </span>
+                    <div className="flex flex-wrap items-center gap-1">
+                      {AI_FONT_SCALE_OPTIONS.map((scaleOpt) => {
+                        const active = effectiveFontScale === scaleOpt.id;
+                        return (
+                          <button
+                            key={scaleOpt.id}
+                            type="button"
+                            onClick={() => setFontScaleOverride(scaleOpt.id)}
+                            className={`px-2.5 py-1 rounded-full text-[11px] font-bold transition-colors ${
+                              active
+                                ? 'bg-[#276866] dark:bg-[#93D2CF] text-white dark:text-[#003736]'
+                                : 'bg-white dark:bg-[#141314] text-[#554245] dark:text-[#DBC0C3] border border-[#DBC0C3]/45 dark:border-white/10'
+                            }`}
+                          >
+                            {isAr ? scaleOpt.labelAr : scaleOpt.labelEn}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Conversation Canvas */}
@@ -926,7 +1209,7 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
                       size="lg"
                       altText={isAr ? 'شعار رفيق نور' : 'Nour Companion Emblem'}
                     />
-                    <div className="space-y-1.5 min-w-0">
+                      <div className={`space-y-1.5 min-w-0 ${aiFontClass}`}>
                       <h3 className="text-base sm:text-lg font-bold text-[#6C1530] dark:text-[#FFB2BF]">
                         {isAr
                           ? cleanUserName
@@ -936,7 +1219,7 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
                           ? `Welcome ${cleanUserName} to Nour Companion`
                           : 'Welcome to Nour Smart Companion'}
                       </h3>
-                      <p className="text-xs sm:text-sm text-[#554245] dark:text-[#DBC0C3] leading-relaxed">
+                      <p className={`text-[#554245] dark:text-[#DBC0C3] ${aiTextSizeClass}`}>
                         {isAr
                           ? 'اسألني عن أقسام التطبيق والروابط، حل مشاكل الصوت والمواقيت، أو اختر تبويب تعبير الرؤى والأسئلة الدينية. الإجابات استرشادية ولا تغني عن أهل العلم.'
                           : 'Ask about Nour sections, links, audio/prayer troubleshooting, or switch tabs for Dream guidance and Islamic Q&A (advisory only).'}
@@ -956,7 +1239,7 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
                           type="button"
                           disabled={sending || !hasEnoughPoints}
                           onClick={() => void handleSubmit(sample)}
-                          className="group text-start rounded-2xl crystal-card border border-white/90 dark:border-white/12 hover:border-[#6C1530]/45 dark:hover:border-[#FFB2BF]/45 px-4 py-3 text-xs sm:text-[13px] font-medium leading-relaxed transition-all disabled:opacity-50 flex items-start justify-between gap-2.5 shadow-[0_8px_24px_rgba(108,21,48,0.06)]"
+                          className={`group text-start rounded-2xl crystal-card border border-white/90 dark:border-white/12 hover:border-[#6C1530]/45 dark:hover:border-[#FFB2BF]/45 px-4 py-3 text-[13px] font-medium leading-relaxed transition-all disabled:opacity-50 flex items-start justify-between gap-2.5 shadow-[0_8px_24px_rgba(108,21,48,0.06)] ${aiFontClass}`}
                         >
                           <span className="text-[#1C1B1C] dark:text-[#E6E1E2]">{sample}</span>
                           {isAr ? (
@@ -995,7 +1278,7 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
                 if (msg.role === 'user') {
                   return (
                     <div key={msg.id} className="flex justify-end">
-                      <div className="max-w-[85%] rounded-2xl rounded-ee-sm px-4 py-3 text-xs sm:text-sm leading-relaxed whitespace-pre-wrap bg-[#6C1530] dark:bg-[#8A2D46] text-white shadow-sm">
+                      <div className={`max-w-[85%] rounded-2xl rounded-ee-sm px-4 py-3 whitespace-pre-wrap bg-[#6C1530] dark:bg-[#8A2D46] text-white shadow-sm ${aiFontClass} ${aiTextSizeClass}`}>
                         {msg.text}
                       </div>
                     </div>
@@ -1012,10 +1295,10 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
                       altText={isAr ? 'مساعد نور' : 'Nour Assistant'}
                     />
                     <div className="flex-1 min-w-0 flex flex-col items-start gap-2">
-                      <div className="max-w-[95%] rounded-2xl rounded-ss-sm px-4 py-3.5 text-xs sm:text-sm leading-[1.75] whitespace-pre-wrap bg-white/88 dark:bg-[#1C1B1C]/90 backdrop-blur-xl border border-white/90 dark:border-white/12 text-[#1C1B1C] dark:text-[#E6E1E2] shadow-[0_10px_28px_rgba(108,21,48,0.08)]">
-                        <div>{renderMessageTextWithLinks(parsed.cleanText)}</div>
+                      <div className={`max-w-[95%] rounded-2xl rounded-ss-sm px-4 sm:px-5 py-3.5 sm:py-4 bg-white/92 dark:bg-[#1C1B1C]/92 backdrop-blur-xl border border-white/95 dark:border-white/12 text-[#1C1B1C] dark:text-[#E6E1E2] shadow-[0_10px_28px_rgba(108,21,48,0.08)] ${aiFontClass} ${aiTextSizeClass}`}>
+                        <div>{renderFormattedAiMessage(parsed.cleanText)}</div>
 
-                        <div className="mt-2.5 pt-2 border-t border-[#DBC0C3]/35 dark:border-white/10 flex items-center justify-between gap-2">
+                        <div className="mt-3 pt-2 border-t border-[#DBC0C3]/35 dark:border-white/10 flex items-center justify-between gap-2">
                           <span className="text-[10px] font-medium text-[#554245] dark:text-[#DBC0C3]">
                             {isAr ? 'رفيق نور' : 'Nour Companion'}
                           </span>
@@ -1132,7 +1415,7 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
                       ? `نفد الرصيد — ${cooldownLabel} (١٠ نقاط كحد أقصى)`
                       : `Points exhausted — ${cooldownLabel} (10 pts max)`
                   }
-                  className="flex-1 py-2 bg-transparent text-xs sm:text-sm text-[#1C1B1C] dark:text-[#E6E1E2] placeholder:text-[#887275] focus:outline-none resize-none disabled:opacity-60 min-h-[40px] max-h-28"
+                  className={`flex-1 py-2 bg-transparent text-xs sm:text-sm text-[#1C1B1C] dark:text-[#E6E1E2] placeholder:text-[#887275] focus:outline-none resize-none disabled:opacity-60 min-h-[40px] max-h-28 ${aiFontClass}`}
                 />
                 <button
                   type="submit"

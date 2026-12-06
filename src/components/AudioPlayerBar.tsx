@@ -4,6 +4,7 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  FolderDown,
   ListMusic,
   Loader2,
   Play,
@@ -17,7 +18,7 @@ import crystalBackdropImg from '../assets/images/crystal_player_backdrop_1796480
 import surahCrystalMedallionImg from '../assets/images/surah_crystal_medallion_1796480054752.jpg';
 import { AudioTrack, Chapter, Language, Reciter, Verse, VerseBookmark } from '../types/nour';
 import { formatNumber, t } from '../i18n/translations';
-import { extractRadioReciterHint, fetchReciters } from '../services/mp3QuranApi';
+import { downloadSurahToDevice, extractRadioReciterHint, fetchReciters } from '../services/mp3QuranApi';
 import { fetchAllChapterVersesFromBundle } from '../services/quranApi';
 import { RECITER_PORTRAITS_UPDATED_EVENT } from '../services/reciterPortraits';
 import { ReciterAvatar } from './ReciterAvatar';
@@ -221,6 +222,8 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
   const [loadingReciters, setLoadingReciters] = useState(false);
   const [surahVerses, setSurahVerses] = useState<Verse[]>([]);
   const [manualAyahIdx, setManualAyahIdx] = useState<number | null>(null);
+  const [deviceDlPct, setDeviceDlPct] = useState<number | null>(null);
+  const [deviceDlMsg, setDeviceDlMsg] = useState<string | null>(null);
   const [, setPortraitTick] = useState(0);
 
   useEffect(() => {
@@ -345,6 +348,41 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
     const upper = duration > 0 ? duration : currentTime + Math.max(0, delta);
     const nextTime = Math.min(upper, Math.max(0, currentTime + delta));
     onSeek(nextTime);
+  };
+
+  useEffect(() => {
+    setDeviceDlPct(null);
+    setDeviceDlMsg(null);
+  }, [track.url]);
+
+  const handleDownloadCurrentSurahToPhone = async () => {
+    if (isRadio || !track.url || deviceDlPct !== null) return;
+    setDeviceDlMsg(null);
+    setDeviceDlPct(5);
+    try {
+      const res = await downloadSurahToDevice({
+        url: track.url,
+        title: surahDisplayName || track.title,
+        reciterName: track.reciterName || track.subtitle,
+        surahNumber: track.surahNumber,
+        onProgress: (pct) => setDeviceDlPct(pct),
+      });
+      setDeviceDlMsg(
+        res.mode === 'native'
+          ? lang === 'ar'
+            ? `تم بدء التنزيل إلى الهاتف (${res.folder || 'Downloads/Nour'})`
+            : `Downloading to phone (${res.folder || 'Downloads/Nour'})`
+          : lang === 'ar'
+          ? 'تم تنزيل ملف السورة (MP3) إلى جهازك'
+          : 'Surah MP3 downloaded to device'
+      );
+    } catch {
+      setDeviceDlMsg(
+        lang === 'ar' ? 'تعذر تنزيل السورة للهاتف حالياً' : 'Unable to download Surah to phone'
+      );
+    } finally {
+      setDeviceDlPct(null);
+    }
   };
 
   const totalSurahAyahs = activeChapter?.verses_count || surahVerses.length || 1;
@@ -737,7 +775,11 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
               </div>
 
               {/* Secondary Utility Strip */}
-              <div className="grid grid-cols-3 gap-2 pt-3 border-t border-[#DBC0C3]/55 dark:border-[#554245]/55">
+              <div
+                className={`grid gap-2 pt-3 border-t border-[#DBC0C3]/55 dark:border-[#554245]/55 ${
+                  !isRadio && track.type === 'surah' ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3'
+                }`}
+              >
                 {!isRadio && (
                   <button
                     type="button"
@@ -800,7 +842,35 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
                     </span>
                   </button>
                 )}
+
+                {!isRadio && track.type === 'surah' && (
+                  <button
+                    type="button"
+                    disabled={deviceDlPct !== null}
+                    onClick={() => void handleDownloadCurrentSurahToPhone()}
+                    aria-label={lang === 'ar' ? 'تنزيل السورة مباشرة للهاتف' : 'Download Surah to phone'}
+                    className="min-h-[42px] inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-full bg-[#AEEEEB]/75 dark:bg-[#00504E]/80 hover:brightness-95 text-[#2E6E6C] dark:text-[#93D2CF] text-xs font-bold tabular-nums transition-all disabled:opacity-65"
+                  >
+                    {deviceDlPct !== null ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                        <span>{formatNumber(deviceDlPct, lang)}%</span>
+                      </>
+                    ) : (
+                      <>
+                        <FolderDown className="w-4 h-4 shrink-0" />
+                        <span className="truncate">{lang === 'ar' ? 'تنزيل للهاتف' : 'Save MP3'}</span>
+                      </>
+                    )}
+                  </button>
+                )}
               </div>
+
+              {deviceDlMsg && (
+                <p className="text-[11px] text-center font-semibold text-[#276866] dark:text-[#93D2CF]">
+                  {deviceDlMsg}
+                </p>
+              )}
             </section>
 
             {/* Close player text link at bottom */}

@@ -2,10 +2,11 @@ import React, { useEffect, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { motion, AnimatePresence } from 'motion/react';
 import { ArrowLeft, ArrowRight, Check, Eye, EyeOff, Globe, Loader2, MailCheck, Moon, ShieldCheck, Sun } from 'lucide-react';
-import { AuthStage, CustomIconRecord, Language, NavIconsConfig, ThemeMode } from '../types/nour';
+import { AppLogoScale, AuthStage, CustomIconRecord, Language, NavIconsConfig, ThemeMode } from '../types/nour';
 import { t } from '../i18n/translations';
 import {
   auth,
+  getAppLogoSizeClass,
   mapFirebaseAuthError,
   resetPasswordEmail,
   resolveAppIconSlot,
@@ -41,6 +42,7 @@ interface AuthFlowProps {
   onGuestContinue: () => void;
   onOpenPrivacyPolicy?: () => void;
   onOpenPasswordResetPage?: (prefillEmail: string) => void;
+  logoScale?: AppLogoScale;
   navIcons?: NavIconsConfig;
   customIcons?: CustomIconRecord[];
 }
@@ -58,6 +60,7 @@ export const AuthFlow: React.FC<AuthFlowProps> = ({
   onGuestContinue,
   onOpenPrivacyPolicy,
   onOpenPasswordResetPage,
+  logoScale,
   navIcons,
   customIcons,
 }) => {
@@ -277,7 +280,7 @@ export const AuthFlow: React.FC<AuthFlowProps> = ({
           className="flex flex-col items-center text-center gap-5"
         >
           {!logoSlot.hidden && (
-            <div className="w-28 h-28 rounded-full border-4 border-white dark:border-[#2B292B] bg-gradient-to-br from-[#F8DCDF] via-white to-[#AEEEEB]/55 dark:from-[#8A2D46]/45 dark:via-[#1C1B1C] dark:to-[#00504E]/45 p-3 flex items-center justify-center shadow-[0_16px_40px_-10px_rgba(108,21,48,0.28)]">
+            <div className={`${getAppLogoSizeClass(logoScale, 'splash')} rounded-full border-4 border-white dark:border-[#2B292B] bg-gradient-to-br from-[#F8DCDF] via-white to-[#AEEEEB]/55 dark:from-[#8A2D46]/45 dark:via-[#1C1B1C] dark:to-[#00504E]/45 p-3 flex items-center justify-center shadow-[0_16px_40px_-10px_rgba(108,21,48,0.28)]`}>
               <img
                 src={logoSlot.src || nourLogoImg}
                 alt={isAr ? 'شعار نور للقرآن الكريم' : 'Nour Quran Companion Logo'}
@@ -319,7 +322,7 @@ export const AuthFlow: React.FC<AuthFlowProps> = ({
               src={brandAvatarSrc}
               alt={isAr ? 'شعار نور' : 'Nour Logo'}
               referrerPolicy="no-referrer"
-              className="w-7 h-7 rounded-full object-cover shrink-0"
+              className={`${getAppLogoSizeClass(logoScale, 'headerMobile')} rounded-full object-cover shrink-0`}
             />
           )}
           <span className="font-quran text-xl font-bold text-[#1C1B1C] dark:text-[#E6E1E2] leading-none whitespace-nowrap">

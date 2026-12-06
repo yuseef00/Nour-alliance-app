@@ -107,11 +107,32 @@ service cloud.firestore {
 
     function isValidAppAppearance(data) {
       return data.keys().hasAll(['backgroundType', 'backgroundUrl', 'backgroundOpacity', 'backgroundBlur', 'updatedBy', 'updatedAt'])
-        && data.keys().hasOnly(['backgroundType', 'backgroundUrl', 'backgroundOpacity', 'backgroundBlur', 'updatedBy', 'updatedAt'])
+        && data.keys().hasOnly(['backgroundType', 'backgroundUrl', 'backgroundOpacity', 'backgroundBlur', 'appLogoScale', 'updatedBy', 'updatedAt'])
         && data.backgroundType in ['default_mosque', 'preset', 'custom_url', 'custom_upload', 'none']
         && data.backgroundUrl is string && data.backgroundUrl.size() <= 400000
         && data.backgroundOpacity is number && data.backgroundOpacity >= 0.05 && data.backgroundOpacity <= 0.9
         && data.backgroundBlur is int && data.backgroundBlur >= 0 && data.backgroundBlur <= 24
+        && (!data.keys().hasAny(['appLogoScale']) || data.appLogoScale in ['xs', 'sm', 'md', 'lg', 'xl', '2xl'])
+        && data.updatedBy is string && data.updatedBy == request.auth.uid && isValidId(data.updatedBy)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAiConfig(data) {
+      return data.keys().hasAll([
+          'enabled', 'directivesAr', 'directivesEn', 'quickCommands',
+          'fontFamily', 'fontScale', 'updatedBy', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'enabled', 'directivesAr', 'directivesEn', 'quickCommands',
+          'fontFamily', 'fontScale', 'updatedBy', 'updatedAt'
+        ])
+        && data.enabled is bool
+        && data.directivesAr is string && data.directivesAr.size() <= 2500
+        && data.directivesEn is string && data.directivesEn.size() <= 2500
+        && data.quickCommands is list && data.quickCommands.size() <= 10
+        && (data.quickCommands.size() == 0 || (data.quickCommands[0] is string && data.quickCommands[0].size() >= 1 && data.quickCommands[0].size() <= 120))
+        && data.fontFamily in ['cairo', 'readex', 'naskh', 'amiri']
+        && data.fontScale in ['sm', 'md', 'lg', 'xl']
         && data.updatedBy is string && data.updatedBy == request.auth.uid && isValidId(data.updatedBy)
         && data.updatedAt is timestamp;
     }
@@ -554,7 +575,7 @@ service cloud.firestore {
     }
 
     match /appConfig/{configId} {
-      allow get: if isValidId(configId) && (configId == 'appearance' || configId == 'appUpdate' || configId == 'navIcons' || configId == 'appDownload' || configId == 'prayerConfig');
+      allow get: if isValidId(configId) && (configId == 'appearance' || configId == 'appUpdate' || configId == 'navIcons' || configId == 'appDownload' || configId == 'prayerConfig' || configId == 'aiConfig');
       allow list: if false;
       allow create, update: if isValidId(configId)
         && isAdmin()
@@ -565,6 +586,7 @@ service cloud.firestore {
           || (configId == 'navIcons' && isValidNavIcons(incoming()))
           || (configId == 'appDownload' && isValidAppDownload(incoming()))
           || (configId == 'prayerConfig' && isValidPrayerConfig(incoming()))
+          || (configId == 'aiConfig' && isValidAiConfig(incoming()))
         );
       allow delete: if false;
     }

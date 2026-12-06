@@ -1,5 +1,7 @@
+import { Capacitor } from '@capacitor/core';
 import { Language, Moshaf, RadioStation, Reciter, SurahAudioMeta } from '../types/nour';
 import { registerRecitersDirectory } from './reciterPortraits';
+import { downloadNativeAudioToDevice } from './nourNativeBridge';
 
 const MP3QURAN_BASE = 'https://www.mp3quran.net/api/v3';
 const CACHE_NAME = 'nour-offline-audio-v1';
@@ -264,4 +266,146 @@ export async function resolveAudioPlaybackUrl(url: string): Promise<string> {
     }
   }
   return url;
+}
+
+export function buildSurahDownloadFileName(
+  title: string,
+  reciterName?: string,
+  surahNumber?: number
+): string {
+  const cleanTitle = (title || (surahNumber ? `Surah-${surahNumber}` : 'Surah'))
+    .replace(/[\\/:*?"<>|\x00-\x1f]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const cleanReciter = (reciterName || '')
+    .replace(/[\\/:*?"<>|\x00-\x1f]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const base = cleanReciter ? `${cleanTitle} - ${cleanReciter}` : cleanTitle;
+  const trimmed = base.slice(0, 110).trim() || 'nour-surah';
+  return trimmed.toLowerCase().endsWith('.mp3') ? trimmed : `${trimmed}.mp3`;
+}
+
+function triggerBrowserFileDownload(blobOrUrl: Blob | string, fileName: string): void {
+  const href = typeof blobOrUrl === 'string' ? blobOrUrl : URL.createObjectURL(blobOrUrl);
+  const link = document.createElement('a');
+  link.href = href;
+  link.download = fileName;
+  link.rel = 'noopener noreferrer';
+  link.style.display = 'none';
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  if (typeof blobOrUrl !== 'string') {
+    window.setTimeout(() => {
+      try {
+        URL.revokeObjectURL(href);
+      } catch {
+        // ignore revoke cleanup error
+      }
+    }, 60_000);
+  }
+}
+
+async function readResponseBlobWithProgress(
+  response: Response,
+  onProgress?: (pct: number) => void
+): Promise<Blob> {
+  const totalHeader = Number(response.headers.get('content-length') || '0');
+  const contentType = response.headers.get('content-type') || 'audio/mpeg';
+  if (response.body && typeof response.body.getReader === 'function') {
+    const reader = response.body.getReader();
+    const chunks: BlobPart[] = [];
+    let received = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value) {
+        chunks.push(new Uint8Array(value));
+        received += value.byteLength;
+        if (totalHeader > 0) {
+          onProgress?.(Math.min(99, Math.max(5, Math.round((received / totalHeader) * 100))));
+        } else {
+          onProgress?.(Math.min(95, 15 + Math.round((received / (1024 * 1024)) * 12)));
+        }
+      }
+    }
+    return new Blob(chunks, { type: contentType.startsWith('audio/') ? contentType : 'audio/mpeg' });
+  }
+  return await response.blob();
+}
+
+export async function downloadSurahToDevice(options: {
+  url: string;
+  title: string;
+  reciterName?: string;
+  surahNumber?: number;
+  onProgress?: (pct: number) => void;
+  signal?: AbortSignal;
+}): Promise<{ mode: 'native' | 'web'; fileName: string; folder?: string }> {
+  const { url, title, reciterName, surahNumber, onProgress, signal } = options;
+  const fileName = buildSurahDownloadFileName(title, reciterName, surahNumber);
+
+  // Native Android APK: enqueue directly into Android DownloadManager (saves to Downloads/Nour/)
+  if (Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android') {
+    onProgress?.(25);
+    const nativeRes = await downloadNativeAudioToDevice({
+      url,
+      fileName,
+      title,
+      subtitle: reciterName || 'نور — القرآن الكريم',
+    });
+    if (nativeRes.queued) {
+      onProgress?.(100);
+      return {
+        mode: 'native',
+        fileName: nativeRes.fileName || fileName,
+        folder: nativeRes.folder || 'Downloads/Nour',
+      };
+    }
+  }
+
+  // Instant export if Surah is already saved in app's offline Cache Storage
+  onProgress?.(5);
+  if (typeof window !== 'undefined' && 'caches' in window) {
+    try {
+      const cache = await caches.open(CACHE_NAME);
+      const cached = await cache.match(url);
+      if (cached) {
+        const cachedBlob = await cached.blob();
+        if (cachedBlob.size > 0) {
+          triggerBrowserFileDownload(cachedBlob, fileName);
+          onProgress?.(100);
+          return { mode: 'web', fileName };
+        }
+      }
+    } catch {
+      // continue to network fetch
+    }
+  }
+
+  // Web direct fetch with progress -> triggers browser Save/Downloads
+  try {
+    const res = await fetch(url, { signal });
+    if (!res.ok) throw new Error('Direct download failed');
+    const blob = await readResponseBlobWithProgress(res, onProgress);
+    triggerBrowserFileDownload(blob, fileName);
+    onProgress?.(100);
+    return { mode: 'web', fileName };
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw err;
+    }
+    // CORS fallback via same-origin server proxy (works on web deployment)
+    if (!Capacitor.isNativePlatform()) {
+      const proxyUrl = `/api/download-audio?url=${encodeURIComponent(url)}&filename=${encodeURIComponent(fileName)}`;
+      const proxyRes = await fetch(proxyUrl, { signal });
+      if (!proxyRes.ok) throw new Error('Could not download audio file');
+      const blob = await readResponseBlobWithProgress(proxyRes, onProgress);
+      triggerBrowserFileDownload(blob, fileName);
+      onProgress?.(100);
+      return { mode: 'web', fileName };
+    }
+    throw err;
+  }
 }

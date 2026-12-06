@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { ArrowLeft, ArrowRight, BookOpen } from 'lucide-react';
-import { CustomIconRecord, Language, NavIconsConfig } from '../types/nour';
-import { resolveAppIconSlot } from '../services/firebase';
+import { AppLogoScale, CustomIconRecord, Language, NavIconsConfig } from '../types/nour';
+import { getAppLogoSizeClass, resolveAppIconSlot } from '../services/firebase';
 import crystalBackdropUrl from '../assets/images/crystal_player_backdrop_1796480054499.jpg';
 const nourLogoUrl = '/assets/aistudio/1000510656_59c81d11.png';
 
@@ -10,6 +10,7 @@ const SPLASH_DURATION_MS = 3000;
 
 interface LaunchSplashProps {
   lang: Language;
+  logoScale?: AppLogoScale;
   navIcons?: NavIconsConfig;
   customIcons?: CustomIconRecord[];
   onFinish: () => void;
@@ -18,6 +19,7 @@ interface LaunchSplashProps {
 
 export const LaunchSplash: React.FC<LaunchSplashProps> = ({
   lang,
+  logoScale,
   navIcons,
   customIcons,
   onFinish,
@@ -148,7 +150,7 @@ export const LaunchSplash: React.FC<LaunchSplashProps> = ({
               initial={{ opacity: 0, scale: 0.88 }}
               animate={{ opacity: 1, scale: 1 }}
               transition={{ duration: 0.6, delay: 0.08, ease: [0.16, 1, 0.3, 1] }}
-              className="relative mb-5 w-24 h-24 sm:w-28 sm:h-28 rounded-full border-4 border-white dark:border-[#2A2829] bg-gradient-to-br from-[#F8DCDF] via-white to-[#AEEEEB]/55 dark:from-[#8A2D46]/45 dark:via-[#1C1B1C] dark:to-[#00504E]/45 p-3.5 flex items-center justify-center shadow-[0_16px_40px_-10px_rgba(108,21,48,0.28)]"
+              className={`relative mb-5 ${getAppLogoSizeClass(logoScale, 'splash')} rounded-full border-4 border-white dark:border-[#2A2829] bg-gradient-to-br from-[#F8DCDF] via-white to-[#AEEEEB]/55 dark:from-[#8A2D46]/45 dark:via-[#1C1B1C] dark:to-[#00504E]/45 p-3.5 flex items-center justify-center shadow-[0_16px_40px_-10px_rgba(108,21,48,0.28)]`}
             >
               {!logoFailed && logoSlot.src ? (
                 <img

@@ -6,6 +6,7 @@ import {
   BookOpen,
   Check,
   Download,
+  FolderDown,
   Headphones,
   Heart,
   ListMusic,
@@ -44,6 +45,7 @@ import {
 import {
   buildSurahAudioUrl,
   categorizeRadio,
+  downloadSurahToDevice,
   extractRadioReciterHint,
   fetchRadios,
   fetchReciters,
@@ -203,6 +205,8 @@ export const ListenView: React.FC<ListenViewProps> = ({
   const [offlineList, setOfflineList] = useState<OfflineTrackMeta[]>(() => getOfflineTracksMeta());
   const [progressMap, setProgressMap] = useState<Record<string, number>>({});
   const [downloadErrorMap, setDownloadErrorMap] = useState<Record<string, string>>({});
+  const [deviceDownloadMap, setDeviceDownloadMap] = useState<Record<string, number>>({});
+  const [deviceNotice, setDeviceNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   // Debounce main search input by 250ms for smooth fast filtering
   useEffect(() => {
@@ -567,6 +571,46 @@ export const ListenView: React.FC<ListenViewProps> = ({
     }
   };
 
+  const handleDownloadSurahToDevice = async (url: string, title: string, surahId: number) => {
+    if (!selectedReciter) return;
+    setDeviceNotice(null);
+    setDeviceDownloadMap((prev) => ({ ...prev, [url]: 5 }));
+    try {
+      const res = await downloadSurahToDevice({
+        url,
+        title,
+        reciterName: selectedReciter.name,
+        surahNumber: surahId,
+        onProgress: (pct) => setDeviceDownloadMap((prev) => ({ ...prev, [url]: pct })),
+      });
+      setDeviceNotice({
+        type: 'ok',
+        text:
+          res.mode === 'native'
+            ? lang === 'ar'
+              ? `بدأ تنزيل «${title}» مباشرة إلى مجلد التنزيلات (${res.folder || 'Downloads/Nour'}) في هاتفك.`
+              : `Downloading "${title}" directly to your phone (${res.folder || 'Downloads/Nour'}).`
+            : lang === 'ar'
+            ? `تم تنزيل «${title}» بصيغة MP3 على جهازك.`
+            : `Downloaded "${title}" MP3 directly to your device.`,
+      });
+    } catch {
+      setDeviceNotice({
+        type: 'err',
+        text:
+          lang === 'ar'
+            ? `تعذر تنزيل «${title}» إلى الهاتف. تحقق من الاتصال وأعد المحاولة.`
+            : `Unable to download "${title}" to your device. Check connection and retry.`,
+      });
+    } finally {
+      setDeviceDownloadMap((prev) => {
+        const next = { ...prev };
+        delete next[url];
+        return next;
+      });
+    }
+  };
+
   const handlePlayVerseInProfile = async (verse: Verse) => {
     if (!selectedReciter) return;
     const recitationId = matchedQdcId || 7;
@@ -869,6 +913,27 @@ export const ListenView: React.FC<ListenViewProps> = ({
               })}
             </div>
 
+            {deviceNotice && (
+              <div
+                role="status"
+                className={`rounded-2xl px-4 py-2.5 text-xs font-semibold flex items-center justify-between gap-2 border ${
+                  deviceNotice.type === 'ok'
+                    ? 'bg-[#AEEEEB]/75 dark:bg-[#00504E]/75 border-[#276866]/25 text-[#1C4D4B] dark:text-[#AEEEEB]'
+                    : 'bg-[#FFDAD6] dark:bg-[#93000A]/80 border-[#BA1A1A]/30 text-[#93000A] dark:text-[#FFDAD6]'
+                }`}
+              >
+                <span>{deviceNotice.text}</span>
+                <button
+                  type="button"
+                  onClick={() => setDeviceNotice(null)}
+                  aria-label={lang === 'ar' ? 'إغلاق التنبيه' : 'Dismiss'}
+                  className="w-7 h-7 rounded-full hover:bg-black/10 flex items-center justify-center shrink-0"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
               {filteredSurahIds.map((surahId) => {
                 const ch = chapters.find((c) => c.id === surahId);
@@ -876,6 +941,7 @@ export const ListenView: React.FC<ListenViewProps> = ({
                 const isThisTrack = activeTrack?.url === url;
                 const isSaved = offlineUrls.has(url);
                 const dlPct = progressMap[url];
+                const devicePct = deviceDownloadMap[url];
                 const dlErr = downloadErrorMap[url];
                 const title = ch
                   ? lang === 'ar'
@@ -910,35 +976,66 @@ export const ListenView: React.FC<ListenViewProps> = ({
                         </div>
                       </button>
 
-                      {isSaved ? (
+                      <div className="flex items-center gap-1 shrink-0">
                         <button
                           type="button"
-                          title={copy.downloaded}
-                          aria-label={lang === 'ar' ? `حذف تنزيل ${title}` : `Remove ${title}`}
-                          onClick={() => void removeOfflineAudio(url)}
-                          className="w-11 h-11 rounded-full flex items-center justify-center bg-[#AEEEEB]/75 dark:bg-[#00504E] text-[#2E6E6C] dark:text-[#93D2CF] shrink-0"
+                          title={lang === 'ar' ? 'تنزيل السورة مباشرة للهاتف (MP3)' : 'Download Surah to phone (MP3)'}
+                          aria-label={lang === 'ar' ? `تنزيل ${title} مباشرة للهاتف` : `Download ${title} to phone`}
+                          disabled={typeof devicePct === 'number'}
+                          onClick={() => void handleDownloadSurahToDevice(url, title, surahId)}
+                          className="min-w-[40px] h-10 px-2 rounded-full flex items-center justify-center gap-1 text-[#276866] dark:text-[#93D2CF] hover:bg-[#AEEEEB]/55 dark:hover:bg-[#00504E]/55 disabled:opacity-60 transition-colors shrink-0"
                         >
-                          <Check className="w-4 h-4" />
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          title={copy.downloadOffline}
-                          aria-label={lang === 'ar' ? `تنزيل ${title}` : `Download ${title}`}
-                          disabled={typeof dlPct === 'number'}
-                          onClick={() => void handleDownloadSurah(url, title, surahId)}
-                          className="min-w-[44px] h-11 px-2 rounded-full flex items-center justify-center gap-1 text-[#554245] dark:text-[#DBC0C3] hover:bg-[#F8DCDF]/60 dark:hover:bg-white/10 hover:text-[#6C1530] dark:hover:text-[#FFB2BF] shrink-0"
-                        >
-                          {typeof dlPct === 'number' ? (
-                            <span className="text-[11px] font-bold text-[#6C1530] dark:text-[#FFB2BF] tabular-nums">
-                              {dlPct}%
-                            </span>
+                          {typeof devicePct === 'number' ? (
+                            <span className="text-[11px] font-bold tabular-nums">{devicePct}%</span>
                           ) : (
-                            <Download className="w-4 h-4" />
+                            <FolderDown className="w-4 h-4" />
                           )}
                         </button>
-                      )}
+
+                        {isSaved ? (
+                          <button
+                            type="button"
+                            title={copy.downloaded}
+                            aria-label={lang === 'ar' ? `حذف تنزيل ${title}` : `Remove ${title}`}
+                            onClick={() => void removeOfflineAudio(url)}
+                            className="w-10 h-10 rounded-full flex items-center justify-center bg-[#AEEEEB]/75 dark:bg-[#00504E] text-[#2E6E6C] dark:text-[#93D2CF] shrink-0"
+                          >
+                            <Check className="w-4 h-4" />
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            title={copy.downloadOffline}
+                            aria-label={lang === 'ar' ? `حفظ ${title} للاستماع بدون نت` : `Save ${title} offline`}
+                            disabled={typeof dlPct === 'number'}
+                            onClick={() => void handleDownloadSurah(url, title, surahId)}
+                            className="min-w-[40px] h-10 px-2 rounded-full flex items-center justify-center gap-1 text-[#554245] dark:text-[#DBC0C3] hover:bg-[#F8DCDF]/60 dark:hover:bg-white/10 hover:text-[#6C1530] dark:hover:text-[#FFB2BF] shrink-0"
+                          >
+                            {typeof dlPct === 'number' ? (
+                              <span className="text-[11px] font-bold text-[#6C1530] dark:text-[#FFB2BF] tabular-nums">
+                                {dlPct}%
+                              </span>
+                            ) : (
+                              <Download className="w-4 h-4" />
+                            )}
+                          </button>
+                        )}
+                      </div>
                     </div>
+
+                    {typeof devicePct === 'number' && (
+                      <div className="space-y-1 pt-1">
+                        <progress
+                          value={devicePct}
+                          max={100}
+                          aria-label={lang === 'ar' ? 'تقدم تنزيل السورة للهاتف' : 'Phone download progress'}
+                          className="crystal-download-progress w-full h-1.5 rounded-full overflow-hidden block"
+                        />
+                        <p className="text-[11px] text-[#276866] dark:text-[#93D2CF] font-semibold tabular-nums">
+                          {lang === 'ar' ? `جارٍ تنزيل السورة للهاتف: ${formatNumber(devicePct, lang)}%` : `Saving to phone: ${devicePct}%`}
+                        </p>
+                      </div>
+                    )}
 
                     {typeof dlPct === 'number' && (
                       <div className="space-y-1 pt-1">
@@ -949,7 +1046,7 @@ export const ListenView: React.FC<ListenViewProps> = ({
                           className="crystal-download-progress w-full h-1.5 rounded-full overflow-hidden block"
                         />
                         <p className="text-[11px] text-[#6C1530] dark:text-[#FFB2BF] font-semibold tabular-nums">
-                          {lang === 'ar' ? `جارٍ التنزيل: ${formatNumber(dlPct, lang)}%` : `Downloading: ${dlPct}%`}
+                          {lang === 'ar' ? `جارٍ الحفظ بدون نت: ${formatNumber(dlPct, lang)}%` : `Saving offline: ${dlPct}%`}
                         </p>
                       </div>
                     )}

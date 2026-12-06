@@ -206,6 +206,10 @@
         "backgroundBlur": {
           "type": "number"
         },
+        "appLogoScale": {
+          "type": "string",
+          "enum": ["xs", "sm", "md", "lg", "xl", "2xl"]
+        },
         "updatedBy": {
           "type": "string",
           "maxLength": 128,
@@ -891,6 +895,44 @@
         "language",
         "createdAt"
       ]
+    },
+    "AiConfig": {
+      "title": "AiConfig",
+      "description": "Admin-managed AI assistant behavioral directives, commands, and typography presets.",
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "directivesAr": { "type": "string", "maxLength": 2500 },
+        "directivesEn": { "type": "string", "maxLength": 2500 },
+        "quickCommands": {
+          "type": "array",
+          "description": "Bounded list (0..10) of concise admin commands/rules for the AI assistant"
+        },
+        "fontFamily": {
+          "type": "string",
+          "enum": ["cairo", "readex", "naskh", "amiri"]
+        },
+        "fontScale": {
+          "type": "string",
+          "enum": ["sm", "md", "lg", "xl"]
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "enabled",
+        "directivesAr",
+        "directivesEn",
+        "quickCommands",
+        "fontFamily",
+        "fontScale",
+        "updatedBy",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -916,7 +958,7 @@
     },
     "/appConfig/{configId}": {
       "schema": { "$ref": "#/entities/AppAppearance" },
-      "description": "Publicly readable app configuration documents (appearance, navIcons, appUpdate, appDownload, and prayerConfig), editable only by verified Admin."
+      "description": "Publicly readable app configuration documents (appearance, navIcons, appUpdate, appDownload, prayerConfig, and aiConfig), editable only by verified Admin."
     },
     "/appReleases/{releaseId}": {
       "schema": { "$ref": "#/entities/AppReleaseRecord" },
