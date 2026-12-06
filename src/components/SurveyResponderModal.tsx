@@ -10,7 +10,7 @@ import {
 import { Language, SurveyAnswerItem, SurveyRecord } from '../types/nour';
 import { submitSurveyResponse } from '../services/firebase';
 
-const SPLASH_EMBLEM = '/src/assets/images/nour_logo.png';
+const SPLASH_EMBLEM = '/assets/aistudio/1000510656_59c81d11.png';
 
 interface SurveyResponderModalProps {
   lang: Language;

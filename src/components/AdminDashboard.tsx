@@ -1,41 +1,4 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import {
-  Archive,
-  ArrowLeft,
-  ArrowRight,
-  BarChart3,
-  Bell,
-  Check,
-  Copy,
-  Download,
-  ExternalLink,
-  EyeOff,
-  Globe2,
-  History,
-  Image as ImageIcon,
-  Lock,
-  LogOut,
-  Megaphone,
-  MessageSquare,
-  Monitor,
-  Plus,
-  PowerOff,
-  RefreshCw,
-  Rocket,
-  RotateCcw,
-  Search,
-  Send,
-  ShieldAlert,
-  ShieldCheck,
-  Smartphone,
-  Sparkles,
-  Tablet,
-  Trash2,
-  Upload,
-  UserPlus,
-  Users,
-  Volume2,
-} from 'lucide-react';
 import { User } from 'firebase/auth';
 import {
   AdminRoleRecord,
@@ -128,6 +91,8 @@ import { AdminStationeryStudio } from './AdminStationeryStudio';
 import { AdminSurveysPanel } from './AdminSurveysPanel';
 import { SurveyResponderModal } from './SurveyResponderModal';
 import { CrystalSlotIcon } from './CrystalSymbolIcon';
+const nourLogoImg = '/assets/aistudio/1000510656_59c81d11.png';
+import crystalBackdropImg from '../assets/images/crystal_player_backdrop_1796480054499.jpg';
 
 interface AdminDashboardProps {
   lang: Language;
@@ -223,7 +188,11 @@ function CountryFlag({ code, country }: { code: string; country?: string }) {
 
   const clean = code.trim().toUpperCase();
   if (!/^[A-Z]{2}$/.test(clean) || clean === 'XX') {
-    return <Globe2 className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c] shrink-0" />;
+    return (
+      <span className="material-symbols-outlined text-[16px] text-[#6C1530] dark:text-[#FFB2BF] shrink-0" aria-hidden="true">
+        public
+      </span>
+    );
   }
   const emoji = String.fromCodePoint(...Array.from(clean).map((c) => 127397 + c.charCodeAt(0)));
   return <span className="text-base leading-none shrink-0">{emoji}</span>;
@@ -1616,16 +1585,35 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   // LOCKED GATE VIEW
   if (checkingAuth || !isAdmin) {
     return (
-      <div className="min-h-screen bg-[#f7f3ea] dark:bg-[#0b1411] text-[#17211d] dark:text-[#ede7da] geometric-pattern flex items-center justify-center p-4">
-        <div className="w-full max-w-md rounded-3xl crystal-card border border-[#0f6b4f]/20 dark:border-[#c9a44c]/30 p-7 sm:p-8 space-y-6 shadow-2xl relative z-10">
+      <div className="min-h-screen bg-[#FDF8F9] dark:bg-[#141314] text-[#1C1B1C] dark:text-[#E6E1E2] relative flex items-center justify-center p-4 overflow-hidden">
+        <div className="fixed inset-0 z-0 pointer-events-none select-none overflow-hidden" aria-hidden="true">
+          <img
+            src={crystalBackdropImg}
+            alt=""
+            referrerPolicy="no-referrer"
+            className="w-full h-full object-cover opacity-55 dark:opacity-25 scale-105"
+          />
+          <div className="absolute inset-0 bg-[#FDF8F9]/75 dark:bg-[#141314]/84 backdrop-blur-md" />
+        </div>
+
+        <div className="w-full max-w-md rounded-3xl bg-white/85 dark:bg-[#1C1B1C]/86 backdrop-blur-xl border border-white/90 dark:border-white/12 p-7 sm:p-8 space-y-6 shadow-[0_20px_50px_-12px_rgba(108,21,48,0.16)] dark:shadow-[0_20px_50px_-12px_rgba(0,0,0,0.6)] relative z-10">
           <div className="flex flex-col items-center text-center space-y-3">
-            <div className="w-14 h-14 rounded-full bg-[#0f6b4f] text-[#c9a44c] border-2 border-[#c9a44c]/60 flex items-center justify-center shadow-md">
-              {user && !checkingAuth ? <ShieldAlert className="w-7 h-7" /> : <Lock className="w-7 h-7" />}
+            <div className="relative flex items-center justify-center">
+              <img
+                src={nourLogoImg}
+                alt="نور"
+                className="w-16 h-16 rounded-full object-contain p-1 bg-white dark:bg-[#201F20] border-2 border-[#F8DCDF] dark:border-[#8A2D46] shadow-md"
+              />
+              <span className="absolute -bottom-1 -end-1 w-7 h-7 rounded-full bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29] border-2 border-white dark:border-[#1C1B1C] flex items-center justify-center shadow-sm">
+                <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                  {user && !checkingAuth ? 'gpp_maybe' : 'lock'}
+                </span>
+              </span>
             </div>
-            <h1 className="text-xl font-bold">
+            <h1 className="text-xl font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">
               {lang === 'ar' ? 'لوحة تحكم المشرف مقفلة' : 'Admin Dashboard Locked'}
             </h1>
-            <p className="text-xs text-[#5c6862] dark:text-[#98a69f] leading-relaxed">
+            <p className="text-xs text-[#554245] dark:text-[#DBC0C3] leading-relaxed">
               {checkingAuth
                 ? lang === 'ar'
                   ? 'جاري التحقق من صلاحيات المشرف...'
@@ -1641,7 +1629,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </div>
 
           {authError && (
-            <div className="rounded-xl bg-red-500/10 border border-red-500/30 px-3.5 py-2.5 text-xs text-red-600 dark:text-red-300">
+            <div className="rounded-2xl bg-[#FFDAD6]/80 dark:bg-[#93000A]/35 border border-[#BA1A1A]/35 px-3.5 py-2.5 text-xs font-semibold text-[#93000A] dark:text-[#FFB4AB]">
               {authError}
             </div>
           )}
@@ -1654,7 +1642,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     type="button"
                     disabled={authBusy}
                     onClick={handleAdminGoogleLogin}
-                    className="w-full min-h-[46px] rounded-full bg-[#0f6b4f] text-white text-xs font-bold hover:bg-[#0a4e39] disabled:opacity-60 transition-colors flex items-center justify-center gap-2.5"
+                    className="w-full min-h-[46px] rounded-full bg-[#6C1530] hover:bg-[#8A2D46] dark:bg-[#FFB2BF] dark:hover:bg-[#FFA8B9] text-white dark:text-[#620C29] text-xs font-bold disabled:opacity-60 transition-colors flex items-center justify-center gap-2.5 shadow-sm"
                   >
                     <span className="w-5 h-5 rounded-full bg-white flex items-center justify-center shrink-0">
                       <GoogleBrandIcon className="w-3.5 h-3.5" />
@@ -1664,14 +1652,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     </span>
                   </button>
 
-                  <form onSubmit={handleAdminEmailLogin} className="space-y-2.5 pt-2 border-t border-[#0f6b4f]/10">
+                  <form onSubmit={handleAdminEmailLogin} className="space-y-2.5 pt-3 border-t border-[#DBC0C3]/45 dark:border-white/10">
                     <input
                       type="email"
                       required
                       value={emailInput}
                       onChange={(e) => setEmailInput(e.target.value)}
                       placeholder={lang === 'ar' ? 'البريد الإلكتروني للمشرف' : 'Admin email'}
-                      className="w-full min-h-[42px] px-4 rounded-full bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/20 text-xs"
+                      className="w-full min-h-[42px] px-4 rounded-full bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/65 dark:border-white/15 text-xs text-[#1C1B1C] dark:text-[#E6E1E2] focus:outline-none focus:border-[#6C1530]"
                     />
                     <input
                       type="password"
@@ -1679,12 +1667,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       value={passInput}
                       onChange={(e) => setPassInput(e.target.value)}
                       placeholder={lang === 'ar' ? 'كلمة المرور' : 'Password'}
-                      className="w-full min-h-[42px] px-4 rounded-full bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/20 text-xs"
+                      className="w-full min-h-[42px] px-4 rounded-full bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/65 dark:border-white/15 text-xs text-[#1C1B1C] dark:text-[#E6E1E2] focus:outline-none focus:border-[#6C1530]"
                     />
                     <button
                       type="submit"
                       disabled={authBusy}
-                      className="w-full min-h-[42px] rounded-full border border-[#0f6b4f]/25 text-xs font-semibold hover:bg-[#0f6b4f]/10"
+                      className="w-full min-h-[42px] rounded-full bg-[#276866] hover:bg-[#1e5351] dark:bg-[#93D2CF] dark:text-[#003736] text-white text-xs font-bold transition-colors disabled:opacity-60"
                     >
                       {lang === 'ar' ? 'دخول بالبريد وكلمة المرور' : 'Unlock with Email'}
                     </button>
@@ -1694,9 +1682,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 <button
                   type="button"
                   onClick={() => void logoutAccount()}
-                  className="w-full min-h-[44px] rounded-full bg-red-500/12 border border-red-500/25 text-red-600 dark:text-red-300 text-xs font-bold flex items-center justify-center gap-2"
+                  className="w-full min-h-[44px] rounded-full bg-[#FFDAD6] dark:bg-[#93000A]/45 text-[#93000A] dark:text-[#FFB4AB] text-xs font-bold flex items-center justify-center gap-2 hover:opacity-90"
                 >
-                  <LogOut className="w-4 h-4" />
+                  <span className="material-symbols-outlined text-[18px]" aria-hidden="true">logout</span>
                   <span>{lang === 'ar' ? 'تسجيل الخروج والمحاولة بحساب آخر' : 'Sign Out & Switch Account'}</span>
                 </button>
               )}
@@ -1704,9 +1692,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <button
                 type="button"
                 onClick={onExitAdmin}
-                className="w-full min-h-[42px] rounded-full text-xs font-semibold text-[#5c6862] dark:text-[#98a69f] hover:text-[#0f6b4f] flex items-center justify-center gap-1.5"
+                className="w-full min-h-[42px] rounded-full bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/55 dark:border-white/12 text-xs font-semibold text-[#554245] dark:text-[#DBC0C3] hover:text-[#6C1530] dark:hover:text-[#FFB2BF] flex items-center justify-center gap-1.5 transition-colors"
               >
-                {lang === 'ar' ? <ArrowRight className="w-4 h-4" /> : <ArrowLeft className="w-4 h-4" />}
+                <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
+                  {lang === 'ar' ? 'arrow_forward' : 'arrow_back'}
+                </span>
                 <span>{lang === 'ar' ? 'العودة إلى تطبيق نور' : 'Return to Nour App'}</span>
               </button>
             </div>
@@ -1737,24 +1727,46 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   ];
 
   return (
-    <div className="min-h-screen bg-[#f7f3ea] dark:bg-[#0b1411] text-[#17211d] dark:text-[#ede7da] geometric-pattern relative nour-admin-shell">
-      <header className="sticky top-0 z-30 crystal-nav border-b border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 px-4 sm:px-6 lg:px-8 py-3.5 nour-no-print">
-        <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-full bg-[#0f6b4f] text-[#c9a44c] border border-[#c9a44c]/50 flex items-center justify-center">
-              <ShieldCheck className="w-5 h-5" />
-            </div>
-            <div>
-              <h1 className="text-base sm:text-lg font-bold">
+    <div className="min-h-screen bg-[#FDF8F9] dark:bg-[#141314] text-[#1C1B1C] dark:text-[#E6E1E2] relative nour-admin-shell">
+      {/* Fixed Crystal Atmospheric Backdrop */}
+      <div className="nour-no-print fixed inset-0 z-0 pointer-events-none select-none overflow-hidden" aria-hidden="true">
+        <img
+          src={crystalBackdropImg}
+          alt=""
+          referrerPolicy="no-referrer"
+          className="w-full h-full object-cover opacity-55 dark:opacity-25 scale-105"
+        />
+        <div className="absolute inset-0 bg-[#FDF8F9]/75 dark:bg-[#141314]/84 backdrop-blur-md" />
+      </div>
+
+      <main className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-6 space-y-5 nour-admin-main">
+        {/* Unified Crystal Admin Header */}
+        <header className="nour-no-print p-4 sm:p-5 rounded-3xl bg-white/85 dark:bg-[#1C1B1C]/86 backdrop-blur-xl border border-white/90 dark:border-white/12 shadow-[0_20px_50px_-12px_rgba(108,21,48,0.12)] dark:shadow-[0_20px_50px_-12px_rgba(0,0,0,0.55)] flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+          <div className="flex items-center gap-3.5 min-w-0">
+            <img
+              src={nourLogoImg}
+              alt="نور"
+              referrerPolicy="no-referrer"
+              className="w-11 h-11 rounded-full object-contain p-0.5 bg-white dark:bg-[#201F20] border border-[#DBC0C3]/75 dark:border-white/20 shrink-0 shadow-sm"
+            />
+            <div className="flex flex-col min-w-0">
+              <h1 className="text-base sm:text-lg font-bold text-[#1C1B1C] dark:text-[#E6E1E2] text-balance truncate">
                 {lang === 'ar' ? 'لوحة تحكم المشرف — نور' : 'Nour Admin Console'}
               </h1>
-              <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f]">
-                {user?.email} · {isRootAdmin ? (lang === 'ar' ? 'المشرف الرئيسي' : 'Root Admin') : (lang === 'ar' ? 'مشرف مساعد' : 'Co-Admin')}
+              <p className="text-[11px] sm:text-xs text-[#554245] dark:text-[#DBC0C3] break-all">
+                {user?.email} •{' '}
+                {isRootAdmin
+                  ? lang === 'ar'
+                    ? 'المشرف الرئيسي'
+                    : 'Root Admin'
+                  : lang === 'ar'
+                  ? 'مشرف مساعد'
+                  : 'Co-Admin'}
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center flex-wrap gap-2 shrink-0">
             <button
               type="button"
               onClick={() => {
@@ -1762,88 +1774,140 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 void loadUsersAndAdmins();
               }}
               disabled={loadingStats || loadingUsers}
-              className="min-h-[40px] px-4 rounded-full border border-[#0f6b4f]/20 text-xs font-semibold flex items-center gap-1.5 hover:bg-[#0f6b4f]/8"
+              className="min-h-[40px] px-4 rounded-full bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/65 dark:border-white/15 text-[#1C1B1C] dark:text-[#E6E1E2] text-xs font-bold inline-flex items-center justify-center gap-1.5 hover:bg-white dark:hover:bg-[#2A2829] disabled:opacity-60 whitespace-nowrap"
             >
-              <RefreshCw className={`w-3.5 h-3.5 ${loadingStats || loadingUsers ? 'animate-spin' : ''}`} />
+              <span
+                className={`material-symbols-outlined text-[18px] text-[#6C1530] dark:text-[#FFB2BF] ${
+                  loadingStats || loadingUsers ? 'animate-spin' : ''
+                }`}
+                aria-hidden="true"
+              >
+                refresh
+              </span>
               <span>{lang === 'ar' ? 'تحديث' : 'Refresh'}</span>
             </button>
+
             <button
               type="button"
               onClick={onExitAdmin}
-              className="min-h-[40px] px-4 rounded-full bg-[#0f6b4f] text-white text-xs font-semibold flex items-center gap-1.5 hover:bg-[#0a4e39]"
+              className="min-h-[40px] px-4 rounded-full bg-[#276866] hover:bg-[#1e5351] dark:bg-[#93D2CF] dark:text-[#003736] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 shadow-sm whitespace-nowrap"
             >
+              <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                open_in_new
+              </span>
               <span>{lang === 'ar' ? 'فتح التطبيق' : 'Open App'}</span>
             </button>
+
             <button
               type="button"
               onClick={() => void logoutAccount()}
-              aria-label="Logout"
-              className="w-10 h-10 rounded-full border border-red-500/25 text-red-600 dark:text-red-400 flex items-center justify-center hover:bg-red-500/10"
+              aria-label={lang === 'ar' ? 'تسجيل الخروج' : 'Logout'}
+              className="w-10 h-10 rounded-full bg-[#FFDAD6] dark:bg-[#93000A]/45 text-[#93000A] dark:text-[#FFB4AB] hover:opacity-90 flex items-center justify-center shrink-0"
             >
-              <LogOut className="w-4 h-4" />
+              <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                logout
+              </span>
             </button>
           </div>
-        </div>
-      </header>
+        </header>
 
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6 relative z-10 nour-admin-main">
+        {/* Unified 12-Section Crystal Navigation Bar */}
+        <nav
+          aria-label={lang === 'ar' ? 'أقسام لوحة المشرف' : 'Admin dashboard sections'}
+          className="nour-no-print p-2 rounded-3xl bg-white/85 dark:bg-[#1C1B1C]/86 backdrop-blur-xl border border-white/90 dark:border-white/12 shadow-[0_14px_38px_-14px_rgba(108,21,48,0.1)] dark:shadow-[0_14px_38px_-14px_rgba(0,0,0,0.45)] flex items-center gap-1.5 overflow-x-auto no-scrollbar md:flex-wrap"
+        >
+          {tabs.map((tab) => {
+            const active = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveTab(tab.id)}
+                className={`min-h-[38px] px-4 rounded-full text-xs font-bold whitespace-nowrap shrink-0 transition-colors ${
+                  active
+                    ? 'bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29] shadow-sm'
+                    : 'bg-[#F7F2F3] dark:bg-[#201F20] text-[#554245] dark:text-[#DBC0C3] border border-[#DBC0C3]/50 dark:border-white/10 hover:text-[#1C1B1C] dark:hover:text-[#E6E1E2]'
+                }`}
+              >
+                {lang === 'ar' ? tab.labelAr : tab.labelEn}
+              </button>
+            );
+          })}
+        </nav>
+
         {statsError && (
-          <div className="rounded-2xl bg-red-500/10 border border-red-500/30 p-4 text-xs text-red-600 dark:text-red-300 nour-no-print">
+          <div className="nour-no-print rounded-2xl bg-[#FFDAD6]/80 dark:bg-[#93000A]/35 border border-[#BA1A1A]/35 p-4 text-xs font-semibold text-[#93000A] dark:text-[#FFB4AB]">
             {statsError}
           </div>
         )}
 
         {/* KPI Summary Cards */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 nour-no-print">
-          <div className="rounded-2xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-5 space-y-1">
-            <p className="text-xs text-[#5c6862] dark:text-[#98a69f] flex items-center gap-1.5">
-              <BarChart3 className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c]" />
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4 nour-no-print">
+          <div className="rounded-3xl bg-white/85 dark:bg-[#1C1B1C]/86 backdrop-blur-xl border border-white/90 dark:border-white/12 shadow-[0_14px_34px_-14px_rgba(108,21,48,0.1)] p-4 sm:p-5 space-y-2">
+            <div className="flex items-center justify-between gap-2 text-xs font-bold text-[#554245] dark:text-[#DBC0C3]">
               <span>{lang === 'ar' ? 'الزيارات المفلترة' : 'Filtered Visits'}</span>
+              <span className="w-8 h-8 rounded-full bg-[#F8DCDF] dark:bg-[#8A2D46]/45 text-[#6C1530] dark:text-[#FFA8B9] flex items-center justify-center shrink-0">
+                <span className="material-symbols-outlined text-[18px]" aria-hidden="true">analytics</span>
+              </span>
+            </div>
+            <p className="text-2xl sm:text-3xl font-extrabold tabular-nums text-[#1C1B1C] dark:text-[#E6E1E2]">
+              {formatNumber(filteredVisits.length, lang)}
             </p>
-            <p className="text-3xl font-bold tabular-nums">{formatNumber(filteredVisits.length, lang)}</p>
           </div>
 
-          <div className="rounded-2xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-5 space-y-1">
-            <p className="text-xs text-[#5c6862] dark:text-[#98a69f] flex items-center gap-1.5">
-              <BarChart3 className="w-4 h-4 text-[#c9a44c]" />
+          <div className="rounded-3xl bg-white/85 dark:bg-[#1C1B1C]/86 backdrop-blur-xl border border-white/90 dark:border-white/12 shadow-[0_14px_34px_-14px_rgba(108,21,48,0.1)] p-4 sm:p-5 space-y-2">
+            <div className="flex items-center justify-between gap-2 text-xs font-bold text-[#554245] dark:text-[#DBC0C3]">
               <span>{lang === 'ar' ? 'زيارات اليوم' : "Today's Visits"}</span>
+              <span className="w-8 h-8 rounded-full bg-[#AEEEEB] dark:bg-[#00504E] text-[#276866] dark:text-[#93D2CF] flex items-center justify-center shrink-0">
+                <span className="material-symbols-outlined text-[18px]" aria-hidden="true">today</span>
+              </span>
+            </div>
+            <p className="text-2xl sm:text-3xl font-extrabold tabular-nums text-[#1C1B1C] dark:text-[#E6E1E2]">
+              {formatNumber(todayVisitsCount, lang)}
             </p>
-            <p className="text-3xl font-bold tabular-nums">{formatNumber(todayVisitsCount, lang)}</p>
           </div>
 
-          <div className="rounded-2xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-5 space-y-1">
-            <p className="text-xs text-[#5c6862] dark:text-[#98a69f] flex items-center gap-1.5">
-              <Globe2 className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c]" />
+          <div className="rounded-3xl bg-white/85 dark:bg-[#1C1B1C]/86 backdrop-blur-xl border border-white/90 dark:border-white/12 shadow-[0_14px_34px_-14px_rgba(108,21,48,0.1)] p-4 sm:p-5 space-y-2">
+            <div className="flex items-center justify-between gap-2 text-xs font-bold text-[#554245] dark:text-[#DBC0C3]">
               <span>{lang === 'ar' ? 'الدول النشطة' : 'Countries'}</span>
+              <span className="w-8 h-8 rounded-full bg-[#F8DCDF] dark:bg-[#8A2D46]/45 text-[#6C1530] dark:text-[#FFA8B9] flex items-center justify-center shrink-0">
+                <span className="material-symbols-outlined text-[18px]" aria-hidden="true">public</span>
+              </span>
+            </div>
+            <p className="text-2xl sm:text-3xl font-extrabold tabular-nums text-[#1C1B1C] dark:text-[#E6E1E2]">
+              {formatNumber(totalCountriesCount, lang)}
             </p>
-            <p className="text-3xl font-bold tabular-nums">{formatNumber(totalCountriesCount, lang)}</p>
           </div>
 
-          <div className="rounded-2xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-5 space-y-1">
-            <p className="text-xs text-[#5c6862] dark:text-[#98a69f] flex items-center gap-1.5">
-              <Users className="w-4 h-4 text-[#c9a44c]" />
+          <div className="rounded-3xl bg-white/85 dark:bg-[#1C1B1C]/86 backdrop-blur-xl border border-white/90 dark:border-white/12 shadow-[0_14px_34px_-14px_rgba(108,21,48,0.1)] p-4 sm:p-5 space-y-2">
+            <div className="flex items-center justify-between gap-2 text-xs font-bold text-[#554245] dark:text-[#DBC0C3]">
               <span>{lang === 'ar' ? 'الحسابات المسجلة' : 'Registered Users'}</span>
+              <span className="w-8 h-8 rounded-full bg-[#AEEEEB] dark:bg-[#00504E] text-[#276866] dark:text-[#93D2CF] flex items-center justify-center shrink-0">
+                <span className="material-symbols-outlined text-[18px]" aria-hidden="true">group</span>
+              </span>
+            </div>
+            <p className="text-2xl sm:text-3xl font-extrabold tabular-nums text-[#1C1B1C] dark:text-[#E6E1E2]">
+              {formatNumber(totalRegisteredUsers, lang)}
             </p>
-            <p className="text-3xl font-bold tabular-nums">{formatNumber(totalRegisteredUsers, lang)}</p>
           </div>
         </div>
 
         {/* Live Operations Status Strip */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 nour-no-print">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5 nour-no-print">
           <button
             type="button"
             onClick={() => setActiveTab('prayerSync')}
-            className="rounded-2xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/25 p-4 text-start flex items-center justify-between gap-3 hover:border-[#0f6b4f]/45 transition-colors"
+            className="rounded-2xl bg-white/85 dark:bg-[#1C1B1C]/86 backdrop-blur-xl border border-white/90 dark:border-white/12 shadow-sm p-4 text-start flex items-center justify-between gap-3 hover:border-[#6C1530]/40 dark:hover:border-[#FFB2BF]/40 transition-colors"
           >
             <div className="flex items-center gap-3 min-w-0">
-              <span className="w-10 h-10 rounded-full bg-[#0f6b4f]/12 text-[#0f6b4f] dark:text-[#c9a44c] flex items-center justify-center shrink-0">
-                <Bell className="w-4 h-4" />
+              <span className="w-10 h-10 rounded-full bg-[#F8DCDF] dark:bg-[#8A2D46]/45 text-[#6C1530] dark:text-[#FFA8B9] flex items-center justify-center shrink-0">
+                <span className="material-symbols-outlined text-[20px]" aria-hidden="true">notifications_active</span>
               </span>
               <div className="min-w-0">
-                <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f]">
+                <p className="text-[11px] font-semibold text-[#554245] dark:text-[#DBC0C3]">
                   {lang === 'ar' ? 'منبه الصلاة التلقائي' : 'Auto Prayer Sync'}
                 </p>
-                <p className="text-xs font-bold truncate">
+                <p className="text-xs font-bold text-[#1C1B1C] dark:text-[#E6E1E2] truncate">
                   {currentPrayerConfig.enabled && currentPrayerConfig.autoSyncEnabled
                     ? lang === 'ar'
                       ? `مفعّل · ${formatNumber(currentPrayerConfig.prepMinutesFirst, lang)} و${formatNumber(currentPrayerConfig.prepMinutesSecond, lang)} د`
@@ -1854,7 +1918,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </p>
               </div>
             </div>
-            <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-[#0f6b4f]/12 text-[#0f6b4f] dark:text-[#34d399] shrink-0">
+            <span className="px-3 py-1 rounded-full text-[10px] font-bold bg-[#AEEEEB] dark:bg-[#00504E] text-[#2E6E6C] dark:text-[#93D2CF] shrink-0">
               {currentPrayerConfig.prepVoiceEnabled ? (lang === 'ar' ? 'صوت بشري ✓' : 'Voice ✓') : (lang === 'ar' ? 'صامت' : 'Muted')}
             </span>
           </button>
@@ -1862,17 +1926,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           <button
             type="button"
             onClick={() => setActiveTab('updates')}
-            className="rounded-2xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/25 p-4 text-start flex items-center justify-between gap-3 hover:border-[#0f6b4f]/45 transition-colors"
+            className="rounded-2xl bg-white/85 dark:bg-[#1C1B1C]/86 backdrop-blur-xl border border-white/90 dark:border-white/12 shadow-sm p-4 text-start flex items-center justify-between gap-3 hover:border-[#6C1530]/40 dark:hover:border-[#FFB2BF]/40 transition-colors"
           >
             <div className="flex items-center gap-3 min-w-0">
-              <span className="w-10 h-10 rounded-full bg-[#c9a44c]/18 text-[#0f6b4f] dark:text-[#c9a44c] flex items-center justify-center shrink-0">
-                <Rocket className="w-4 h-4" />
+              <span className="w-10 h-10 rounded-full bg-[#AEEEEB] dark:bg-[#00504E] text-[#276866] dark:text-[#93D2CF] flex items-center justify-center shrink-0">
+                <span className="material-symbols-outlined text-[20px]" aria-hidden="true">rocket_launch</span>
               </span>
               <div className="min-w-0">
-                <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f]">
+                <p className="text-[11px] font-semibold text-[#554245] dark:text-[#DBC0C3]">
                   {lang === 'ar' ? 'التحديثات والنسخ الصادرة' : 'Updates & Releases'}
                 </p>
-                <p className="text-xs font-bold truncate tabular-nums">
+                <p className="text-xs font-bold text-[#1C1B1C] dark:text-[#E6E1E2] truncate tabular-nums">
                   v{currentAppUpdate.latestVersion || CURRENT_APP_VERSION} ·{' '}
                   {lang === 'ar'
                     ? `${formatNumber(appReleases.length, lang)} نسخة مسجلة`
@@ -1881,12 +1945,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </div>
             </div>
             <span
-              className={`px-2.5 py-1 rounded-full text-[10px] font-bold shrink-0 ${
+              className={`px-3 py-1 rounded-full text-[10px] font-bold shrink-0 ${
                 currentAppUpdate.enabled && currentAppUpdate.forceUpdate
-                  ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                  ? 'bg-[#FFDAD6] dark:bg-[#93000A]/45 text-[#93000A] dark:text-[#FFB4AB]'
                   : currentAppUpdate.enabled
-                  ? 'bg-sky-500/15 text-sky-700 dark:text-sky-300'
-                  : 'bg-[#0f6b4f]/10 text-[#5c6862]'
+                  ? 'bg-[#AEEEEB] dark:bg-[#00504E] text-[#2E6E6C] dark:text-[#93D2CF]'
+                  : 'bg-[#F1EDEE] dark:bg-white/10 text-[#554245] dark:text-[#DBC0C3]'
               }`}
             >
               {currentAppUpdate.enabled && currentAppUpdate.forceUpdate
@@ -1906,27 +1970,27 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           <button
             type="button"
             onClick={() => setActiveTab('appDownload')}
-            className="rounded-2xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/25 p-4 text-start flex items-center justify-between gap-3 hover:border-[#0f6b4f]/45 transition-colors"
+            className="rounded-2xl bg-white/85 dark:bg-[#1C1B1C]/86 backdrop-blur-xl border border-white/90 dark:border-white/12 shadow-sm p-4 text-start flex items-center justify-between gap-3 hover:border-[#6C1530]/40 dark:hover:border-[#FFB2BF]/40 transition-colors"
           >
             <div className="flex items-center gap-3 min-w-0">
-              <span className="w-10 h-10 rounded-full bg-[#0f6b4f]/12 text-[#0f6b4f] dark:text-[#c9a44c] flex items-center justify-center shrink-0">
-                <Smartphone className="w-4 h-4" />
+              <span className="w-10 h-10 rounded-full bg-[#F8DCDF] dark:bg-[#8A2D46]/45 text-[#6C1530] dark:text-[#FFA8B9] flex items-center justify-center shrink-0">
+                <span className="material-symbols-outlined text-[20px]" aria-hidden="true">android</span>
               </span>
               <div className="min-w-0">
-                <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f]">
+                <p className="text-[11px] font-semibold text-[#554245] dark:text-[#DBC0C3]">
                   {lang === 'ar' ? 'ملف التطبيق (APK)' : 'APK Distribution'}
                 </p>
-                <p className="text-xs font-bold truncate tabular-nums">
+                <p className="text-xs font-bold text-[#1C1B1C] dark:text-[#E6E1E2] truncate tabular-nums">
                   v{currentAppDownload.versionLabel || CURRENT_APP_VERSION}
                   {currentAppDownload.fileSizeBytes > 0 ? ` · ${formatApkSizeMb(currentAppDownload.fileSizeBytes)}` : ''}
                 </p>
               </div>
             </div>
             <span
-              className={`px-2.5 py-1 rounded-full text-[10px] font-bold shrink-0 ${
+              className={`px-3 py-1 rounded-full text-[10px] font-bold shrink-0 ${
                 isAppDownloadAvailable(currentAppDownload)
-                  ? 'bg-[#0f6b4f]/12 text-[#0f6b4f] dark:text-[#34d399]'
-                  : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                  ? 'bg-[#AEEEEB] dark:bg-[#00504E] text-[#2E6E6C] dark:text-[#93D2CF]'
+                  : 'bg-[#F8DCDF] dark:bg-[#8A2D46]/45 text-[#6C1530] dark:text-[#FFA8B9]'
               }`}
             >
               {isAppDownloadAvailable(currentAppDownload)
@@ -1940,36 +2004,21 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </button>
         </div>
 
-        {/* Navigation Tabs */}
-        <div className="flex flex-wrap items-center justify-between gap-3 nour-no-print">
-          <div className="flex flex-wrap gap-1.5 p-1 rounded-full crystal-card border border-[#0f6b4f]/15">
-            {tabs.map((tab) => {
-              const active = activeTab === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setActiveTab(tab.id)}
-                  className={`min-h-[40px] px-4 rounded-full text-xs font-bold transition-colors ${
-                    active ? 'bg-[#0f6b4f] text-white shadow-xs' : 'text-[#5c6862] dark:text-[#98a69f]'
-                  }`}
-                >
-                  {lang === 'ar' ? tab.labelAr : tab.labelEn}
-                </button>
-              );
-            })}
-          </div>
-
-          {activeTab === 'analytics' && (
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="flex p-1 rounded-full crystal-card border border-[#0f6b4f]/15">
+        {/* TAB 1: ANALYTICS */}
+        {activeTab === 'analytics' && (
+          <div className="space-y-5">
+            {/* Analytics Filter Toolbar */}
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-white/85 dark:bg-[#1C1B1C]/86 backdrop-blur-xl border border-white/90 dark:border-white/12 px-4 py-3 shadow-sm">
+              <div className="flex items-center gap-1 p-1 rounded-full bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/50 dark:border-white/10">
                 {(['today', '7d', 'all'] as const).map((tf) => (
                   <button
                     key={tf}
                     type="button"
                     onClick={() => setTimeframeFilter(tf)}
-                    className={`px-3 py-1 rounded-full text-[11px] font-bold transition-colors ${
-                      timeframeFilter === tf ? 'bg-[#0f6b4f] text-white' : 'text-[#5c6862]'
+                    className={`px-3.5 py-1.5 rounded-full text-[11px] font-bold transition-colors ${
+                      timeframeFilter === tf
+                        ? 'bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29] shadow-xs'
+                        : 'text-[#554245] dark:text-[#DBC0C3]'
                     }`}
                   >
                     {tf === 'today'
@@ -1987,98 +2036,124 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 ))}
               </div>
 
-              <select
-                value={deviceFilter}
-                onChange={(e) => setDeviceFilter(e.target.value as DeviceFilter)}
-                className="min-h-[38px] px-3.5 rounded-full crystal-card border border-[#0f6b4f]/20 text-xs font-semibold"
-              >
-                <option value="all">{lang === 'ar' ? 'كل الأجهزة' : 'All Devices'}</option>
-                <option value="mobile">{lang === 'ar' ? 'الجوال' : 'Mobile'}</option>
-                <option value="tablet">{lang === 'ar' ? 'الأجهزة اللوحية' : 'Tablet'}</option>
-                <option value="desktop">{lang === 'ar' ? 'الحاسوب' : 'Desktop'}</option>
-              </select>
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  value={deviceFilter}
+                  onChange={(e) => setDeviceFilter(e.target.value as DeviceFilter)}
+                  className="min-h-[38px] px-3.5 rounded-full bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/60 dark:border-white/12 text-xs font-semibold text-[#1C1B1C] dark:text-[#E6E1E2] focus:outline-none"
+                >
+                  <option value="all">{lang === 'ar' ? 'كل الأجهزة' : 'All Devices'}</option>
+                  <option value="mobile">{lang === 'ar' ? 'الجوال' : 'Mobile'}</option>
+                  <option value="tablet">{lang === 'ar' ? 'الأجهزة اللوحية' : 'Tablet'}</option>
+                  <option value="desktop">{lang === 'ar' ? 'الحاسوب' : 'Desktop'}</option>
+                </select>
 
-              <button
-                type="button"
-                onClick={exportCsv}
-                disabled={filteredVisits.length === 0}
-                className="min-h-[38px] px-4 rounded-full bg-[#c9a44c] text-[#17211d] text-xs font-bold flex items-center gap-1.5 disabled:opacity-50 hover:opacity-90"
-              >
-                <Download className="w-3.5 h-3.5" />
-                <span>{lang === 'ar' ? 'تصدير CSV' : 'Export CSV'}</span>
-              </button>
+                <button
+                  type="button"
+                  onClick={exportCsv}
+                  disabled={filteredVisits.length === 0}
+                  className="min-h-[38px] px-4 rounded-full bg-[#276866] hover:bg-[#1e5351] dark:bg-[#93D2CF] dark:text-[#003736] text-white text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-50"
+                >
+                  <span className="material-symbols-outlined text-[16px]" aria-hidden="true">download</span>
+                  <span>{lang === 'ar' ? 'تصدير CSV' : 'Export CSV'}</span>
+                </button>
+              </div>
             </div>
-          )}
-        </div>
 
-        {/* TAB 1: ANALYTICS */}
-        {activeTab === 'analytics' && (
-          <>
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
               {/* Weekly Visits Trend & Devices & Languages */}
-              <div className="lg:col-span-5 rounded-3xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-6 space-y-5">
-                <h2 className="text-base font-bold">
-                  {lang === 'ar' ? 'الزيارات خلال آخر ٧ أيام' : '7-Day Visit Trend'}
-                </h2>
-                <div className="grid grid-cols-7 gap-2 items-end h-40 pt-2">
-                  {dailySeries.map((day) => {
-                    const hPct = Math.max(12, Math.round((day.count / maxDailyCount) * 100));
-                    return (
-                      <div key={day.date} className="flex flex-col items-center justify-end gap-1.5 h-full">
-                        <span className="text-[10px] font-bold tabular-nums">{formatNumber(day.count, lang)}</span>
-                        <div className="w-6 flex-1 rounded-full bg-[#0f6b4f]/10 dark:bg-[#c9a44c]/12 p-0.5 flex items-end overflow-hidden">
-                          <div
-                            className="w-full rounded-full bg-gradient-to-t from-[#0f6b4f] to-[#1a8a67] dark:from-[#c9a44c] dark:to-[#e0bd66] transition-all duration-300"
-                            style={{ height: `${hPct}%` }}
-                          />
+              <div className="lg:col-span-5 rounded-3xl bg-white/85 dark:bg-[#1C1B1C]/86 backdrop-blur-xl border border-white/90 dark:border-white/12 shadow-[0_20px_50px_-12px_rgba(108,21,48,0.12)] dark:shadow-[0_20px_50px_-12px_rgba(0,0,0,0.55)] p-5 sm:p-6 flex flex-col justify-between gap-5">
+                <div className="space-y-4">
+                  <h2 className="text-base font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">
+                    {lang === 'ar' ? 'الزيارات خلال آخر ٧ أيام' : '7-Day Visit Trend'}
+                  </h2>
+                  <div className="grid grid-cols-7 gap-2 items-end h-44 pt-2">
+                    {dailySeries.map((day, idx) => {
+                      const hPct = Math.max(12, Math.round((day.count / maxDailyCount) * 100));
+                      const isPeakOrLatest = idx === dailySeries.length - 1 || (day.count > 0 && day.count === maxDailyCount);
+                      return (
+                        <div key={day.date} className="flex flex-col items-center justify-end gap-1.5 h-full">
+                          <span className="text-[10px] font-bold tabular-nums text-[#554245] dark:text-[#DBC0C3]">
+                            {formatNumber(day.count, lang)}
+                          </span>
+                          <div className="w-6 flex-1 rounded-full bg-[#F7F2F3] dark:bg-[#201F20] p-0.5 flex items-end overflow-hidden border border-[#DBC0C3]/35 dark:border-white/10">
+                            <div
+                              className={`w-full rounded-full transition-all duration-300 ${
+                                isPeakOrLatest
+                                  ? 'bg-[#276866] dark:bg-[#93D2CF]'
+                                  : 'bg-[#6C1530] dark:bg-[#FFB2BF]'
+                              }`}
+                              style={{ height: `${hPct}%` }}
+                            />
+                          </div>
+                          <span className="w-8 h-7 rounded-full bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/50 dark:border-white/10 flex items-center justify-center text-[10px] font-bold text-[#554245] dark:text-[#DBC0C3]">
+                            {day.label}
+                          </span>
                         </div>
-                        <span className="w-7 h-7 rounded-full bg-[#f7f3ea] dark:bg-[#0b1411] border border-[#0f6b4f]/15 flex items-center justify-center text-[10px] font-bold text-[#5c6862] dark:text-[#98a69f]">
-                          {day.label}
-                        </span>
-                      </div>
-                    );
-                  })}
+                      );
+                    })}
+                  </div>
                 </div>
 
-                <div className="pt-4 border-t border-[#0f6b4f]/10 space-y-3">
-                  <h3 className="text-xs font-bold text-[#5c6862] dark:text-[#98a69f]">
+                <div className="pt-4 border-t border-[#DBC0C3]/40 dark:border-white/10 space-y-3">
+                  <h3 className="text-xs font-bold text-[#554245] dark:text-[#DBC0C3]">
                     {lang === 'ar' ? 'توزيع الأجهزة واللغات' : 'Devices & Languages'}
                   </h3>
-                  <div className="grid grid-cols-3 gap-2 text-center">
-                    <div className="rounded-xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 p-3 space-y-1">
-                      <Smartphone className="w-4 h-4 mx-auto text-[#0f6b4f] dark:text-[#c9a44c]" />
-                      <p className="text-sm font-bold tabular-nums">{formatNumber(deviceStats.mobile, lang)}</p>
-                      <p className="text-[10px] text-[#5c6862]">{lang === 'ar' ? 'جوال' : 'Mobile'}</p>
+                  <div className="grid grid-cols-3 gap-2.5 text-center">
+                    <div className="rounded-2xl bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/45 dark:border-white/10 p-3 space-y-1">
+                      <span className="material-symbols-outlined text-[20px] text-[#6C1530] dark:text-[#FFB2BF]" aria-hidden="true">
+                        smartphone
+                      </span>
+                      <p className="text-sm font-extrabold tabular-nums text-[#1C1B1C] dark:text-[#E6E1E2]">
+                        {formatNumber(deviceStats.mobile, lang)}
+                      </p>
+                      <p className="text-[10px] font-semibold text-[#554245] dark:text-[#DBC0C3]">
+                        {lang === 'ar' ? 'جوال' : 'Mobile'}
+                      </p>
                     </div>
-                    <div className="rounded-xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 p-3 space-y-1">
-                      <Tablet className="w-4 h-4 mx-auto text-[#0f6b4f] dark:text-[#c9a44c]" />
-                      <p className="text-sm font-bold tabular-nums">{formatNumber(deviceStats.tablet, lang)}</p>
-                      <p className="text-[10px] text-[#5c6862]">{lang === 'ar' ? 'لوحي' : 'Tablet'}</p>
+                    <div className="rounded-2xl bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/45 dark:border-white/10 p-3 space-y-1">
+                      <span className="material-symbols-outlined text-[20px] text-[#276866] dark:text-[#93D2CF]" aria-hidden="true">
+                        tablet_mac
+                      </span>
+                      <p className="text-sm font-extrabold tabular-nums text-[#1C1B1C] dark:text-[#E6E1E2]">
+                        {formatNumber(deviceStats.tablet, lang)}
+                      </p>
+                      <p className="text-[10px] font-semibold text-[#554245] dark:text-[#DBC0C3]">
+                        {lang === 'ar' ? 'لوحي' : 'Tablet'}
+                      </p>
                     </div>
-                    <div className="rounded-xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 p-3 space-y-1">
-                      <Monitor className="w-4 h-4 mx-auto text-[#0f6b4f] dark:text-[#c9a44c]" />
-                      <p className="text-sm font-bold tabular-nums">{formatNumber(deviceStats.desktop, lang)}</p>
-                      <p className="text-[10px] text-[#5c6862]">{lang === 'ar' ? 'حاسوب' : 'Desktop'}</p>
+                    <div className="rounded-2xl bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/45 dark:border-white/10 p-3 space-y-1">
+                      <span className="material-symbols-outlined text-[20px] text-[#6C1530] dark:text-[#FFB2BF]" aria-hidden="true">
+                        desktop_windows
+                      </span>
+                      <p className="text-sm font-extrabold tabular-nums text-[#1C1B1C] dark:text-[#E6E1E2]">
+                        {formatNumber(deviceStats.desktop, lang)}
+                      </p>
+                      <p className="text-[10px] font-semibold text-[#554245] dark:text-[#DBC0C3]">
+                        {lang === 'ar' ? 'حاسوب' : 'Desktop'}
+                      </p>
                     </div>
                   </div>
-                  <div className="grid grid-cols-2 gap-2 text-center text-xs">
-                    <div className="rounded-xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 px-3 py-2 flex items-center justify-between">
-                      <span className="text-[#5c6862] dark:text-[#98a69f]">{lang === 'ar' ? 'العربية' : 'Arabic'}</span>
-                      <span className="font-bold tabular-nums">{formatNumber(languageStats.ar, lang)}</span>
+                  <div className="grid grid-cols-2 gap-2.5 text-xs">
+                    <div className="rounded-2xl bg-[#AEEEEB]/55 dark:bg-[#00504E]/55 px-3.5 py-2.5 flex items-center justify-between text-[#2E6E6C] dark:text-[#93D2CF]">
+                      <span className="font-bold">{lang === 'ar' ? 'العربية' : 'Arabic'}</span>
+                      <span className="font-extrabold tabular-nums">{formatNumber(languageStats.ar, lang)}</span>
                     </div>
-                    <div className="rounded-xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 px-3 py-2 flex items-center justify-between">
-                      <span className="text-[#5c6862] dark:text-[#98a69f]">{lang === 'ar' ? 'الإنجليزية' : 'English'}</span>
-                      <span className="font-bold tabular-nums">{formatNumber(languageStats.en, lang)}</span>
+                    <div className="rounded-2xl bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/45 dark:border-white/10 px-3.5 py-2.5 flex items-center justify-between text-[#1C1B1C] dark:text-[#E6E1E2]">
+                      <span className="font-semibold text-[#554245] dark:text-[#DBC0C3]">{lang === 'ar' ? 'الإنجليزية' : 'English'}</span>
+                      <span className="font-extrabold tabular-nums">{formatNumber(languageStats.en, lang)}</span>
                     </div>
                   </div>
                 </div>
               </div>
 
               {/* Countries Table */}
-              <div className="lg:col-span-7 rounded-3xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-6 space-y-4">
+              <div className="lg:col-span-7 rounded-3xl bg-white/85 dark:bg-[#1C1B1C]/86 backdrop-blur-xl border border-white/90 dark:border-white/12 shadow-[0_20px_50px_-12px_rgba(108,21,48,0.12)] dark:shadow-[0_20px_50px_-12px_rgba(0,0,0,0.55)] p-5 sm:p-6 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  <h2 className="text-base font-bold flex items-center gap-2">
-                    <Globe2 className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c]" />
+                  <h2 className="text-base font-bold text-[#1C1B1C] dark:text-[#E6E1E2] flex items-center gap-2">
+                    <span className="material-symbols-outlined text-[20px] text-[#6C1530] dark:text-[#FFB2BF]" aria-hidden="true">
+                      language
+                    </span>
                     <span>{lang === 'ar' ? 'الزيارات حسب الدول والمدن' : 'Visits by Country'}</span>
                   </h2>
                   <input
@@ -2086,12 +2161,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     value={countrySearch}
                     onChange={(e) => setCountrySearch(e.target.value)}
                     placeholder={lang === 'ar' ? 'تصفية دولة أو مدينة...' : 'Filter country or city...'}
-                    className="min-h-[38px] px-4 rounded-full bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/20 text-xs"
+                    className="min-h-[38px] px-4 rounded-full bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/65 dark:border-white/12 text-xs text-[#1C1B1C] dark:text-[#E6E1E2] placeholder:text-[#554245]/60 focus:outline-none focus:ring-2 focus:ring-[#6C1530]/20"
                   />
                 </div>
 
                 {countryStats.length === 0 ? (
-                  <p className="text-xs text-[#5c6862] py-10 text-center">
+                  <p className="text-xs text-[#554245] dark:text-[#DBC0C3] py-10 text-center">
                     {lang === 'ar' ? 'لا توجد زيارات مسجلة مطابقة بعد.' : 'No recorded visits yet.'}
                   </p>
                 ) : (
@@ -2102,24 +2177,27 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       return (
                         <div
                           key={`${item.code}_${item.country}`}
-                          className="rounded-2xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/12 p-3 space-y-1.5"
+                          className="rounded-2xl bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/45 dark:border-white/10 p-3.5 space-y-2"
                         >
                           <div className="flex items-center justify-between gap-2 text-xs">
                             <div className="flex items-center gap-2.5 min-w-0">
                               <CountryFlag code={item.code} country={item.country} />
-                              <span className="font-bold truncate">{item.country}</span>
+                              <span className="font-bold text-[#1C1B1C] dark:text-[#E6E1E2] truncate">{item.country}</span>
                               {cityList && (
-                                <span className="text-[11px] text-[#5c6862] dark:text-[#98a69f] truncate">
+                                <span className="text-[11px] text-[#554245] dark:text-[#DBC0C3] truncate">
                                   · {cityList}
                                 </span>
                               )}
                             </div>
-                            <span className="font-bold text-[#0f6b4f] dark:text-[#c9a44c] tabular-nums shrink-0">
+                            <span className="font-bold text-[#6C1530] dark:text-[#FFB2BF] tabular-nums shrink-0">
                               {formatNumber(item.count, lang)} ({pct}%)
                             </span>
                           </div>
-                          <div className="h-1.5 rounded-full bg-[#0f6b4f]/15 overflow-hidden">
-                            <div className="h-full bg-[#0f6b4f] dark:bg-[#c9a44c]" style={{ width: `${pct}%` }} />
+                          <div className="h-2 rounded-full bg-[#ECE7E8] dark:bg-white/10 overflow-hidden">
+                            <div
+                              className="h-full rounded-full bg-gradient-to-r from-[#6C1530] to-[#276866] dark:from-[#FFB2BF] dark:to-[#93D2CF]"
+                              style={{ width: `${pct}%` }}
+                            />
                           </div>
                         </div>
                       );
@@ -2131,35 +2209,39 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
             {/* Recent Visits Log */}
             {filteredVisits.length > 0 && (
-              <div className="rounded-3xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-6 space-y-3">
-                <h2 className="text-sm font-bold">
+              <div className="rounded-3xl bg-white/85 dark:bg-[#1C1B1C]/86 backdrop-blur-xl border border-white/90 dark:border-white/12 shadow-[0_20px_50px_-12px_rgba(108,21,48,0.12)] dark:shadow-[0_20px_50px_-12px_rgba(0,0,0,0.55)] p-5 sm:p-6 space-y-3">
+                <h2 className="text-sm font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">
                   {lang === 'ar' ? 'أحدث الزيارات المسجلة' : 'Recent Visits'}
                 </h2>
                 <div className="overflow-x-auto">
                   <table className="w-full text-xs text-start">
                     <thead>
-                      <tr className="border-b border-[#0f6b4f]/15 text-[#5c6862] dark:text-[#98a69f]">
-                        <th className="py-2 px-2 text-start">{lang === 'ar' ? 'الدولة' : 'Country'}</th>
-                        <th className="py-2 px-2 text-start">{lang === 'ar' ? 'المدينة' : 'City'}</th>
-                        <th className="py-2 px-2 text-start">{lang === 'ar' ? 'الجهاز' : 'Device'}</th>
-                        <th className="py-2 px-2 text-start">{lang === 'ar' ? 'اللغة' : 'Lang'}</th>
-                        <th className="py-2 px-2 text-start">{lang === 'ar' ? 'الوقت' : 'Time'}</th>
-                        <th className="py-2 px-2 text-end">{lang === 'ar' ? 'إجراء' : 'Action'}</th>
+                      <tr className="border-b border-[#DBC0C3]/50 dark:border-white/10 text-[#554245] dark:text-[#DBC0C3]">
+                        <th className="py-2.5 px-2 text-start">{lang === 'ar' ? 'الدولة' : 'Country'}</th>
+                        <th className="py-2.5 px-2 text-start">{lang === 'ar' ? 'المدينة' : 'City'}</th>
+                        <th className="py-2.5 px-2 text-start">{lang === 'ar' ? 'الجهاز' : 'Device'}</th>
+                        <th className="py-2.5 px-2 text-start">{lang === 'ar' ? 'اللغة' : 'Lang'}</th>
+                        <th className="py-2.5 px-2 text-start">{lang === 'ar' ? 'الوقت' : 'Time'}</th>
+                        <th className="py-2.5 px-2 text-end">{lang === 'ar' ? 'إجراء' : 'Action'}</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-[#0f6b4f]/10">
+                    <tbody className="divide-y divide-[#DBC0C3]/30 dark:divide-white/8">
                       {filteredVisits.slice(0, 30).map((v) => (
-                        <tr key={v.visitId}>
+                        <tr key={v.visitId} className="hover:bg-[#F7F2F3]/70 dark:hover:bg-white/5 transition-colors">
                           <td className="py-2.5 px-2 font-semibold">
                             <div className="flex items-center gap-2">
                               <CountryFlag code={v.countryCode} country={v.country} />
                               <span>{v.country}</span>
                             </div>
                           </td>
-                          <td className="py-2.5 px-2 text-[#5c6862] dark:text-[#98a69f]">{v.city || '—'}</td>
+                          <td className="py-2.5 px-2 text-[#554245] dark:text-[#DBC0C3]">{v.city || '—'}</td>
                           <td className="py-2.5 px-2">{v.deviceType}</td>
-                          <td className="py-2.5 px-2 uppercase">{v.language}</td>
-                          <td className="py-2.5 px-2 tabular-nums text-[#5c6862] dark:text-[#98a69f]">
+                          <td className="py-2.5 px-2 uppercase">
+                            <span className="px-2 py-0.5 rounded-full bg-[#F8DCDF] dark:bg-[#8A2D46]/45 text-[#6C1530] dark:text-[#FFA8B9] text-[10px] font-bold">
+                              {v.language}
+                            </span>
+                          </td>
+                          <td className="py-2.5 px-2 tabular-nums text-[#554245] dark:text-[#DBC0C3]">
                             {new Date(v.createdAt).toLocaleString(lang === 'ar' ? 'ar-SA' : 'en-US')}
                           </td>
                           <td className="py-2.5 px-2 text-end">
@@ -2168,9 +2250,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                               disabled={deletingVisitId === v.visitId}
                               onClick={() => void handleDeleteVisit(v.visitId)}
                               aria-label="Delete visit"
-                              className="w-8 h-8 rounded-full inline-flex items-center justify-center text-red-500 hover:bg-red-500/10 disabled:opacity-40"
+                              className="w-8 h-8 rounded-full inline-flex items-center justify-center bg-[#FFDAD6] dark:bg-[#93000A]/45 text-[#93000A] dark:text-[#FFB4AB] hover:opacity-90 disabled:opacity-40"
                             >
-                              <Trash2 className="w-3.5 h-3.5" />
+                              <span className="material-symbols-outlined text-[15px]" aria-hidden="true">delete</span>
                             </button>
                           </td>
                         </tr>
@@ -2180,42 +2262,48 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </div>
               </div>
             )}
-          </>
+          </div>
         )}
 
         {/* TAB 2: REGISTERED USERS DIRECTORY */}
         {activeTab === 'users' && (
-          <div className="rounded-3xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-6 space-y-4">
+          <div className="rounded-3xl bg-white/85 dark:bg-[#1C1B1C]/86 backdrop-blur-xl border border-white/90 dark:border-white/12 shadow-[0_20px_50px_-12px_rgba(108,21,48,0.12)] dark:shadow-[0_20px_50px_-12px_rgba(0,0,0,0.55)] p-5 sm:p-6 space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h2 className="text-base font-bold flex items-center gap-2">
-                  <Users className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c]" />
-                  <span>{lang === 'ar' ? 'دليل المستخدمين المسجلين' : 'Registered Users Directory'}</span>
-                </h2>
-                <p className="text-xs text-[#5c6862] dark:text-[#98a69f]">
-                  {isRootAdmin
-                    ? lang === 'ar'
-                      ? 'متابعة تقدم الختمة وأيام المواظبة لجميع الحسابات الموثقة.'
-                      : 'View Khatma progress and streak days for registered accounts.'
-                    : lang === 'ar'
-                    ? 'عرض قائمة المستخدمين متاح للمشرف الرئيسي فقط لحماية الخصوصية.'
-                    : 'Full user list is restricted to the root administrator.'}
-                </p>
+              <div className="flex items-center gap-3 min-w-0">
+                <span className="w-10 h-10 rounded-xl bg-[#AEEEEB] dark:bg-[#00504E] text-[#2E6E6C] dark:text-[#93D2CF] inline-flex items-center justify-center shrink-0">
+                  <span className="material-symbols-outlined text-[20px]" aria-hidden="true">group</span>
+                </span>
+                <div className="min-w-0">
+                  <h2 className="text-base font-bold text-[#1C1B1C] dark:text-[#E6E1E2] truncate">
+                    {lang === 'ar' ? 'دليل المستخدمين المسجلين' : 'Registered Users Directory'}
+                  </h2>
+                  <p className="text-xs text-[#554245] dark:text-[#DBC0C3]">
+                    {isRootAdmin
+                      ? lang === 'ar'
+                        ? 'متابعة تقدم الختمة وأيام المواظبة لجميع الحسابات الموثقة.'
+                        : 'View Khatma progress and streak days for registered accounts.'
+                      : lang === 'ar'
+                      ? 'عرض قائمة المستخدمين متاح للمشرف الرئيسي فقط لحماية الخصوصية.'
+                      : 'Full user list is restricted to the root administrator.'}
+                  </p>
+                </div>
               </div>
               <div className="relative min-w-[240px]">
-                <Search className="w-4 h-4 text-[#5c6862] absolute top-1/2 -translate-y-1/2 start-3" />
+                <span className="material-symbols-outlined text-[18px] text-[#554245] dark:text-[#DBC0C3] absolute top-1/2 -translate-y-1/2 start-3.5 pointer-events-none" aria-hidden="true">
+                  search
+                </span>
                 <input
                   type="text"
                   value={usersSearch}
                   onChange={(e) => setUsersSearch(e.target.value)}
                   placeholder={lang === 'ar' ? 'ابحث بالاسم أو البريد...' : 'Search name or email...'}
-                  className="w-full min-h-[38px] ps-9 pe-4 rounded-full bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/20 text-xs"
+                  className="w-full min-h-[40px] ps-10 pe-4 rounded-full bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/65 dark:border-white/15 text-xs text-[#1C1B1C] dark:text-[#E6E1E2] focus:outline-none focus:border-[#276866] dark:focus:border-[#93D2CF]"
                 />
               </div>
             </div>
 
             {filteredUsers.length === 0 ? (
-              <p className="text-xs text-[#5c6862] py-10 text-center">
+              <p className="text-xs text-[#554245] dark:text-[#DBC0C3] py-10 text-center">
                 {loadingUsers
                   ? lang === 'ar'
                     ? 'جاري تحميل قائمة المستخدمين...'
@@ -2225,63 +2313,83 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   : 'No matching registered accounts found.'}
               </p>
             ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-xs text-start">
-                  <thead>
-                    <tr className="border-b border-[#0f6b4f]/15 text-[#5c6862] dark:text-[#98a69f]">
-                      <th className="py-2 px-2 text-start">{lang === 'ar' ? 'الاسم' : 'Name'}</th>
-                      <th className="py-2 px-2 text-start">{lang === 'ar' ? 'البريد' : 'Email'}</th>
-                      <th className="py-2 px-2 text-start">{lang === 'ar' ? 'المواظبة' : 'Streak'}</th>
-                      <th className="py-2 px-2 text-start">{lang === 'ar' ? 'الختمة' : 'Khatma'}</th>
-                      <th className="py-2 px-2 text-start">{lang === 'ar' ? 'آخر صفحة' : 'Last Page'}</th>
-                      {isRootAdmin && (
-                        <th className="py-2 px-2 text-end">{lang === 'ar' ? 'صلاحية الإشراف' : 'Admin'}</th>
-                      )}
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[#0f6b4f]/10">
-                    {filteredUsers.map((u) => {
-                      const alreadyAdmin =
-                        u.email === ROOT_ADMIN_EMAIL || adminRoles.some((a) => a.uid === u.uid);
-                      return (
-                        <tr key={u.uid}>
-                          <td className="py-3 px-2 font-bold">{u.displayName}</td>
-                          <td className="py-3 px-2 text-[#5c6862] dark:text-[#98a69f]">{u.email || u.uid}</td>
-                          <td className="py-3 px-2 tabular-nums">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                {filteredUsers.map((u) => {
+                  const alreadyAdmin =
+                    u.email === ROOT_ADMIN_EMAIL || adminRoles.some((a) => a.uid === u.uid);
+                  return (
+                    <div
+                      key={u.uid}
+                      className="p-4 rounded-2xl bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/55 dark:border-white/12 flex flex-col gap-3"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <h3 className="text-sm font-bold text-[#1C1B1C] dark:text-[#E6E1E2] truncate">
+                            {u.displayName}
+                          </h3>
+                          <span className="font-mono text-xs text-[#554245] dark:text-[#DBC0C3] break-all" dir="ltr">
+                            {u.email || u.uid}
+                          </span>
+                        </div>
+
+                        {isRootAdmin && (
+                          alreadyAdmin ? (
+                            <span className="px-3 py-1 rounded-full bg-[#F8DCDF] dark:bg-[#8A2D46]/45 text-xs font-bold text-[#6C1530] dark:text-[#FFA8B9] shrink-0">
+                              {lang === 'ar' ? 'مشرف ✓' : 'Admin ✓'}
+                            </span>
+                          ) : (
+                            u.email && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setNewAdminUid(u.uid);
+                                  setNewAdminEmail(u.email || '');
+                                  setActiveTab('admins');
+                                }}
+                                className="px-3.5 py-1.5 rounded-full bg-[#AEEEEB] hover:bg-[#93e2de] dark:bg-[#00504E] dark:hover:bg-[#006966] text-[#2E6E6C] dark:text-[#93D2CF] text-xs font-bold shrink-0 transition-colors"
+                              >
+                                {lang === 'ar' ? 'ترقية لمشرف' : 'Make Admin'}
+                              </button>
+                            )
+                          )
+                        )}
+                      </div>
+
+                      <div className="grid grid-cols-3 gap-1.5 text-center pt-1">
+                        <div className="p-2 rounded-xl bg-white dark:bg-[#141314]">
+                          <span className="block text-[11px] text-[#554245] dark:text-[#DBC0C3]">
+                            {lang === 'ar' ? 'المواظبة' : 'Streak'}
+                          </span>
+                          <span className="font-mono text-xs font-bold tabular-nums text-[#1C1B1C] dark:text-[#E6E1E2]">
                             {formatNumber(u.streakDays, lang)} {lang === 'ar' ? 'يوم' : 'd'}
-                          </td>
-                          <td className="py-3 px-2 tabular-nums">
+                          </span>
+                        </div>
+                        <div className="p-2 rounded-xl bg-white dark:bg-[#141314]">
+                          <span className="block text-[11px] text-[#554245] dark:text-[#DBC0C3]">
+                            {lang === 'ar' ? 'الختمة' : 'Khatma'}
+                          </span>
+                          <span className="font-mono text-xs font-bold tabular-nums text-[#6C1530] dark:text-[#FFB2BF]">
                             {formatNumber(u.khatmaCurrentPage, lang)} / {formatNumber(604, lang)}
-                          </td>
-                          <td className="py-3 px-2 tabular-nums">{formatNumber(u.lastReadPage, lang)}</td>
-                          {isRootAdmin && (
-                            <td className="py-3 px-2 text-end">
-                              {alreadyAdmin ? (
-                                <span className="text-[11px] font-bold text-[#0f6b4f] dark:text-[#c9a44c]">
-                                  {lang === 'ar' ? 'مشرف ✓' : 'Admin ✓'}
-                                </span>
-                              ) : (
-                                u.email && (
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setNewAdminUid(u.uid);
-                                      setNewAdminEmail(u.email || '');
-                                      setActiveTab('admins');
-                                    }}
-                                    className="px-3 py-1 rounded-full border border-[#0f6b4f]/25 text-[11px] font-semibold hover:bg-[#0f6b4f]/10"
-                                  >
-                                    {lang === 'ar' ? 'ترقية لمشرف' : 'Make Admin'}
-                                  </button>
-                                )
-                              )}
-                            </td>
-                          )}
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
+                          </span>
+                        </div>
+                        <div className="p-2 rounded-xl bg-white dark:bg-[#141314]">
+                          <span className="block text-[11px] text-[#554245] dark:text-[#DBC0C3]">
+                            {lang === 'ar' ? 'آخر صفحة' : 'Last Page'}
+                          </span>
+                          <span
+                            className={`font-mono text-xs font-bold tabular-nums ${
+                              u.lastReadPage > 1
+                                ? 'text-[#276866] dark:text-[#93D2CF]'
+                                : 'text-[#1C1B1C] dark:text-[#E6E1E2]'
+                            }`}
+                          >
+                            {formatNumber(u.lastReadPage, lang)}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>
@@ -2289,23 +2397,29 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
         {/* TAB: RECITER PORTRAITS MANAGER */}
         {activeTab === 'reciters' && (
-          <div className="rounded-3xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-6 space-y-5">
+          <div className="rounded-3xl bg-white/85 dark:bg-[#1C1B1C]/86 backdrop-blur-xl border border-white/90 dark:border-white/12 shadow-[0_20px_50px_-12px_rgba(108,21,48,0.12)] dark:shadow-[0_20px_50px_-12px_rgba(0,0,0,0.55)] p-5 sm:p-6 space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h2 className="text-base font-bold flex items-center gap-2">
-                  <ImageIcon className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c]" />
-                  <span>{lang === 'ar' ? 'إدارة صور القراء' : 'Manage Reciter Portraits'}</span>
-                </h2>
-                <p className="text-xs text-[#5c6862] dark:text-[#98a69f]">
-                  {lang === 'ar'
-                    ? `ارفع صورة من جهازك أو أضف رابط HTTPS لكل قارئ لتظهر فوراً لجميع المستخدمين (${formatNumber(customPortraitsCount, lang)} مخصصة من ${formatNumber(recitersList.length, lang)})`
-                    : `Upload or link a custom photo for any reciter (${customPortraitsCount} custom of ${recitersList.length})`}
-                </p>
+              <div className="flex items-center gap-3 min-w-0">
+                <span className="w-10 h-10 rounded-xl bg-[#F8DCDF] dark:bg-[#8A2D46]/45 text-[#6C1530] dark:text-[#FFA8B9] inline-flex items-center justify-center shrink-0">
+                  <span className="material-symbols-outlined text-[20px]" aria-hidden="true">photo_library</span>
+                </span>
+                <div className="min-w-0">
+                  <h2 className="text-base font-bold text-[#1C1B1C] dark:text-[#E6E1E2] truncate">
+                    {lang === 'ar' ? 'إدارة صور القراء' : 'Manage Reciter Portraits'}
+                  </h2>
+                  <p className="text-xs text-[#554245] dark:text-[#DBC0C3]">
+                    {lang === 'ar'
+                      ? `ارفع صورة من جهازك أو أضف رابط HTTPS لكل قارئ لتظهر فوراً لجميع المستخدمين (${formatNumber(customPortraitsCount, lang)} مخصصة من ${formatNumber(recitersList.length, lang)})`
+                      : `Upload or link a custom photo for any reciter (${customPortraitsCount} custom of ${recitersList.length})`}
+                  </p>
+                </div>
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
                 <div className="relative min-w-[220px]">
-                  <Search className="w-4 h-4 text-[#5c6862] absolute top-1/2 -translate-y-1/2 start-3" />
+                  <span className="material-symbols-outlined text-[18px] text-[#554245] dark:text-[#DBC0C3] absolute top-1/2 -translate-y-1/2 start-3.5 pointer-events-none" aria-hidden="true">
+                    search
+                  </span>
                   <input
                     type="text"
                     value={reciterSearch}
@@ -2314,11 +2428,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       setRecitersVisibleCount(30);
                     }}
                     placeholder={lang === 'ar' ? 'ابحث باسم القارئ أو رقمه...' : 'Search reciter name or ID...'}
-                    className="w-full min-h-[38px] ps-9 pe-4 rounded-full bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/20 text-xs"
+                    className="w-full min-h-[38px] ps-10 pe-4 rounded-full bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/65 dark:border-white/15 text-xs text-[#1C1B1C] dark:text-[#E6E1E2] focus:outline-none focus:border-[#276866] dark:focus:border-[#93D2CF]"
                   />
                 </div>
 
-                <div className="flex p-1 rounded-full bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/15">
+                <div className="flex p-1 rounded-full bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/55 dark:border-white/12">
                   {(
                     [
                       { id: 'all', ar: 'الكل', en: 'All' },
@@ -2333,10 +2447,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         setReciterPhotoFilter(f.id);
                         setRecitersVisibleCount(30);
                       }}
-                      className={`px-3 py-1 rounded-full text-[11px] font-bold transition-colors ${
+                      className={`px-3 py-1 rounded-full text-xs font-bold transition-colors ${
                         reciterPhotoFilter === f.id
-                          ? 'bg-[#0f6b4f] text-white'
-                          : 'text-[#5c6862] dark:text-[#98a69f]'
+                          ? 'bg-[#276866] dark:bg-[#93D2CF] text-white dark:text-[#003736]'
+                          : 'text-[#554245] dark:text-[#DBC0C3] hover:text-[#1C1B1C] dark:hover:text-white'
                       }`}
                     >
                       {lang === 'ar' ? f.ar : f.en}
@@ -2348,10 +2462,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
             {reciterNotice && (
               <div
-                className={`rounded-xl px-4 py-2.5 text-xs font-semibold border ${
+                className={`rounded-2xl px-4 py-3 text-xs font-semibold border ${
                   reciterNotice.type === 'ok'
-                    ? 'bg-[#0f6b4f]/12 border-[#0f6b4f]/30 text-[#0f6b4f] dark:text-[#34d399]'
-                    : 'bg-red-500/10 border-red-500/30 text-red-600 dark:text-red-300'
+                    ? 'bg-[#AEEEEB]/55 dark:bg-[#00504E]/45 border-[#276866]/35 dark:border-[#93D2CF]/35 text-[#2E6E6C] dark:text-[#93D2CF]'
+                    : 'bg-[#FFDAD6]/80 dark:bg-[#93000A]/35 border-[#BA1A1A]/35 text-[#93000A] dark:text-[#FFB4AB]'
                 }`}
               >
                 {reciterNotice.text}
@@ -2359,16 +2473,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             )}
 
             {loadingReciters && recitersList.length === 0 ? (
-              <p className="text-xs text-[#5c6862] py-10 text-center">
+              <p className="text-xs text-[#554245] dark:text-[#DBC0C3] py-10 text-center">
                 {lang === 'ar' ? 'جاري تحميل قائمة القراء...' : 'Loading reciters...'}
               </p>
             ) : filteredAdminReciters.length === 0 ? (
-              <p className="text-xs text-[#5c6862] py-10 text-center">
+              <p className="text-xs text-[#554245] dark:text-[#DBC0C3] py-10 text-center">
                 {lang === 'ar' ? 'لا يوجد قراء مطابقون.' : 'No matching reciters.'}
               </p>
             ) : (
               <>
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5 items-stretch">
                   {filteredAdminReciters.slice(0, recitersVisibleCount).map((reciter) => {
                     const hasCustom = Boolean(customPortraits[reciter.id]);
                     const isBusy = savingReciterId === reciter.id;
@@ -2377,22 +2491,22 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     return (
                       <div
                         key={reciter.id}
-                        className={`rounded-2xl border p-4 space-y-3 transition-colors ${
+                        className={`rounded-2xl border p-4 flex flex-col justify-between gap-3 transition-colors ${
                           hasCustom
-                            ? 'bg-[#0f6b4f]/8 border-[#0f6b4f]/30 dark:border-[#c9a44c]/40'
-                            : 'bg-[#f7f3ea]/75 dark:bg-[#0b1411]/75 border-[#0f6b4f]/12'
+                            ? 'bg-[#AEEEEB]/30 dark:bg-[#00504E]/30 border-[#276866]/55 dark:border-[#93D2CF]/50'
+                            : 'bg-[#F7F2F3] dark:bg-[#201F20] border-[#DBC0C3]/55 dark:border-white/12'
                         }`}
                       >
                         <div className="flex items-center gap-3">
                           <ReciterAvatar name={reciter.name} reciterId={reciter.id} size="lg" active={hasCustom} />
                           <div className="min-w-0 flex-1 space-y-0.5">
-                            <p className="text-sm font-bold truncate">{reciter.name}</p>
-                            <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f] tabular-nums">
+                            <p className="text-sm font-bold text-[#1C1B1C] dark:text-[#E6E1E2] truncate">{reciter.name}</p>
+                            <p className="text-[11px] text-[#554245] dark:text-[#DBC0C3] tabular-nums">
                               ID: {formatNumber(reciter.id, lang)} ·{' '}
                               <span
                                 className={
                                   hasCustom
-                                    ? 'font-bold text-[#0f6b4f] dark:text-[#c9a44c]'
+                                    ? 'font-bold text-[#2E6E6C] dark:text-[#93D2CF]'
                                     : ''
                                 }
                               >
@@ -2408,13 +2522,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           </div>
                         </div>
 
-                        <div className="flex flex-wrap items-center gap-2">
+                        <div className="flex items-center gap-2">
                           <label
-                            className={`min-h-[36px] px-3 rounded-full bg-[#0f6b4f] text-white text-[11px] font-bold flex items-center gap-1.5 cursor-pointer hover:bg-[#0a4e39] ${
+                            className={`flex-1 min-h-[36px] px-3 rounded-full bg-[#276866] hover:bg-[#1e5351] dark:bg-[#93D2CF] dark:text-[#003736] text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
                               isBusy ? 'opacity-60 pointer-events-none' : ''
                             }`}
                           >
-                            <Upload className="w-3.5 h-3.5" />
+                            <span className="material-symbols-outlined text-[15px]" aria-hidden="true">upload</span>
                             <span>
                               {isBusy
                                 ? lang === 'ar'
@@ -2446,7 +2560,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                     : ''),
                               }));
                             }}
-                            className="min-h-[36px] px-3 rounded-full border border-[#0f6b4f]/25 text-[11px] font-semibold hover:bg-[#0f6b4f]/10"
+                            className="min-h-[36px] px-3 rounded-full bg-white dark:bg-[#141314] border border-[#DBC0C3]/65 dark:border-white/15 text-xs font-semibold text-[#1C1B1C] dark:text-[#E6E1E2] hover:border-[#6C1530]/45 shrink-0"
                           >
                             {lang === 'ar' ? 'رابط صورة' : 'URL'}
                           </button>
@@ -2457,10 +2571,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                               disabled={isBusy}
                               onClick={() => void handleDeleteReciterPhoto(reciter)}
                               aria-label={lang === 'ar' ? 'حذف الصورة المخصصة' : 'Remove custom photo'}
-                              className="min-h-[36px] px-3 rounded-full border border-red-500/25 text-red-600 dark:text-red-400 text-[11px] font-semibold flex items-center gap-1 hover:bg-red-500/10"
+                              className="w-8 h-8 rounded-full bg-[#FFDAD6] dark:bg-[#93000A]/45 text-[#93000A] dark:text-[#FFB4AB] inline-flex items-center justify-center hover:opacity-90 shrink-0"
                             >
-                              <Trash2 className="w-3.5 h-3.5" />
-                              <span>{lang === 'ar' ? 'حذف' : 'Reset'}</span>
+                              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">delete</span>
                             </button>
                           )}
                         </div>
@@ -2477,13 +2590,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                 }))
                               }
                               placeholder="https://..."
-                              className="flex-1 min-w-0 min-h-[36px] px-3 rounded-full bg-[#fdfaf3] dark:bg-[#121f1a] border border-[#0f6b4f]/20 text-[11px]"
+                              className="flex-1 min-w-0 min-h-[36px] px-3 rounded-full bg-white dark:bg-[#141314] border border-[#DBC0C3]/65 dark:border-white/15 text-xs text-[#1C1B1C] dark:text-[#E6E1E2]"
                             />
                             <button
                               type="button"
                               disabled={isBusy}
                               onClick={() => void handleSaveReciterUrl(reciter)}
-                              className="min-h-[36px] px-3.5 rounded-full bg-[#c9a44c] text-[#17211d] text-[11px] font-bold shrink-0"
+                              className="min-h-[36px] px-3.5 rounded-full bg-[#276866] hover:bg-[#1e5351] dark:bg-[#93D2CF] dark:text-[#003736] text-white text-xs font-bold shrink-0"
                             >
                               {lang === 'ar' ? 'حفظ' : 'Save'}
                             </button>
@@ -2499,7 +2612,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     <button
                       type="button"
                       onClick={() => setRecitersVisibleCount((c) => c + 30)}
-                      className="min-h-[40px] px-6 rounded-full border border-[#0f6b4f]/25 text-xs font-bold text-[#0f6b4f] dark:text-[#c9a44c] hover:bg-[#0f6b4f]/10"
+                      className="min-h-[40px] px-6 rounded-full bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/65 dark:border-white/15 text-xs font-bold text-[#6C1530] dark:text-[#FFB2BF] hover:bg-[#F8DCDF]/40"
                     >
                       {lang === 'ar'
                         ? `عرض المزيد (${formatNumber(filteredAdminReciters.length - recitersVisibleCount, lang)})`
@@ -2514,44 +2627,50 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
         {/* TAB 3: BACKGROUND APPEARANCE */}
         {activeTab === 'appearance' && (
-          <div className="rounded-3xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-6 space-y-5">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h2 className="text-base font-bold flex items-center gap-2">
-                  <ImageIcon className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c]" />
-                  <span>{lang === 'ar' ? 'تغيير خلفية التطبيق العامة' : 'Global App Background'}</span>
-                </h2>
-                <p className="text-xs text-[#5c6862] dark:text-[#98a69f]">
-                  {lang === 'ar'
-                    ? 'اختر الخلفية الافتراضية أو ارفع صورة جديدة أو أدخل رابط صورة لتطبيقها على جميع المستخدمين.'
-                    : 'Choose a preset, upload a custom image, or paste an HTTPS URL for all visitors.'}
-                </p>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setDraftAppearance(DEFAULT_APP_APPEARANCE)}
-                className="min-h-[38px] px-4 rounded-full border border-[#0f6b4f]/20 text-xs font-semibold hover:bg-[#0f6b4f]/8"
-              >
-                {lang === 'ar' ? 'استعادة الافتراضي' : 'Reset Default'}
-              </button>
-            </div>
-
+          <div className="space-y-4">
             {appearanceNotice && (
               <div
-                className={`rounded-xl px-4 py-2.5 text-xs font-semibold border ${
+                className={`rounded-2xl px-4 py-3 text-xs font-semibold border ${
                   appearanceNotice.type === 'ok'
-                    ? 'bg-[#0f6b4f]/12 border-[#0f6b4f]/30 text-[#0f6b4f] dark:text-[#34d399]'
-                    : 'bg-red-500/10 border-red-500/30 text-red-600 dark:text-red-300'
+                    ? 'bg-[#AEEEEB]/55 dark:bg-[#00504E]/45 border-[#276866]/35 dark:border-[#93D2CF]/35 text-[#2E6E6C] dark:text-[#93D2CF]'
+                    : 'bg-[#FFDAD6]/80 dark:bg-[#93000A]/35 border-[#BA1A1A]/35 text-[#93000A] dark:text-[#FFB4AB]'
                 }`}
               >
                 {appearanceNotice.text}
               </div>
             )}
 
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-              <div className="lg:col-span-7 space-y-4">
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
+              {/* Left Card: Presets & Upload */}
+              <div className="rounded-3xl bg-white/85 dark:bg-[#1C1B1C]/86 backdrop-blur-xl border border-white/90 dark:border-white/12 shadow-[0_20px_50px_-12px_rgba(108,21,48,0.12)] dark:shadow-[0_20px_50px_-12px_rgba(0,0,0,0.55)] p-5 sm:p-6 space-y-5">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className="w-10 h-10 rounded-xl bg-[#F8DCDF] dark:bg-[#8A2D46]/45 text-[#6C1530] dark:text-[#FFA8B9] inline-flex items-center justify-center shrink-0">
+                      <span className="material-symbols-outlined text-[20px]" aria-hidden="true">wallpaper</span>
+                    </span>
+                    <div className="min-w-0">
+                      <h2 className="text-base font-bold text-[#1C1B1C] dark:text-[#E6E1E2] truncate">
+                        {lang === 'ar' ? 'تغيير خلفية التطبيق العامة' : 'Global App Background'}
+                      </h2>
+                      <p className="text-xs text-[#554245] dark:text-[#DBC0C3]">
+                        {lang === 'ar'
+                          ? 'اختر الخلفية الافتراضية أو ارفع صورة جديدة أو أدخل رابط صورة.'
+                          : 'Choose a preset, upload an image, or paste an HTTPS URL.'}
+                      </p>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setDraftAppearance(DEFAULT_APP_APPEARANCE)}
+                    className="min-h-[36px] px-3.5 rounded-full bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/65 dark:border-white/15 text-xs font-semibold text-[#1C1B1C] dark:text-[#E6E1E2] hover:border-[#6C1530]/45 inline-flex items-center gap-1.5 shrink-0"
+                  >
+                    <span className="material-symbols-outlined text-[15px]" aria-hidden="true">restart_alt</span>
+                    <span>{lang === 'ar' ? 'استعادة الافتراضي' : 'Reset Default'}</span>
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
                   {PRESET_BACKGROUNDS.map((preset) => {
                     const selected =
                       preset.id === 'none'
@@ -2575,13 +2694,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             backgroundUrl: preset.url,
                           }))
                         }
-                        className={`rounded-2xl border p-2.5 text-start space-y-2 transition-colors ${
+                        className={`p-3 rounded-xl text-start space-y-2 transition-colors ${
                           selected
-                            ? 'border-[#0f6b4f] bg-[#0f6b4f]/10 ring-1 ring-[#0f6b4f]'
-                            : 'border-[#0f6b4f]/15 bg-[#f7f3ea]/70 dark:bg-[#0b1411]/70 hover:border-[#c9a44c]'
+                            ? 'border-2 border-[#6C1530] dark:border-[#FFB2BF] bg-[#F8DCDF]/35 dark:bg-[#8A2D46]/25'
+                            : 'border border-[#DBC0C3]/55 dark:border-white/12 bg-[#F7F2F3] dark:bg-[#201F20] hover:border-[#6C1530]/45'
                         }`}
                       >
-                        <div className="aspect-[16/10] rounded-xl overflow-hidden bg-[#f7f3ea] dark:bg-[#0b1411] border border-[#0f6b4f]/10 flex items-center justify-center">
+                        <div className="h-24 w-full rounded-lg overflow-hidden bg-white dark:bg-[#141314] border border-[#DBC0C3]/40 dark:border-white/10 flex items-center justify-center">
                           {preset.url ? (
                             <img
                               src={preset.url}
@@ -2590,12 +2709,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                               className="w-full h-full object-cover"
                             />
                           ) : (
-                            <span className="text-[11px] text-[#5c6862]">
+                            <span className="text-xs text-[#554245] dark:text-[#DBC0C3]">
                               {lang === 'ar' ? 'بدون صورة' : 'None'}
                             </span>
                           )}
                         </div>
-                        <p className="text-[11px] font-bold truncate">
+                        <p className="text-xs font-bold text-[#1C1B1C] dark:text-[#E6E1E2] truncate">
                           {lang === 'ar' ? preset.labelAr : preset.labelEn}
                         </p>
                       </button>
@@ -2603,10 +2722,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   })}
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2.5">
-                  <label className="min-h-[42px] px-4 rounded-full border border-[#0f6b4f]/25 text-xs font-semibold flex items-center gap-2 cursor-pointer hover:bg-[#0f6b4f]/8">
-                    <Upload className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c]" />
-                    <span>{lang === 'ar' ? 'رفع صورة من الجهاز' : 'Upload Image File'}</span>
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 pt-1">
+                  <label className="min-h-[42px] px-4 rounded-full bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/65 dark:border-white/15 text-xs font-bold text-[#1C1B1C] dark:text-[#E6E1E2] flex items-center justify-center gap-2 cursor-pointer hover:border-[#6C1530]/45 shrink-0">
+                    <span className="material-symbols-outlined text-[18px] text-[#6C1530] dark:text-[#FFB2BF]" aria-hidden="true">upload</span>
+                    <span>{lang === 'ar' ? 'رفع من الجهاز' : 'Upload File'}</span>
                     <input
                       type="file"
                       accept="image/png,image/jpeg,image/webp"
@@ -2615,43 +2734,47 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     />
                   </label>
 
-                  <div className="flex-1 min-w-[220px] flex items-center gap-2">
-                    <input
-                      type="url"
-                      value={customUrlInput}
-                      onChange={(e) => setCustomUrlInput(e.target.value)}
-                      placeholder={lang === 'ar' ? 'أو ضع رابط صورة HTTPS...' : 'Or paste HTTPS image URL...'}
-                      className="flex-1 min-h-[42px] px-4 rounded-full bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/20 text-xs"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const safe = sanitizeAppearanceUrl(customUrlInput);
-                        if (!safe) {
-                          setAppearanceNotice({
-                            type: 'err',
-                            text: lang === 'ar' ? 'يرجى إدخال رابط HTTPS صالح للصورة.' : 'Please enter a valid HTTPS image URL.',
-                          });
-                          return;
-                        }
-                        setDraftAppearance((prev) => ({
-                          ...prev,
-                          backgroundType: 'custom_url',
-                          backgroundUrl: safe,
-                        }));
-                      }}
-                      className="min-h-[42px] px-4 rounded-full border border-[#0f6b4f]/25 text-xs font-semibold hover:bg-[#0f6b4f]/8"
-                    >
-                      {lang === 'ar' ? 'معاينة' : 'Preview'}
-                    </button>
-                  </div>
-                </div>
+                  <input
+                    type="url"
+                    value={customUrlInput}
+                    onChange={(e) => setCustomUrlInput(e.target.value)}
+                    placeholder={lang === 'ar' ? 'أو ضع رابط صورة HTTPS...' : 'Or paste HTTPS image URL...'}
+                    className="flex-1 min-w-0 min-h-[42px] px-4 rounded-full bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/65 dark:border-white/15 text-xs text-[#1C1B1C] dark:text-[#E6E1E2] focus:outline-none focus:border-[#276866] dark:focus:border-[#93D2CF]"
+                  />
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
-                  <label className="space-y-1.5 text-xs">
-                    <div className="flex justify-between font-semibold">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const safe = sanitizeAppearanceUrl(customUrlInput);
+                      if (!safe) {
+                        setAppearanceNotice({
+                          type: 'err',
+                          text: lang === 'ar' ? 'يرجى إدخال رابط HTTPS صالح للصورة.' : 'Please enter a valid HTTPS image URL.',
+                        });
+                        return;
+                      }
+                      setDraftAppearance((prev) => ({
+                        ...prev,
+                        backgroundType: 'custom_url',
+                        backgroundUrl: safe,
+                      }));
+                    }}
+                    className="min-h-[42px] px-4 rounded-full bg-[#276866] hover:bg-[#1e5351] dark:bg-[#93D2CF] dark:text-[#003736] text-white text-xs font-bold shrink-0 transition-colors"
+                  >
+                    {lang === 'ar' ? 'معاينة' : 'Preview'}
+                  </button>
+                </div>
+              </div>
+
+              {/* Right Card: Sliders, Save CTA & Live Preview */}
+              <div className="rounded-3xl bg-white/85 dark:bg-[#1C1B1C]/86 backdrop-blur-xl border border-white/90 dark:border-white/12 shadow-[0_20px_50px_-12px_rgba(108,21,48,0.12)] dark:shadow-[0_20px_50px_-12px_rgba(0,0,0,0.55)] p-5 sm:p-6 space-y-5">
+                <div className="space-y-4">
+                  <label className="block space-y-1.5 text-xs">
+                    <div className="flex justify-between font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">
                       <span>{lang === 'ar' ? 'شفافية الخلفية' : 'Background Opacity'}</span>
-                      <span className="tabular-nums">{Math.round(draftAppearance.backgroundOpacity * 100)}%</span>
+                      <span className="font-mono tabular-nums text-[#276866] dark:text-[#93D2CF]">
+                        {Math.round(draftAppearance.backgroundOpacity * 100)}%
+                      </span>
                     </div>
                     <input
                       type="range"
@@ -2662,14 +2785,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       onChange={(e) =>
                         setDraftAppearance((prev) => ({ ...prev, backgroundOpacity: Number(e.target.value) }))
                       }
-                      className="w-full accent-[#0f6b4f]"
+                      className="w-full crystal-range accent-[#276866]"
                     />
                   </label>
 
-                  <label className="space-y-1.5 text-xs">
-                    <div className="flex justify-between font-semibold">
+                  <label className="block space-y-1.5 text-xs">
+                    <div className="flex justify-between font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">
                       <span>{lang === 'ar' ? 'ضبابية الخلفية' : 'Background Blur'}</span>
-                      <span className="tabular-nums">{draftAppearance.backgroundBlur}px</span>
+                      <span className="font-mono tabular-nums text-[#6C1530] dark:text-[#FFB2BF]">
+                        {draftAppearance.backgroundBlur}px
+                      </span>
                     </div>
                     <input
                       type="range"
@@ -2680,7 +2805,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       onChange={(e) =>
                         setDraftAppearance((prev) => ({ ...prev, backgroundBlur: Number(e.target.value) }))
                       }
-                      className="w-full accent-[#0f6b4f]"
+                      className="w-full crystal-range accent-[#6C1530]"
                     />
                   </label>
                 </div>
@@ -2689,9 +2814,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   type="button"
                   disabled={savingAppearance}
                   onClick={() => void handleSaveAppearance()}
-                  className="min-h-[46px] px-6 rounded-full bg-[#0f6b4f] text-white text-xs font-bold flex items-center gap-2 hover:bg-[#0a4e39] disabled:opacity-60 transition-colors"
+                  className="w-full min-h-[46px] px-6 rounded-full bg-[#276866] hover:bg-[#1e5351] dark:bg-[#93D2CF] dark:text-[#003736] text-white text-xs font-bold flex items-center justify-center gap-2 disabled:opacity-60 transition-colors shadow-sm"
                 >
-                  <Check className="w-4 h-4" />
+                  <span className="material-symbols-outlined text-[18px]" aria-hidden="true">check_circle</span>
                   <span>
                     {savingAppearance
                       ? lang === 'ar'
@@ -2702,32 +2827,34 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       : 'Save & Apply App Background'}
                   </span>
                 </button>
-              </div>
 
-              <div className="lg:col-span-5 space-y-2">
-                <p className="text-xs font-bold">{lang === 'ar' ? 'معاينة حية للخلفية' : 'Live Preview'}</p>
-                <div className="relative h-64 rounded-2xl overflow-hidden border border-[#0f6b4f]/20 bg-[#f7f3ea] dark:bg-[#0b1411] geometric-pattern flex items-center justify-center p-5">
-                  {draftAppearance.backgroundType !== 'none' && draftAppearance.backgroundUrl && (
-                    <img
-                      src={draftAppearance.backgroundUrl}
-                      alt="Background preview"
-                      referrerPolicy="no-referrer"
-                      style={{
-                        opacity: draftAppearance.backgroundOpacity,
-                        filter: draftAppearance.backgroundBlur ? `blur(${draftAppearance.backgroundBlur}px)` : undefined,
-                      }}
-                      className={`absolute inset-0 w-full h-full pointer-events-none ${
-                        draftAppearance.backgroundType === 'default_mosque'
-                          ? 'object-contain object-bottom mix-blend-multiply dark:mix-blend-screen'
-                          : 'object-cover'
-                      }`}
-                    />
-                  )}
-                  <div className="relative z-10 w-full max-w-xs rounded-2xl crystal-card border border-[#0f6b4f]/15 p-4 text-center space-y-1">
-                    <p className="font-quran text-xl font-bold text-[#0f6b4f] dark:text-[#c9a44c]">نور</p>
-                    <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f]">
-                      {lang === 'ar' ? 'هكذا ستظهر البطاقات البلورية فوق الخلفية' : 'Crystal cards preview over background'}
-                    </p>
+                <div className="space-y-2 pt-1">
+                  <p className="text-xs font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">
+                    {lang === 'ar' ? 'معاينة حية للخلفية' : 'Live Preview'}
+                  </p>
+                  <div className="relative h-48 rounded-2xl overflow-hidden border border-[#DBC0C3]/60 dark:border-white/15 bg-[#FDF8F9] dark:bg-[#141314] flex items-center justify-center p-5">
+                    {draftAppearance.backgroundType !== 'none' && draftAppearance.backgroundUrl && (
+                      <img
+                        src={draftAppearance.backgroundUrl}
+                        alt="Background preview"
+                        referrerPolicy="no-referrer"
+                        style={{
+                          opacity: draftAppearance.backgroundOpacity,
+                          filter: draftAppearance.backgroundBlur ? `blur(${draftAppearance.backgroundBlur}px)` : undefined,
+                        }}
+                        className={`absolute inset-0 w-full h-full pointer-events-none ${
+                          draftAppearance.backgroundType === 'default_mosque'
+                            ? 'object-contain object-bottom mix-blend-multiply dark:mix-blend-screen'
+                            : 'object-cover'
+                        }`}
+                      />
+                    )}
+                    <div className="relative z-10 w-full max-w-xs rounded-2xl bg-white/85 dark:bg-[#1C1B1C]/86 backdrop-blur-xl border border-white/90 dark:border-white/15 p-4 text-center space-y-1 shadow-lg">
+                      <p className="font-quran text-xl font-bold text-[#6C1530] dark:text-[#FFB2BF]">نور</p>
+                      <p className="text-[11px] text-[#554245] dark:text-[#DBC0C3]">
+                        {lang === 'ar' ? 'هكذا ستظهر البطاقات البلورية فوق الخلفية' : 'Crystal cards preview over background'}
+                      </p>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -2738,14 +2865,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         {/* TAB: APP ICONS & CUSTOM ELEMENTS MANAGER */}
         {activeTab === 'navIcons' && (
           <div className="space-y-6">
-            <div className="rounded-3xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-6 space-y-5">
+            <div className="rounded-3xl bg-white/85 dark:bg-[#1C1B1C]/86 backdrop-blur-xl border border-white/90 dark:border-white/12 shadow-[0_20px_50px_-12px_rgba(108,21,48,0.12)] dark:shadow-[0_20px_50px_-12px_rgba(0,0,0,0.55)] p-5 sm:p-6 space-y-5">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <h2 className="text-base font-bold flex items-center gap-2">
-                    <ImageIcon className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c]" />
+                  <h2 className="text-base font-bold text-[#1C1B1C] dark:text-[#E6E1E2] flex items-center gap-2">
+                    <span className="material-symbols-outlined text-[20px] text-[#6C1530] dark:text-[#FFB2BF]" aria-hidden="true">
+                      apps
+                    </span>
                     <span>{lang === 'ar' ? 'إدارة جميع أيقونات التطبيق' : 'Manage All App Icons'}</span>
                   </h2>
-                  <p className="text-xs text-[#5c6862] dark:text-[#98a69f]">
+                  <p className="text-xs text-[#554245] dark:text-[#DBC0C3]">
                     {lang === 'ar'
                       ? 'عدّل أي أيقونة في التطبيق (الشعار، المساعد الذكي، التنقل، التفسير، القبلة، الأذكار، تحميل التطبيق...) أو اختر «بلا أيقونة» لإخفائها.'
                       : 'Edit any icon across the app (Logo, AI Assistant, Navigation, Tafsir, Qibla, Adhkar, App Download...) or hide any icon ("none").'}
@@ -2755,18 +2884,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 <button
                   type="button"
                   onClick={() => setDraftNavIcons(DEFAULT_NAV_ICONS)}
-                  className="min-h-[38px] px-4 rounded-full border border-[#0f6b4f]/20 text-xs font-semibold hover:bg-[#0f6b4f]/8"
+                  className="min-h-[38px] px-4 rounded-full bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/65 dark:border-white/15 text-xs font-semibold text-[#1C1B1C] dark:text-[#E6E1E2] hover:border-[#6C1530]/45 inline-flex items-center gap-1.5"
                 >
-                  {lang === 'ar' ? 'استعادة الافتراضي للجميع' : 'Reset All Default'}
+                  <span className="material-symbols-outlined text-[15px]" aria-hidden="true">restart_alt</span>
+                  <span>{lang === 'ar' ? 'استعادة الافتراضي للجميع' : 'Reset All Default'}</span>
                 </button>
               </div>
 
               {navIconsNotice && (
                 <div
-                  className={`rounded-xl px-4 py-2.5 text-xs font-semibold border ${
+                  className={`rounded-2xl px-4 py-3 text-xs font-semibold border ${
                     navIconsNotice.type === 'ok'
-                      ? 'bg-[#0f6b4f]/12 border-[#0f6b4f]/30 text-[#0f6b4f] dark:text-[#34d399]'
-                      : 'bg-red-500/10 border-red-500/30 text-red-600 dark:text-red-300'
+                      ? 'bg-[#AEEEEB]/55 dark:bg-[#00504E]/45 border-[#276866]/35 dark:border-[#93D2CF]/35 text-[#2E6E6C] dark:text-[#93D2CF]'
+                      : 'bg-[#FFDAD6]/80 dark:bg-[#93000A]/35 border-[#BA1A1A]/35 text-[#93000A] dark:text-[#FFB4AB]'
                   }`}
                 >
                   {navIconsNotice.text}
@@ -2798,10 +2928,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   return (
                     <div
                       key={item.key}
-                      className="rounded-2xl border border-[#0f6b4f]/15 bg-[#f7f3ea]/70 dark:bg-[#0b1411]/70 p-4 space-y-3"
+                      className="rounded-2xl border border-[#DBC0C3]/55 dark:border-white/12 bg-[#F7F2F3] dark:bg-[#201F20] p-4 space-y-3"
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <p className="text-xs font-bold truncate">{lang === 'ar' ? item.labelAr : item.labelEn}</p>
+                        <p className="text-xs font-bold text-[#1C1B1C] dark:text-[#E6E1E2] truncate">
+                          {lang === 'ar' ? item.labelAr : item.labelEn}
+                        </p>
                         <div className="flex items-center gap-2 shrink-0">
                           <button
                             type="button"
@@ -2811,11 +2943,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                 [item.key]: ICON_HIDDEN_VALUE,
                               }))
                             }
-                            className={`text-[11px] font-semibold flex items-center gap-1 ${
-                              isHidden ? 'text-amber-600 dark:text-amber-400 underline' : 'text-[#5c6862] hover:text-amber-600'
+                            className={`text-[11px] font-bold flex items-center gap-1 ${
+                              isHidden
+                                ? 'text-[#93000A] dark:text-[#FFB4AB] underline'
+                                : 'text-[#554245] dark:text-[#DBC0C3] hover:text-[#93000A]'
                             }`}
                           >
-                            <EyeOff className="w-3 h-3" />
+                            <span className="material-symbols-outlined text-[14px]" aria-hidden="true">visibility_off</span>
                             <span>{lang === 'ar' ? 'بلا أيقونة' : 'No Icon'}</span>
                           </button>
                           <button
@@ -2826,7 +2960,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                 [item.key]: DEFAULT_NAV_ICONS[item.key] ?? '',
                               }))
                             }
-                            className="text-[11px] font-semibold text-[#5c6862] hover:text-[#0f6b4f]"
+                            className="text-[11px] font-bold text-[#554245] dark:text-[#DBC0C3] hover:text-[#6C1530] dark:hover:text-[#FFB2BF]"
                           >
                             {lang === 'ar' ? 'افتراضي' : 'Default'}
                           </button>
@@ -2834,9 +2968,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       </div>
 
                       <div className="flex items-center gap-3">
-                        <div className="w-14 h-14 rounded-2xl bg-[#fdfaf3] dark:bg-[#13201b] border border-[#c9a44c]/40 p-2 flex items-center justify-center shrink-0 shadow-sm text-center">
+                        <div className="w-14 h-14 rounded-2xl bg-white dark:bg-[#141314] border border-[#DBC0C3]/65 dark:border-white/15 p-2 flex items-center justify-center shrink-0 shadow-xs text-center">
                           {isHidden ? (
-                            <span className="text-[10px] font-bold text-amber-600 dark:text-amber-400 leading-tight">
+                            <span className="text-[10px] font-bold text-[#93000A] dark:text-[#FFB4AB] leading-tight">
                               {lang === 'ar' ? 'مخفية' : 'Hidden'}
                             </span>
                           ) : rawVal ? (
@@ -2847,20 +2981,22 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                               className="w-full h-full object-contain"
                             />
                           ) : item.key === 'appLogo' || item.key === 'assistant' ? (
-                            <span className="text-[10px] text-[#5c6862] leading-tight">
+                            <span className="text-[10px] text-[#554245] dark:text-[#DBC0C3] leading-tight">
                               {lang === 'ar' ? 'افتراضي' : 'Default'}
                             </span>
                           ) : (
                             <CrystalSlotIcon
                               iconKey={item.key}
-                              className="text-[24px] text-[#0f6b4f] dark:text-[#c9a44c]"
+                              className="text-[24px] text-[#6C1530] dark:text-[#FFB2BF]"
                             />
                           )}
                         </div>
 
                         <div className="space-y-2 flex-1 min-w-0">
-                          <label className="min-h-[36px] px-3 rounded-xl border border-[#0f6b4f]/25 text-[11px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer hover:bg-[#0f6b4f]/8">
-                            <Upload className="w-3.5 h-3.5 text-[#0f6b4f] dark:text-[#c9a44c]" />
+                          <label className="min-h-[36px] px-3 rounded-xl bg-white dark:bg-[#141314] border border-[#DBC0C3]/65 dark:border-white/15 text-[11px] font-bold text-[#1C1B1C] dark:text-[#E6E1E2] flex items-center justify-center gap-1.5 cursor-pointer hover:border-[#6C1530]/45">
+                            <span className="material-symbols-outlined text-[15px] text-[#6C1530] dark:text-[#FFB2BF]" aria-hidden="true">
+                              upload
+                            </span>
                             <span className="truncate">{lang === 'ar' ? 'رفع صورة أيقونة' : 'Upload Icon'}</span>
                             <input
                               type="file"
@@ -2881,7 +3017,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         }}
                         dir="ltr"
                         placeholder={lang === 'ar' ? 'https://... أو none للإخفاء' : 'https://... or "none"'}
-                        className="w-full min-h-[36px] px-3 rounded-xl bg-[#f7f3ea] dark:bg-[#0b1411] border border-[#0f6b4f]/20 text-[11px]"
+                        className="w-full min-h-[36px] px-3 rounded-xl bg-white dark:bg-[#141314] border border-[#DBC0C3]/65 dark:border-white/15 text-[11px] text-[#1C1B1C] dark:text-[#E6E1E2] focus:outline-none focus:border-[#6C1530]"
                       />
                     </div>
                   );
@@ -2892,9 +3028,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 type="button"
                 disabled={savingNavIcons}
                 onClick={() => void handleSaveNavIcons()}
-                className="min-h-[46px] px-6 rounded-full bg-[#0f6b4f] text-white text-xs font-bold flex items-center gap-2 hover:bg-[#0a4e39] disabled:opacity-60 transition-colors"
+                className="min-h-[46px] px-6 rounded-full bg-[#6C1530] hover:bg-[#8A2D46] dark:bg-[#FFB2BF] dark:text-[#620C29] text-white text-xs font-bold flex items-center gap-2 disabled:opacity-60 transition-colors shadow-sm"
               >
-                <Check className="w-4 h-4" />
+                <span className="material-symbols-outlined text-[18px]" aria-hidden="true">check_circle</span>
                 <span>
                   {savingNavIcons
                     ? lang === 'ar'
@@ -2908,17 +3044,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </div>
 
             {/* Custom Arbitrary Icons Creator / Editor (customIcons collection) */}
-            <div className="rounded-3xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-6 space-y-5">
+            <div className="rounded-3xl bg-white/85 dark:bg-[#1C1B1C]/86 backdrop-blur-xl border border-white/90 dark:border-white/12 shadow-[0_20px_50px_-12px_rgba(108,21,48,0.12)] dark:shadow-[0_20px_50px_-12px_rgba(0,0,0,0.55)] p-5 sm:p-6 space-y-5">
               <div>
-                <h3 className="text-base font-bold flex items-center gap-2">
-                  <Sparkles className="w-4 h-4 text-[#c9a44c]" />
+                <h3 className="text-base font-bold text-[#1C1B1C] dark:text-[#E6E1E2] flex items-center gap-2">
+                  <span className="material-symbols-outlined text-[20px] text-[#276866] dark:text-[#93D2CF]" aria-hidden="true">
+                    auto_awesome
+                  </span>
                   <span>
                     {lang === 'ar'
                       ? 'إضافة أو تخصيص أيقونة لأي عنصر في التطبيق'
                       : 'Add or Override Icon for Any Element'}
                   </span>
                 </h3>
-                <p className="text-xs text-[#5c6862] dark:text-[#98a69f]">
+                <p className="text-xs text-[#554245] dark:text-[#DBC0C3]">
                   {lang === 'ar'
                     ? 'يمكنك إضافة أيقونة مخصصة أو إخفاء أيقونة («بلا أيقونة») لأي مفتاح عنصر داخل التطبيق (مثل assistant، tasbih، qibla، appLogo...).'
                     : 'Create custom icon overrides or set "none" (no icon) for any target key across the app.'}
@@ -2927,25 +3065,25 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
               {customIconNotice && (
                 <div
-                  className={`rounded-xl px-4 py-2.5 text-xs font-semibold border ${
+                  className={`rounded-2xl px-4 py-3 text-xs font-semibold border ${
                     customIconNotice.type === 'ok'
-                      ? 'bg-[#0f6b4f]/12 border-[#0f6b4f]/30 text-[#0f6b4f] dark:text-[#34d399]'
-                      : 'bg-red-500/10 border-red-500/30 text-red-600 dark:text-red-300'
+                      ? 'bg-[#AEEEEB]/55 dark:bg-[#00504E]/45 border-[#276866]/35 dark:border-[#93D2CF]/35 text-[#2E6E6C] dark:text-[#93D2CF]'
+                      : 'bg-[#FFDAD6]/80 dark:bg-[#93000A]/35 border-[#BA1A1A]/35 text-[#93000A] dark:text-[#FFB4AB]'
                   }`}
                 >
                   {customIconNotice.text}
                 </div>
               )}
 
-              <form onSubmit={(e) => void handleSaveCustomIcon(e)} className="grid grid-cols-1 md:grid-cols-2 gap-3.5 rounded-2xl border border-[#0f6b4f]/15 bg-[#f7f3ea]/65 dark:bg-[#0b1411]/65 p-4">
+              <form onSubmit={(e) => void handleSaveCustomIcon(e)} className="grid grid-cols-1 md:grid-cols-2 gap-3.5 rounded-2xl border border-[#DBC0C3]/55 dark:border-white/12 bg-[#F7F2F3] dark:bg-[#201F20] p-4">
                 <label className="space-y-1 text-xs">
-                  <span className="font-bold block">
+                  <span className="font-bold block text-[#1C1B1C] dark:text-[#E6E1E2]">
                     {lang === 'ar' ? 'اختيار سريع للعنصر المستهدف:' : 'Quick Target Preset:'}
                   </span>
                   <select
                     value={customTargetKey}
                     onChange={(e) => setCustomTargetKey(e.target.value)}
-                    className="w-full min-h-[40px] px-3 rounded-xl bg-white dark:bg-[#13201b] border border-[#0f6b4f]/20 text-xs font-semibold"
+                    className="w-full min-h-[40px] px-3 rounded-xl bg-white dark:bg-[#141314] border border-[#DBC0C3]/65 dark:border-white/15 text-xs font-semibold text-[#1C1B1C] dark:text-[#E6E1E2]"
                   >
                     {[...BUILTIN_APP_ICON_KEYS, 'tasbih'].map((k) => (
                       <option key={k} value={k}>
@@ -2956,7 +3094,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </label>
 
                 <label className="space-y-1 text-xs">
-                  <span className="font-bold block">
+                  <span className="font-bold block text-[#1C1B1C] dark:text-[#E6E1E2]">
                     {lang === 'ar' ? 'مفتاح العنصر (Target Key - يدوي لأي شيء):' : 'Target Key (Custom for anything):'}
                   </span>
                   <input
@@ -2967,24 +3105,28 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     value={customTargetKey}
                     onChange={(e) => setCustomTargetKey(e.target.value)}
                     placeholder="assistant / tasbih / custom_card"
-                    className="w-full min-h-[40px] px-3 rounded-xl bg-white dark:bg-[#13201b] border border-[#0f6b4f]/20 text-xs"
+                    className="w-full min-h-[40px] px-3 rounded-xl bg-white dark:bg-[#141314] border border-[#DBC0C3]/65 dark:border-white/15 text-xs text-[#1C1B1C] dark:text-[#E6E1E2]"
                   />
                 </label>
 
                 <label className="space-y-1 text-xs">
-                  <span className="font-bold block">{lang === 'ar' ? 'الاسم بالعربية' : 'Arabic Label'}</span>
+                  <span className="font-bold block text-[#1C1B1C] dark:text-[#E6E1E2]">
+                    {lang === 'ar' ? 'الاسم بالعربية' : 'Arabic Label'}
+                  </span>
                   <input
                     type="text"
                     maxLength={80}
                     value={customLabelAr}
                     onChange={(e) => setCustomLabelAr(e.target.value)}
                     placeholder={lang === 'ar' ? 'مثال: أيقونة المسبحة' : 'e.g. Tasbih Icon'}
-                    className="w-full min-h-[40px] px-3 rounded-xl bg-white dark:bg-[#13201b] border border-[#0f6b4f]/20 text-xs"
+                    className="w-full min-h-[40px] px-3 rounded-xl bg-white dark:bg-[#141314] border border-[#DBC0C3]/65 dark:border-white/15 text-xs text-[#1C1B1C] dark:text-[#E6E1E2]"
                   />
                 </label>
 
                 <label className="space-y-1 text-xs">
-                  <span className="font-bold block">{lang === 'ar' ? 'الاسم بالإنجليزية' : 'English Label'}</span>
+                  <span className="font-bold block text-[#1C1B1C] dark:text-[#E6E1E2]">
+                    {lang === 'ar' ? 'الاسم بالإنجليزية' : 'English Label'}
+                  </span>
                   <input
                     type="text"
                     maxLength={80}
@@ -2992,14 +3134,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     value={customLabelEn}
                     onChange={(e) => setCustomLabelEn(e.target.value)}
                     placeholder="Tasbih Icon"
-                    className="w-full min-h-[40px] px-3 rounded-xl bg-white dark:bg-[#13201b] border border-[#0f6b4f]/20 text-xs"
+                    className="w-full min-h-[40px] px-3 rounded-xl bg-white dark:bg-[#141314] border border-[#DBC0C3]/65 dark:border-white/15 text-xs text-[#1C1B1C] dark:text-[#E6E1E2]"
                   />
                 </label>
 
                 <div className="md:col-span-2 space-y-2">
                   <div className="flex flex-wrap items-center gap-2">
-                    <label className="min-h-[38px] px-3.5 rounded-xl border border-[#0f6b4f]/25 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer hover:bg-[#0f6b4f]/8 bg-white dark:bg-[#13201b]">
-                      <Upload className="w-3.5 h-3.5 text-[#0f6b4f] dark:text-[#c9a44c]" />
+                    <label className="min-h-[38px] px-3.5 rounded-xl border border-[#DBC0C3]/65 dark:border-white/15 text-xs font-bold text-[#1C1B1C] dark:text-[#E6E1E2] inline-flex items-center gap-1.5 cursor-pointer hover:border-[#6C1530]/45 bg-white dark:bg-[#141314]">
+                      <span className="material-symbols-outlined text-[15px] text-[#6C1530] dark:text-[#FFB2BF]" aria-hidden="true">upload</span>
                       <span>{lang === 'ar' ? 'رفع صورة من الجهاز' : 'Upload Image'}</span>
                       <input
                         type="file"
@@ -3012,13 +3154,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     <button
                       type="button"
                       onClick={() => setCustomIconUrl(ICON_HIDDEN_VALUE)}
-                      className={`min-h-[38px] px-3.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 ${
+                      className={`min-h-[38px] px-3.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 ${
                         customIconUrl.trim().toLowerCase() === ICON_HIDDEN_VALUE
-                          ? 'border-amber-500 bg-amber-500/15 text-amber-700 dark:text-amber-300'
-                          : 'border-[#0f6b4f]/20 hover:bg-amber-500/10'
+                          ? 'border-[#BA1A1A]/40 bg-[#FFDAD6] dark:bg-[#93000A]/45 text-[#93000A] dark:text-[#FFB4AB]'
+                          : 'bg-white dark:bg-[#141314] border-[#DBC0C3]/65 dark:border-white/15 text-[#1C1B1C] dark:text-[#E6E1E2]'
                       }`}
                     >
-                      <EyeOff className="w-3.5 h-3.5" />
+                      <span className="material-symbols-outlined text-[15px]" aria-hidden="true">visibility_off</span>
                       <span>{lang === 'ar' ? 'بلا أيقونة (إخفاء العنصر)' : 'No Icon (none)'}</span>
                     </button>
                   </div>
@@ -3030,7 +3172,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     value={customIconUrl}
                     onChange={(e) => setCustomIconUrl(e.target.value)}
                     placeholder="https://... or /assets/... or none"
-                    className="w-full min-h-[40px] px-3 rounded-xl bg-white dark:bg-[#13201b] border border-[#0f6b4f]/20 text-xs"
+                    className="w-full min-h-[40px] px-3 rounded-xl bg-white dark:bg-[#141314] border border-[#DBC0C3]/65 dark:border-white/15 text-xs text-[#1C1B1C] dark:text-[#E6E1E2]"
                   />
                 </div>
 
@@ -3038,9 +3180,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   <button
                     type="submit"
                     disabled={savingCustomIcon}
-                    className="min-h-[42px] px-5 rounded-full bg-[#0f6b4f] text-white text-xs font-bold inline-flex items-center gap-2 hover:bg-[#0a4e39] disabled:opacity-60"
+                    className="min-h-[42px] px-5 rounded-full bg-[#6C1530] hover:bg-[#8A2D46] dark:bg-[#FFB2BF] dark:text-[#620C29] text-white text-xs font-bold inline-flex items-center gap-2 disabled:opacity-60"
                   >
-                    <Plus className="w-4 h-4 text-[#c9a44c]" />
+                    <span className="material-symbols-outlined text-[17px]" aria-hidden="true">add_circle</span>
                     <span>
                       {savingCustomIcon
                         ? lang === 'ar'
@@ -3065,7 +3207,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         setCustomLabelEn('');
                         setCustomIconUrl('');
                       }}
-                      className="min-h-[42px] px-4 rounded-full border border-[#0f6b4f]/25 text-xs font-semibold"
+                      className="min-h-[42px] px-4 rounded-full bg-white dark:bg-[#141314] border border-[#DBC0C3]/65 dark:border-white/15 text-xs font-semibold"
                     >
                       {lang === 'ar' ? 'إلغاء التعديل' : 'Cancel Edit'}
                     </button>
@@ -3080,12 +3222,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     return (
                       <div
                         key={item.iconId}
-                        className="rounded-2xl border border-[#0f6b4f]/15 bg-[#f7f3ea]/60 dark:bg-[#0b1411]/60 p-3.5 flex items-center justify-between gap-3"
+                        className="rounded-2xl border border-[#DBC0C3]/55 dark:border-white/12 bg-[#F7F2F3] dark:bg-[#201F20] p-3.5 flex items-center justify-between gap-3"
                       >
                         <div className="flex items-center gap-3 min-w-0">
-                          <div className="w-11 h-11 rounded-xl bg-[#fdfaf3] dark:bg-[#13201b] border border-[#c9a44c]/40 p-1.5 flex items-center justify-center shrink-0">
+                          <div className="w-11 h-11 rounded-xl bg-white dark:bg-[#141314] border border-[#DBC0C3]/65 dark:border-white/15 p-1.5 flex items-center justify-center shrink-0">
                             {isHidden ? (
-                              <EyeOff className="w-4 h-4 text-amber-600" />
+                              <span className="material-symbols-outlined text-[18px] text-[#93000A] dark:text-[#FFB4AB]" aria-hidden="true">
+                                visibility_off
+                              </span>
                             ) : (
                               <img
                                 src={item.iconUrl}
@@ -3096,10 +3240,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             )}
                           </div>
                           <div className="min-w-0">
-                            <p className="text-xs font-bold truncate">
+                            <p className="text-xs font-bold text-[#1C1B1C] dark:text-[#E6E1E2] truncate">
                               {lang === 'ar' ? item.labelAr : item.labelEn}
                             </p>
-                            <p className="text-[10px] text-[#5c6862] dark:text-[#98a69f] font-mono truncate">
+                            <p className="text-[10px] text-[#554245] dark:text-[#DBC0C3] font-mono truncate">
                               {item.targetKey} {isHidden ? '· (none)' : ''}
                             </p>
                           </div>
@@ -3115,7 +3259,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                               setCustomLabelEn(item.labelEn);
                               setCustomIconUrl(item.iconUrl);
                             }}
-                            className="px-2.5 py-1.5 rounded-lg border border-[#0f6b4f]/25 text-[11px] font-semibold hover:bg-[#0f6b4f]/10"
+                            className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-[#141314] border border-[#DBC0C3]/65 dark:border-white/15 text-[11px] font-semibold hover:border-[#6C1530]/45"
                           >
                             {lang === 'ar' ? 'تعديل' : 'Edit'}
                           </button>
@@ -3123,9 +3267,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             type="button"
                             onClick={() => void handleDeleteCustomIconItem(item.iconId)}
                             aria-label={lang === 'ar' ? 'حذف' : 'Delete'}
-                            className="p-1.5 rounded-lg border border-red-500/30 text-red-600 dark:text-red-400 hover:bg-red-500/10"
+                            className="w-8 h-8 rounded-lg bg-[#FFDAD6] dark:bg-[#93000A]/45 text-[#93000A] dark:text-[#FFB4AB] hover:opacity-90 flex items-center justify-center"
                           >
-                            <Trash2 className="w-3.5 h-3.5" />
+                            <span className="material-symbols-outlined text-[15px]" aria-hidden="true">delete</span>
                           </button>
                         </div>
                       </div>
@@ -3139,25 +3283,27 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
         {/* TAB: AUTOMATIC PRAYER & READINESS VOICE SYNC */}
         {activeTab === 'prayerSync' && (
-          <div className="rounded-3xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-6 space-y-6">
+          <div className="rounded-3xl bg-white/85 dark:bg-[#1C1B1C]/86 backdrop-blur-xl border border-white/90 dark:border-white/12 shadow-[0_20px_50px_-12px_rgba(108,21,48,0.12)] dark:shadow-[0_20px_50px_-12px_rgba(0,0,0,0.55)] p-5 sm:p-6 space-y-6">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h2 className="text-base font-bold flex items-center gap-2">
-                  <Bell className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c]" />
+                <h2 className="text-base font-bold text-[#1C1B1C] dark:text-[#E6E1E2] flex items-center gap-2">
+                  <span className="material-symbols-outlined text-[20px] text-[#6C1530] dark:text-[#FFB2BF]" aria-hidden="true">
+                    notifications_active
+                  </span>
                   <span>
                     {lang === 'ar'
                       ? 'المزامنة التلقائية لمنبه الصلاة وصوت «تجهزوا للصلاة يا عباد الله»'
                       : 'Automatic Prayer Alert & Spoken Readiness Sync'}
                   </span>
                 </h2>
-                <p className="text-xs text-[#5c6862] dark:text-[#98a69f]">
+                <p className="text-xs text-[#554245] dark:text-[#DBC0C3]">
                   {lang === 'ar'
                     ? 'أي تعديل تحفظه هنا يتزامن تلقائياً وفورياً مع أجهزة جميع المستخدمين ويُعيد جدولة إشعارات الأذان والاستعداد للصلاة.'
                     : 'Changes saved here sync live to all user devices and automatically reschedule prayer & readiness alarms.'}
                 </p>
               </div>
 
-              <span className="px-3.5 py-1.5 rounded-full bg-[#f7f3ea] dark:bg-[#0b1411] border border-[#0f6b4f]/20 text-[11px] font-bold tabular-nums">
+              <span className="px-3.5 py-1.5 rounded-full bg-[#F8DCDF] dark:bg-[#8A2D46]/45 text-[#6C1530] dark:text-[#FFA8B9] text-[11px] font-bold tabular-nums">
                 {lang === 'ar'
                   ? `المراجعة الحالية: #${formatNumber(draftPrayerCfg.configRevision, lang)}`
                   : `Revision #${draftPrayerCfg.configRevision}`}
@@ -3166,10 +3312,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
             {prayerCfgNotice && (
               <div
-                className={`rounded-xl px-4 py-2.5 text-xs font-semibold border ${
+                className={`rounded-2xl px-4 py-3 text-xs font-semibold border ${
                   prayerCfgNotice.type === 'ok'
-                    ? 'bg-[#0f6b4f]/12 border-[#0f6b4f]/30 text-[#0f6b4f] dark:text-[#34d399]'
-                    : 'bg-red-500/10 border-red-500/30 text-red-600 dark:text-red-300'
+                    ? 'bg-[#AEEEEB]/55 dark:bg-[#00504E]/45 border-[#276866]/35 dark:border-[#93D2CF]/35 text-[#2E6E6C] dark:text-[#93D2CF]'
+                    : 'bg-[#FFDAD6]/80 dark:bg-[#93000A]/35 border-[#BA1A1A]/35 text-[#93000A] dark:text-[#FFB4AB]'
                 }`}
               >
                 {prayerCfgNotice.text}
@@ -3178,13 +3324,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
               <div className="lg:col-span-7 space-y-4">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <label className="rounded-2xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/15 p-4 flex items-center justify-between gap-3 cursor-pointer">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  <label className="rounded-2xl bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/55 dark:border-white/12 p-4 flex items-center justify-between gap-3 cursor-pointer">
                     <div className="space-y-0.5">
-                      <p className="text-xs font-bold">
+                      <p className="text-xs font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">
                         {lang === 'ar' ? 'تفعيل المزامنة التلقائية للأجهزة' : 'Auto-Sync All Devices'}
                       </p>
-                      <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f]">
+                      <p className="text-[11px] text-[#554245] dark:text-[#DBC0C3]">
                         {lang === 'ar'
                           ? 'دفع مواعيد الاستعداد والصوت تلقائياً فور فتح التطبيق'
                           : 'Push schedules & sound settings live'}
@@ -3200,16 +3346,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           autoSyncEnabled: e.target.checked,
                         }))
                       }
-                      className="w-5 h-5 accent-[#0f6b4f] shrink-0"
+                      className="w-5 h-5 rounded accent-[#6C1530] dark:accent-[#FFB2BF] shrink-0"
                     />
                   </label>
 
-                  <label className="rounded-2xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/15 p-4 flex items-center justify-between gap-3 cursor-pointer">
+                  <label className="rounded-2xl bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/55 dark:border-white/12 p-4 flex items-center justify-between gap-3 cursor-pointer">
                     <div className="space-y-0.5">
-                      <p className="text-xs font-bold">
+                      <p className="text-xs font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">
                         {lang === 'ar' ? 'تفعيل صوت: تجهزوا للصلاة يا عباد الله' : 'Spoken Readiness Voice Alert'}
                       </p>
-                      <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f]">
+                      <p className="text-[11px] text-[#554245] dark:text-[#DBC0C3]">
                         {lang === 'ar'
                           ? 'ينطق بالنداء البشري عند التذكير قبل الصلاة'
                           : 'Speaks Arabic readiness prompt before prayer'}
@@ -3221,22 +3367,22 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       onChange={(e) =>
                         setDraftPrayerCfg((prev) => ({ ...prev, prepVoiceEnabled: e.target.checked }))
                       }
-                      className="w-5 h-5 accent-[#0f6b4f] shrink-0"
+                      className="w-5 h-5 rounded accent-[#6C1530] dark:accent-[#FFB2BF] shrink-0"
                     />
                   </label>
                 </div>
 
                 {/* Readiness Offsets & Reminders */}
-                <div className="rounded-2xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/15 p-4 space-y-3">
+                <div className="rounded-2xl bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/55 dark:border-white/12 p-4 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <label className="flex items-center gap-2 text-xs font-bold cursor-pointer">
+                    <label className="flex items-center gap-2 text-xs font-bold text-[#1C1B1C] dark:text-[#E6E1E2] cursor-pointer">
                       <input
                         type="checkbox"
                         checked={draftPrayerCfg.prepRemindersEnabled}
                         onChange={(e) =>
                           setDraftPrayerCfg((prev) => ({ ...prev, prepRemindersEnabled: e.target.checked }))
                         }
-                        className="w-4 h-4 accent-[#0f6b4f]"
+                        className="w-4 h-4 rounded accent-[#6C1530] dark:accent-[#FFB2BF]"
                       />
                       <span>{lang === 'ar' ? 'تذكير الاستعداد قبل الصلاة (دقائق)' : 'Pre-Prayer Lead Minutes'}</span>
                     </label>
@@ -3250,15 +3396,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           prepMinutesSecond: 19,
                         }))
                       }
-                      className="px-3 py-1 rounded-full border border-[#0f6b4f]/25 text-[11px] font-bold hover:bg-[#0f6b4f]/10"
+                      className="px-3.5 py-1 rounded-full bg-white dark:bg-[#141314] border border-[#DBC0C3]/65 dark:border-white/15 text-[11px] font-bold text-[#6C1530] dark:text-[#FFB2BF] hover:border-[#6C1530]/45"
                     >
                       {lang === 'ar' ? 'الافتراضي: ٣٠ و ١٩ دقيقة' : 'Preset: 30 & 19 min'}
                     </button>
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    <label className="space-y-1 text-xs">
-                      <span className="font-bold block">{lang === 'ar' ? 'التنبيه الأول (دقيقة)' : 'First Alert (min)'}</span>
+                    <label className="space-y-1.5 text-xs">
+                      <span className="font-bold text-[#554245] dark:text-[#DBC0C3] block">
+                        {lang === 'ar' ? 'التنبيه الأول (دقيقة)' : 'First Alert (min)'}
+                      </span>
                       <input
                         type="number"
                         min={5}
@@ -3270,11 +3418,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             prepMinutesFirst: Math.max(5, Math.min(120, Number(e.target.value) || 30)),
                           }))
                         }
-                        className="w-full min-h-[40px] px-3.5 rounded-xl bg-white dark:bg-[#13201b] border border-[#0f6b4f]/20 text-xs tabular-nums"
+                        className="w-full min-h-[40px] px-3.5 rounded-xl bg-white dark:bg-[#141314] border border-[#DBC0C3]/65 dark:border-white/15 text-xs text-[#1C1B1C] dark:text-[#E6E1E2] tabular-nums focus:outline-none focus:ring-2 focus:ring-[#6C1530]/20"
                       />
                     </label>
-                    <label className="space-y-1 text-xs">
-                      <span className="font-bold block">{lang === 'ar' ? 'التنبيه الثاني (دقيقة)' : 'Second Alert (min)'}</span>
+                    <label className="space-y-1.5 text-xs">
+                      <span className="font-bold text-[#554245] dark:text-[#DBC0C3] block">
+                        {lang === 'ar' ? 'التنبيه الثاني (دقيقة)' : 'Second Alert (min)'}
+                      </span>
                       <input
                         type="number"
                         min={1}
@@ -3286,11 +3436,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             prepMinutesSecond: Math.max(1, Math.min(60, Number(e.target.value) || 19)),
                           }))
                         }
-                        className="w-full min-h-[40px] px-3.5 rounded-xl bg-white dark:bg-[#13201b] border border-[#0f6b4f]/20 text-xs tabular-nums"
+                        className="w-full min-h-[40px] px-3.5 rounded-xl bg-white dark:bg-[#141314] border border-[#DBC0C3]/65 dark:border-white/15 text-xs text-[#1C1B1C] dark:text-[#E6E1E2] tabular-nums focus:outline-none focus:ring-2 focus:ring-[#6C1530]/20"
                       />
                     </label>
-                    <label className="space-y-1 text-xs">
-                      <span className="font-bold block">{lang === 'ar' ? 'صوت الأذان الافتراضي' : 'Default Athan Voice'}</span>
+                    <label className="space-y-1.5 text-xs">
+                      <span className="font-bold text-[#554245] dark:text-[#DBC0C3] block">
+                        {lang === 'ar' ? 'صوت الأذان الافتراضي' : 'Default Athan Voice'}
+                      </span>
                       <select
                         value={draftPrayerCfg.defaultSoundMode}
                         onChange={(e) =>
@@ -3299,7 +3451,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             defaultSoundMode: e.target.value as RemotePrayerSoundMode,
                           }))
                         }
-                        className="w-full min-h-[40px] px-3 rounded-xl bg-white dark:bg-[#13201b] border border-[#0f6b4f]/20 text-xs font-semibold"
+                        className="w-full min-h-[40px] px-3 rounded-xl bg-white dark:bg-[#141314] border border-[#DBC0C3]/65 dark:border-white/15 text-xs font-semibold text-[#1C1B1C] dark:text-[#E6E1E2] focus:outline-none"
                       >
                         {PRAYER_SOUND_OPTIONS.map((opt) => (
                           <option key={opt.id} value={opt.id}>
@@ -3312,9 +3464,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </div>
 
                 {/* Voice Phrase + Audio Test + Custom URL */}
-                <div className="rounded-2xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/15 p-4 space-y-3">
+                <div className="rounded-2xl bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/55 dark:border-white/12 p-4 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-xs font-bold text-[#0f6b4f] dark:text-[#c9a44c]">
+                    <span className="text-xs font-bold text-[#6C1530] dark:text-[#FFB2BF]">
                       {lang === 'ar' ? 'ملف وعبارة منبه الاستعداد البشري' : 'Human Readiness Voice & Phrase'}
                     </span>
                     <button
@@ -3332,9 +3484,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           setTestingPrayerVoice(false);
                         }
                       }}
-                      className="min-h-[34px] px-3.5 rounded-full bg-[#0f6b4f] text-white text-[11px] font-bold inline-flex items-center gap-1.5 hover:bg-[#0a4e39]"
+                      className="min-h-[34px] px-4 rounded-full bg-[#276866] hover:bg-[#1e5351] dark:bg-[#93D2CF] dark:text-[#003736] text-white text-[11px] font-bold inline-flex items-center gap-1.5 whitespace-nowrap"
                     >
-                      <Volume2 className="w-3.5 h-3.5 text-[#c9a44c]" />
+                      <span className="material-symbols-outlined text-[16px]" aria-hidden="true">volume_up</span>
                       <span>
                         {lang === 'ar' ? 'تشغيل ومعاينة الصوت الآن' : 'Preview Spoken Alert'}
                       </span>
@@ -3342,8 +3494,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <label className="space-y-1 text-xs">
-                      <span className="font-bold block">{lang === 'ar' ? 'العبارة المنطوقة والمكتوبة' : 'Spoken Readiness Phrase'}</span>
+                    <label className="space-y-1.5 text-xs">
+                      <span className="font-bold text-[#554245] dark:text-[#DBC0C3] block">
+                        {lang === 'ar' ? 'العبارة المنطوقة والمكتوبة' : 'Spoken Readiness Phrase'}
+                      </span>
                       <input
                         type="text"
                         maxLength={160}
@@ -3351,11 +3505,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         onChange={(e) =>
                           setDraftPrayerCfg((prev) => ({ ...prev, prepVoicePhraseAr: e.target.value }))
                         }
-                        className="w-full min-h-[40px] px-3.5 rounded-xl bg-white dark:bg-[#13201b] border border-[#0f6b4f]/20 text-xs"
+                        className="w-full min-h-[40px] px-3.5 rounded-xl bg-white dark:bg-[#141314] border border-[#DBC0C3]/65 dark:border-white/15 text-xs text-[#1C1B1C] dark:text-[#E6E1E2] focus:outline-none focus:ring-2 focus:ring-[#6C1530]/20"
                       />
                     </label>
-                    <label className="space-y-1 text-xs">
-                      <span className="font-bold block">
+                    <label className="space-y-1.5 text-xs">
+                      <span className="font-bold text-[#554245] dark:text-[#DBC0C3] block">
                         {lang === 'ar' ? 'رابط صوت MP3 مخصص (اختياري HTTPS)' : 'Custom Voice MP3 URL (Optional)'}
                       </span>
                       <input
@@ -3366,14 +3520,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           setDraftPrayerCfg((prev) => ({ ...prev, prepVoiceUrl: e.target.value }))
                         }
                         placeholder={lang === 'ar' ? 'اتركه فارغاً للصوت المدمج تجهزوا للصلاة' : 'Leave blank for built-in voice'}
-                        className="w-full min-h-[40px] px-3.5 rounded-xl bg-white dark:bg-[#13201b] border border-[#0f6b4f]/20 text-xs"
+                        className="w-full min-h-[40px] px-3.5 rounded-xl bg-white dark:bg-[#141314] border border-[#DBC0C3]/65 dark:border-white/15 text-xs text-[#1C1B1C] dark:text-[#E6E1E2] focus:outline-none focus:ring-2 focus:ring-[#6C1530]/20"
                       />
                     </label>
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <label className="space-y-1 text-xs">
-                      <span className="font-bold block">
+                    <label className="space-y-1.5 text-xs">
+                      <span className="font-bold text-[#554245] dark:text-[#DBC0C3] block">
                         {lang === 'ar' ? 'تخصيص دعاء الاستعداد (عربي - اختياري)' : 'Custom Pre-Prayer Dua (AR)'}
                       </span>
                       <input
@@ -3384,11 +3538,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           setDraftPrayerCfg((prev) => ({ ...prev, customPrePrayerDuaAr: e.target.value }))
                         }
                         placeholder={lang === 'ar' ? 'يستخدم دعاء كل صلاة الافتراضي إن ترك فارغاً' : 'Optional override'}
-                        className="w-full min-h-[40px] px-3.5 rounded-xl bg-white dark:bg-[#13201b] border border-[#0f6b4f]/20 text-xs"
+                        className="w-full min-h-[40px] px-3.5 rounded-xl bg-white dark:bg-[#141314] border border-[#DBC0C3]/65 dark:border-white/15 text-xs text-[#1C1B1C] dark:text-[#E6E1E2] focus:outline-none focus:ring-2 focus:ring-[#6C1530]/20"
                       />
                     </label>
-                    <label className="space-y-1 text-xs">
-                      <span className="font-bold block">
+                    <label className="space-y-1.5 text-xs">
+                      <span className="font-bold text-[#554245] dark:text-[#DBC0C3] block">
                         {lang === 'ar' ? 'تخصيص دعاء الاستعداد (إنجليزي - اختياري)' : 'Custom Pre-Prayer Dua (EN)'}
                       </span>
                       <input
@@ -3400,17 +3554,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           setDraftPrayerCfg((prev) => ({ ...prev, customPrePrayerDuaEn: e.target.value }))
                         }
                         placeholder="Optional English Dua override"
-                        className="w-full min-h-[40px] px-3.5 rounded-xl bg-white dark:bg-[#13201b] border border-[#0f6b4f]/20 text-xs"
+                        className="w-full min-h-[40px] px-3.5 rounded-xl bg-white dark:bg-[#141314] border border-[#DBC0C3]/65 dark:border-white/15 text-xs text-[#1C1B1C] dark:text-[#E6E1E2] focus:outline-none focus:ring-2 focus:ring-[#6C1530]/20"
                       />
                     </label>
                   </div>
                 </div>
 
                 {/* Live Broadcast / Announcement in Worship */}
-                <div className="rounded-2xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/15 p-4 space-y-3">
+                <div className="rounded-2xl bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/55 dark:border-white/12 p-4 space-y-3">
                   <label className="flex items-center justify-between gap-2 cursor-pointer">
-                    <div className="flex items-center gap-2 text-xs font-bold">
-                      <Megaphone className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c]" />
+                    <div className="flex items-center gap-2 text-xs font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">
+                      <span className="material-symbols-outlined text-[18px] text-[#6C1530] dark:text-[#FFB2BF]" aria-hidden="true">
+                        campaign
+                      </span>
                       <span>{lang === 'ar' ? 'إظهار توجيه / إعلان صلاة لجميع المصلين' : 'Show Live Prayer Notice Banner'}</span>
                     </div>
                     <input
@@ -3419,7 +3575,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       onChange={(e) =>
                         setDraftPrayerCfg((prev) => ({ ...prev, announcementEnabled: e.target.checked }))
                       }
-                      className="w-5 h-5 accent-[#0f6b4f]"
+                      className="w-5 h-5 rounded accent-[#6C1530] dark:accent-[#FFB2BF]"
                     />
                   </label>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -3431,7 +3587,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         setDraftPrayerCfg((prev) => ({ ...prev, announcementAr: e.target.value }))
                       }
                       placeholder={lang === 'ar' ? 'مثال: لا تنسوا قراءة سورة الكهف والإكثار من الصلاة على النبي ﷺ...' : 'Arabic notice...'}
-                      className="w-full p-3 rounded-xl bg-white dark:bg-[#13201b] border border-[#0f6b4f]/20 text-xs"
+                      className="w-full p-3 rounded-xl bg-white dark:bg-[#141314] border border-[#DBC0C3]/65 dark:border-white/15 text-xs text-[#1C1B1C] dark:text-[#E6E1E2] focus:outline-none focus:ring-2 focus:ring-[#6C1530]/20"
                     />
                     <textarea
                       rows={2}
@@ -3442,7 +3598,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         setDraftPrayerCfg((prev) => ({ ...prev, announcementEn: e.target.value }))
                       }
                       placeholder="English prayer readiness notice..."
-                      className="w-full p-3 rounded-xl bg-white dark:bg-[#13201b] border border-[#0f6b4f]/20 text-xs"
+                      className="w-full p-3 rounded-xl bg-white dark:bg-[#141314] border border-[#DBC0C3]/65 dark:border-white/15 text-xs text-[#1C1B1C] dark:text-[#E6E1E2] focus:outline-none focus:ring-2 focus:ring-[#6C1530]/20"
                     />
                   </div>
                 </div>
@@ -3452,9 +3608,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     type="button"
                     disabled={savingPrayerCfg}
                     onClick={() => void handleSavePrayerConfig()}
-                    className="min-h-[46px] px-6 rounded-full bg-[#0f6b4f] text-white text-xs font-bold inline-flex items-center gap-2 hover:bg-[#0a4e39] disabled:opacity-60 shadow-sm"
+                    className="min-h-[46px] px-6 rounded-full bg-[#6C1530] hover:bg-[#8A2D46] dark:bg-[#FFB2BF] dark:hover:bg-[#FFA8B9] text-white dark:text-[#620C29] text-xs font-bold inline-flex items-center gap-2 disabled:opacity-60 shadow-sm transition-colors"
                   >
-                    <Check className="w-4 h-4 text-[#c9a44c]" />
+                    <span className="material-symbols-outlined text-[18px]" aria-hidden="true">sync</span>
                     <span>
                       {savingPrayerCfg
                         ? lang === 'ar'
@@ -3469,9 +3625,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   <button
                     type="button"
                     onClick={() => setDraftPrayerCfg(DEFAULT_PRAYER_REMOTE_CONFIG)}
-                    className="min-h-[46px] px-4 rounded-full border border-[#0f6b4f]/25 text-xs font-bold inline-flex items-center gap-1.5 hover:bg-[#0f6b4f]/10"
+                    className="min-h-[46px] px-5 rounded-full bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/65 dark:border-white/15 text-xs font-bold text-[#1C1B1C] dark:text-[#E6E1E2] inline-flex items-center gap-1.5 hover:border-[#6C1530]/40"
                   >
-                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span className="material-symbols-outlined text-[16px]" aria-hidden="true">restart_alt</span>
                     <span>{lang === 'ar' ? 'استعادة الافتراضي' : 'Reset Default'}</span>
                   </button>
                 </div>
@@ -3479,18 +3635,26 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
               {/* Live Prayer Alert Preview */}
               <div className="lg:col-span-5 space-y-3">
-                <p className="text-xs font-bold">
+                <p className="text-xs font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">
                   {lang === 'ar' ? 'معاينة الإشعار وتنبيه الاستعداد على أجهزة المستخدمين:' : 'Live User Device Alert Preview:'}
                 </p>
-                <div className="rounded-3xl bg-[#0b1411]/90 p-5 border border-[#c9a44c]/40 space-y-3">
-                  <div className="rounded-2xl bg-[#fdfaf3] dark:bg-[#13201b] border border-[#c9a44c]/55 p-4 space-y-2 shadow-lg">
+                <div className="rounded-3xl bg-[#1C1B1C] dark:bg-[#0E0D0E] p-5 border border-[#6C1530]/30 dark:border-white/15 space-y-3 shadow-lg">
+                  <div className="rounded-2xl bg-white/95 dark:bg-[#201F20] border border-[#F8DCDF]/80 dark:border-white/12 p-4 space-y-2.5 shadow-md">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-bold text-[#0f6b4f] dark:text-[#c9a44c]">
-                        🕌 {lang === 'ar' ? 'اقتربت الصلاة — باقي ' : 'Prayer Approaching — '}
-                        {formatNumber(draftPrayerCfg.prepMinutesFirst, lang)}{' '}
-                        {lang === 'ar' ? 'دقيقة على صلاة الظهر' : 'min left'}
-                      </span>
-                      <span className="px-2 py-0.5 rounded-full bg-[#0f6b4f]/12 text-[#0f6b4f] dark:text-[#34d399] text-[10px] font-bold">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <img
+                          src={nourLogoImg}
+                          alt="نور"
+                          referrerPolicy="no-referrer"
+                          className="w-6 h-6 rounded-full object-contain bg-white dark:bg-[#2A2829] p-0.5 shrink-0"
+                        />
+                        <span className="text-[11px] font-bold text-[#6C1530] dark:text-[#FFB2BF] truncate">
+                          {lang === 'ar' ? 'اقتربت الصلاة — باقي ' : 'Prayer Approaching — '}
+                          {formatNumber(draftPrayerCfg.prepMinutesFirst, lang)}{' '}
+                          {lang === 'ar' ? 'دقيقة على صلاة الظهر' : 'min left'}
+                        </span>
+                      </div>
+                      <span className="px-2.5 py-0.5 rounded-full bg-[#AEEEEB] dark:bg-[#00504E] text-[#2E6E6C] dark:text-[#93D2CF] text-[10px] font-bold shrink-0">
                         {draftPrayerCfg.prepVoiceEnabled
                           ? lang === 'ar'
                             ? 'صوت بشري'
@@ -3500,10 +3664,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           : 'Silent'}
                       </span>
                     </div>
-                    <p className="text-xs font-bold text-[#17211d] dark:text-[#ede7da]">
-                      🔊 {draftPrayerCfg.prepVoicePhraseAr || 'تجهزوا للصلاة يا عباد الله'}
+                    <p className="text-xs font-bold text-[#1C1B1C] dark:text-[#E6E1E2] flex items-center gap-1.5">
+                      <span className="material-symbols-outlined text-[16px] text-[#276866] dark:text-[#93D2CF]" aria-hidden="true">
+                        record_voice_over
+                      </span>
+                      <span>{draftPrayerCfg.prepVoicePhraseAr || 'تجهزوا للصلاة يا عباد الله'}</span>
                     </p>
-                    <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f] leading-relaxed">
+                    <p className="text-[11px] text-[#554245] dark:text-[#DBC0C3] leading-relaxed">
                       {lang === 'ar'
                         ? `الدعاء: «${draftPrayerCfg.customPrePrayerDuaAr || 'اللهم أعنّي على ذكرك وشكرك وحسن عبادتك'}»`
                         : `Dua: "${draftPrayerCfg.customPrePrayerDuaEn || 'O Allah, help me remember You and worship You well.'}"`}
@@ -3512,11 +3679,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
                   {draftPrayerCfg.announcementEnabled &&
                     (draftPrayerCfg.announcementAr.trim() || draftPrayerCfg.announcementEn.trim()) && (
-                      <div className="rounded-2xl bg-[#c9a44c]/18 border border-[#c9a44c]/50 p-3.5 text-xs text-[#f7f3ea] space-y-1">
-                        <p className="font-bold text-[#c9a44c]">
+                      <div className="rounded-2xl bg-[#6C1530]/25 border border-[#FFB2BF]/35 p-3.5 text-xs text-white space-y-1">
+                        <p className="font-bold text-[#FFB2BF]">
                           {lang === 'ar' ? 'توجيه وتنبيه الصلاة' : 'Prayer Readiness Notice'}
                         </p>
-                        <p className="leading-relaxed">
+                        <p className="leading-relaxed text-white/90">
                           {lang === 'ar'
                             ? draftPrayerCfg.announcementAr || draftPrayerCfg.announcementEn
                             : draftPrayerCfg.announcementEn || draftPrayerCfg.announcementAr}
@@ -3531,38 +3698,41 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
         {/* TAB: APP UPDATES & RELEASED VERSIONS REGISTRY */}
         {activeTab === 'updates' && (
-          <div className="space-y-6">
-            <div className="rounded-3xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-6 space-y-6">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h2 className="text-base font-bold flex items-center gap-2">
-                    <Rocket className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c]" />
-                    <span>
+          <div className="space-y-5">
+            {/* Mode Selector & Quick Tools Card */}
+            <div className="rounded-3xl bg-white/85 dark:bg-[#1C1B1C]/86 backdrop-blur-xl border border-white/90 dark:border-white/12 shadow-[0_20px_50px_-12px_rgba(108,21,48,0.12)] dark:shadow-[0_20px_50px_-12px_rgba(0,0,0,0.55)] p-5 sm:p-6 space-y-5">
+              <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+                <div className="flex items-start gap-3 min-w-0">
+                  <span className="w-10 h-10 rounded-xl bg-[#F8DCDF] dark:bg-[#8A2D46]/45 text-[#6C1530] dark:text-[#FFA8B9] inline-flex items-center justify-center shrink-0">
+                    <span className="material-symbols-outlined text-[20px]" aria-hidden="true">rocket_launch</span>
+                  </span>
+                  <div className="min-w-0 space-y-0.5">
+                    <h2 className="text-base font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">
                       {lang === 'ar'
                         ? 'إدارة التحديثات والنسخ الصادرة للتطبيق'
                         : 'App Updates & Released Versions Manager'}
-                    </span>
-                  </h2>
-                  <p className="text-xs text-[#5c6862] dark:text-[#98a69f]">
-                    {lang === 'ar'
-                      ? 'أصدر نسخاً جديدة، أرسل إشعار تحديث اختياري أو إجباري، وزامن النسخ الصادرة مع صفحة التحميل تلقائياً.'
-                      : 'Publish releases, send optional or mandatory updates, and manage the version history.'}
-                  </p>
+                    </h2>
+                    <p className="text-xs text-[#554245] dark:text-[#DBC0C3]">
+                      {lang === 'ar'
+                        ? 'أصدر نسخاً جديدة، أرسل إشعار تحديث اختياري أو إجباري، وزامن النسخ الصادرة مع صفحة التحميل تلقائياً.'
+                        : 'Publish releases, send optional or mandatory updates, and manage the version history.'}
+                    </p>
+                  </div>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="px-3.5 py-1.5 rounded-full bg-[#f7f3ea] dark:bg-[#0b1411] border border-[#0f6b4f]/20 text-[11px] font-bold tabular-nums">
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <span className="px-3.5 py-1 rounded-full bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/60 dark:border-white/12 text-xs font-bold tabular-nums text-[#1C1B1C] dark:text-[#E6E1E2]">
                     {lang === 'ar'
-                      ? `النسخة المبنية حالياً: v${CURRENT_APP_VERSION} (بناء ${formatNumber(CURRENT_BUILD_NUMBER, lang)})`
-                      : `Current Build: v${CURRENT_APP_VERSION} (B${CURRENT_BUILD_NUMBER})`}
+                      ? `المبنية: v${CURRENT_APP_VERSION} (بناء ${formatNumber(CURRENT_BUILD_NUMBER, lang)})`
+                      : `Build: v${CURRENT_APP_VERSION} (B${CURRENT_BUILD_NUMBER})`}
                   </span>
                   <span
-                    className={`px-3.5 py-1.5 rounded-full text-[11px] font-bold border ${
+                    className={`px-3.5 py-1 rounded-full text-xs font-bold ${
                       currentAppUpdate.enabled && currentAppUpdate.forceUpdate
-                        ? 'bg-amber-500/15 border-amber-500/35 text-amber-700 dark:text-amber-300'
+                        ? 'bg-[#FFDAD6] dark:bg-[#93000A]/45 text-[#93000A] dark:text-[#FFB4AB]'
                         : currentAppUpdate.enabled
-                        ? 'bg-sky-500/15 border-sky-500/35 text-sky-700 dark:text-sky-300'
-                        : 'bg-[#0f6b4f]/12 border-[#0f6b4f]/30 text-[#0f6b4f] dark:text-[#34d399]'
+                        ? 'bg-[#AEEEEB] dark:bg-[#00504E] text-[#2E6E6C] dark:text-[#93D2CF]'
+                        : 'bg-[#AEEEEB]/75 dark:bg-[#00504E]/75 text-[#2E6E6C] dark:text-[#93D2CF]'
                     }`}
                   >
                     {currentAppUpdate.enabled && currentAppUpdate.forceUpdate
@@ -3571,589 +3741,584 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         : 'Force Update Active'
                       : currentAppUpdate.enabled
                       ? lang === 'ar'
-                        ? 'إشعار تحديث اختياري مفعّل'
+                        ? 'إشعار اختياري مفعّل'
                         : 'Optional Banner Active'
                       : lang === 'ar'
-                      ? 'التحديث التلقائي متوقف'
-                      : 'Inactive'}
+                      ? 'التلقائي متوقف'
+                      : 'Auto Inactive'}
                   </span>
                 </div>
               </div>
 
               {updateNotice && (
                 <div
-                  className={`rounded-xl px-4 py-2.5 text-xs font-semibold border ${
+                  className={`rounded-2xl px-4 py-3 text-xs font-semibold border ${
                     updateNotice.type === 'ok'
-                      ? 'bg-[#0f6b4f]/12 border-[#0f6b4f]/30 text-[#0f6b4f] dark:text-[#34d399]'
-                      : 'bg-red-500/10 border-red-500/30 text-red-600 dark:text-red-300'
+                      ? 'bg-[#AEEEEB]/55 dark:bg-[#00504E]/45 border-[#276866]/35 dark:border-[#93D2CF]/35 text-[#2E6E6C] dark:text-[#93D2CF]'
+                      : 'bg-[#FFDAD6]/80 dark:bg-[#93000A]/35 border-[#BA1A1A]/35 text-[#93000A] dark:text-[#FFB4AB]'
                   }`}
                 >
                   {updateNotice.text}
                 </div>
               )}
 
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-                <div className="lg:col-span-7 space-y-4">
-                  {/* 3-Mode Rollout Mode Selector */}
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                    {[
-                      {
-                        id: 'off' as const,
-                        titleAr: 'إيقاف التنبيه',
-                        titleEn: 'Disabled',
-                        descAr: 'لا تظهر تنبيهات تحديث',
-                        descEn: 'No update prompt',
-                        active: !draftUpdate.enabled,
-                        onSelect: () => setDraftUpdate((p) => ({ ...p, enabled: false, forceUpdate: false })),
-                      },
-                      {
-                        id: 'optional' as const,
-                        titleAr: 'تحديث اختياري انسيابي',
-                        titleEn: 'Optional Banner',
-                        descAr: 'شريط أنيق مع زر تحديث وتخطي',
-                        descEn: 'Dismissible in-app banner',
-                        active: draftUpdate.enabled && !draftUpdate.forceUpdate,
-                        onSelect: () => setDraftUpdate((p) => ({ ...p, enabled: true, forceUpdate: false })),
-                      },
-                      {
-                        id: 'force' as const,
-                        titleAr: 'تحديث إجباري (حجب)',
-                        titleEn: 'Force Update',
-                        descAr: 'يمنع متابعة النسخ القديمة',
-                        descEn: 'Blocks older builds',
-                        active: draftUpdate.enabled && draftUpdate.forceUpdate,
-                        onSelect: () => setDraftUpdate((p) => ({ ...p, enabled: true, forceUpdate: true })),
-                      },
-                    ].map((opt) => (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={opt.onSelect}
-                        className={`p-3 rounded-2xl border text-start space-y-0.5 transition-colors ${
-                          opt.active
-                            ? 'bg-[#0f6b4f] text-white border-[#0f6b4f] shadow-sm'
-                            : 'bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border-[#0f6b4f]/20 hover:border-[#0f6b4f]/45'
-                        }`}
-                      >
-                        <p className="text-xs font-bold">{lang === 'ar' ? opt.titleAr : opt.titleEn}</p>
-                        <p className="text-[10px] opacity-80">{lang === 'ar' ? opt.descAr : opt.descEn}</p>
-                      </button>
-                    ))}
-                  </div>
-
-                  {/* Quick Auto-Sync & Version Bump Toolbar */}
-                  <div className="rounded-2xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/15 p-3.5 flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-xs font-bold">
-                      {lang === 'ar' ? 'أدوات الإصدار السريعة:' : 'Quick Version Tools:'}
+              {/* 3-Mode Rollout Mode Selector */}
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                {[
+                  {
+                    id: 'off' as const,
+                    titleAr: 'إيقاف التنبيه',
+                    titleEn: 'Disabled',
+                    descAr: 'لا تظهر تنبيهات تحديث',
+                    descEn: 'No update prompt',
+                    active: !draftUpdate.enabled,
+                    onSelect: () => setDraftUpdate((p) => ({ ...p, enabled: false, forceUpdate: false })),
+                  },
+                  {
+                    id: 'optional' as const,
+                    titleAr: 'تحديث اختياري انسيابي',
+                    titleEn: 'Optional Banner',
+                    descAr: 'شريط أنيق مع زر تحديث وتخطي',
+                    descEn: 'Dismissible in-app banner',
+                    active: draftUpdate.enabled && !draftUpdate.forceUpdate,
+                    onSelect: () => setDraftUpdate((p) => ({ ...p, enabled: true, forceUpdate: false })),
+                  },
+                  {
+                    id: 'force' as const,
+                    titleAr: 'تحديث إجباري (حجب)',
+                    titleEn: 'Force Update',
+                    descAr: 'يمنع متابعة النسخ القديمة',
+                    descEn: 'Blocks older builds',
+                    active: draftUpdate.enabled && draftUpdate.forceUpdate,
+                    onSelect: () => setDraftUpdate((p) => ({ ...p, enabled: true, forceUpdate: true })),
+                  },
+                ].map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={opt.onSelect}
+                    className={`p-4 rounded-2xl text-start flex flex-col gap-0.5 transition-colors ${
+                      opt.active
+                        ? 'bg-[#276866] dark:bg-[#93D2CF] text-white dark:text-[#003736] shadow-sm'
+                        : 'bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/60 dark:border-white/12 text-[#1C1B1C] dark:text-[#E6E1E2] hover:border-[#6C1530]/40'
+                    }`}
+                  >
+                    <span className="text-sm font-bold">{lang === 'ar' ? opt.titleAr : opt.titleEn}</span>
+                    <span className={`text-xs ${opt.active ? 'opacity-90' : 'text-[#554245] dark:text-[#DBC0C3]'}`}>
+                      {lang === 'ar' ? opt.descAr : opt.descEn}
                     </span>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={handleSyncDraftUpdateFromDownload}
-                        className="px-3 py-1.5 rounded-full bg-[#0f6b4f]/12 border border-[#0f6b4f]/30 text-[11px] font-bold text-[#0f6b4f] dark:text-[#34d399] hover:bg-[#0f6b4f]/20"
-                      >
-                        {lang === 'ar' ? 'مزامنة من ملف APK المنشور' : 'Sync from APK Tab'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setDraftUpdate((p) => ({
-                            ...p,
-                            latestVersion: bumpVersionString(p.latestVersion || CURRENT_APP_VERSION, 'patch'),
-                          }))
-                        }
-                        className="px-3 py-1.5 rounded-full border border-[#0f6b4f]/20 bg-white/80 dark:bg-[#13201b] text-[11px] font-bold hover:border-[#0f6b4f]"
-                      >
-                        +Patch
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setDraftUpdate((p) => ({
-                            ...p,
-                            latestVersion: bumpVersionString(p.latestVersion || CURRENT_APP_VERSION, 'minor'),
-                          }))
-                        }
-                        className="px-3 py-1.5 rounded-full border border-[#0f6b4f]/20 bg-white/80 dark:bg-[#13201b] text-[11px] font-bold hover:border-[#0f6b4f]"
-                      >
-                        +Minor
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setDraftUpdate((p) => ({
-                            ...p,
-                            updateUrl: 'https://nouralqran.vercel.app/download',
-                          }))
-                        }
-                        className="px-3 py-1.5 rounded-full border border-[#c9a44c]/45 bg-[#c9a44c]/12 text-[11px] font-bold text-[#0f6b4f] dark:text-[#e6c773]"
-                      >
-                        {lang === 'ar' ? 'توجيه لصفحة /download' : 'Use /download URL'}
-                      </button>
-                    </div>
-                  </div>
+                  </button>
+                ))}
+              </div>
 
-                  {/* Live Detected App Versions from Users */}
-                  <div className="rounded-2xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/15 p-3.5 space-y-2.5">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-xs font-bold">
-                        {lang === 'ar'
-                          ? 'النسخ المرصودة فعلياً لدى المستخدمين:'
-                          : 'Live Detected App Versions from Users:'}
-                      </span>
-                      <span className="text-[11px] text-[#5c6862] dark:text-[#98a69f]">
-                        {lang === 'ar'
-                          ? `من آخر ${formatNumber(visits.length, lang)} زيارة`
-                          : `From last ${visits.length} visits`}
-                      </span>
-                    </div>
+              {/* Quick Auto-Sync & Version Bump Toolbar */}
+              <div className="p-4 rounded-2xl bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/50 dark:border-white/10 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+                <span className="text-xs font-bold text-[#554245] dark:text-[#DBC0C3]">
+                  {lang === 'ar' ? 'أدوات الإصدار السريعة:' : 'Quick Version Tools:'}
+                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleSyncDraftUpdateFromDownload}
+                    className="px-3.5 py-1.5 rounded-full bg-[#AEEEEB] dark:bg-[#00504E] text-[#2E6E6C] dark:text-[#93D2CF] text-xs font-bold hover:opacity-90 transition-opacity"
+                  >
+                    {lang === 'ar' ? 'مزامنة من APK المنشور' : 'Sync from APK Tab'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setDraftUpdate((p) => ({
+                        ...p,
+                        latestVersion: bumpVersionString(p.latestVersion || CURRENT_APP_VERSION, 'patch'),
+                      }))
+                    }
+                    className="px-3 py-1.5 rounded-full bg-white dark:bg-[#141314] border border-[#DBC0C3]/60 dark:border-white/15 font-mono text-xs font-bold text-[#1C1B1C] dark:text-[#E6E1E2] hover:border-[#6C1530]/45"
+                  >
+                    Patch+
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setDraftUpdate((p) => ({
+                        ...p,
+                        latestVersion: bumpVersionString(p.latestVersion || CURRENT_APP_VERSION, 'minor'),
+                      }))
+                    }
+                    className="px-3 py-1.5 rounded-full bg-white dark:bg-[#141314] border border-[#DBC0C3]/60 dark:border-white/15 font-mono text-xs font-bold text-[#1C1B1C] dark:text-[#E6E1E2] hover:border-[#6C1530]/45"
+                  >
+                    Minor+
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setDraftUpdate((p) => ({
+                        ...p,
+                        updateUrl: 'https://nouralqran.vercel.app/download',
+                      }))
+                    }
+                    className="px-3.5 py-1.5 rounded-full bg-[#F8DCDF] dark:bg-[#8A2D46]/45 text-xs font-bold text-[#6C1530] dark:text-[#FFA8B9] hover:opacity-90"
+                  >
+                    {lang === 'ar' ? 'توجيه لصفحة /download' : 'Use /download URL'}
+                  </button>
+                </div>
+              </div>
+            </div>
 
-                    {versionStats.detected.length === 0 && versionStats.legacyCount === 0 ? (
-                      <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f]">
-                        {lang === 'ar'
-                          ? 'لم تُسجَّل زيارات برقم الإصدار بعد؛ ستظهر هنا تلقائياً عند دخول المستخدمين.'
-                          : 'No version-tagged visits recorded yet; active versions will appear here automatically.'}
-                      </p>
-                    ) : (
-                      <div className="space-y-2">
-                        {versionStats.detected.map((ver) => {
-                          const totalTracked = Math.max(1, visits.length);
-                          const sharePct = Math.max(4, Math.round((ver.count / totalTracked) * 100));
-                          const blockThisAndOlderMinVer =
-                            compareSemver(ver.version, CURRENT_APP_VERSION) === 0
-                              ? CURRENT_APP_VERSION
-                              : bumpVersionString(ver.version, 'patch');
-                          const blockThisAndOlderMinBuild =
-                            compareSemver(ver.version, CURRENT_APP_VERSION) === 0
-                              ? ver.buildNumber + 1
-                              : Math.max(1, ver.buildNumber);
+            {/* Release Form & Detected Versions + Live Preview Grid */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
+              {/* Left Card: Release Form */}
+              <div className="rounded-3xl bg-white/85 dark:bg-[#1C1B1C]/86 backdrop-blur-xl border border-white/90 dark:border-white/12 shadow-[0_20px_50px_-12px_rgba(108,21,48,0.12)] dark:shadow-[0_20px_50px_-12px_rgba(0,0,0,0.55)] p-5 sm:p-6 space-y-4">
+                <h2 className="text-base font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">
+                  {lang === 'ar' ? 'تفاصيل الإصدار الجديد' : 'New Release Details'}
+                </h2>
 
-                          return (
-                            <div
-                              key={ver.key}
-                              className="rounded-xl bg-white/75 dark:bg-[#13201b] border border-[#0f6b4f]/15 px-3 py-2 space-y-1.5"
-                            >
-                              <div className="flex flex-wrap items-center justify-between gap-2">
-                                <div className="flex flex-wrap items-center gap-2 text-xs">
-                                  <span className="font-bold tabular-nums">
-                                    v{ver.version} ·{' '}
-                                    {lang === 'ar'
-                                      ? `بناء ${formatNumber(ver.buildNumber, lang)}`
-                                      : `B${ver.buildNumber}`}
-                                  </span>
-                                  <span
-                                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
-                                      ver.isOlder
-                                        ? 'bg-amber-500/15 border-amber-500/35 text-amber-700 dark:text-amber-300'
-                                        : ver.isCurrent
-                                        ? 'bg-[#0f6b4f]/12 border-[#0f6b4f]/30 text-[#0f6b4f] dark:text-[#34d399]'
-                                        : 'bg-sky-500/12 border-sky-500/30 text-sky-700 dark:text-sky-300'
-                                    }`}
-                                  >
-                                    {ver.isOlder
-                                      ? lang === 'ar'
-                                        ? 'أقدم من الحالية'
-                                        : 'Older'
-                                      : ver.isCurrent
-                                      ? lang === 'ar'
-                                        ? 'الحالية'
-                                        : 'Current'
-                                      : lang === 'ar'
-                                      ? 'أحدث'
-                                      : 'Newer'}
-                                  </span>
-                                  <span className="text-[11px] text-[#5c6862] dark:text-[#98a69f] tabular-nums">
-                                    {lang === 'ar'
-                                      ? `${formatNumber(ver.count, lang)} زيارة (${formatNumber(sharePct, lang)}%)`
-                                      : `${ver.count} visits (${sharePct}%)`}
-                                  </span>
-                                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <label className="space-y-1.5 text-xs">
+                    <span className="font-bold text-[#1C1B1C] dark:text-[#E6E1E2] block">
+                      {lang === 'ar' ? 'أحدث إصدار متاح' : 'Latest Version'}
+                    </span>
+                    <input
+                      type="text"
+                      value={draftUpdate.latestVersion}
+                      onChange={(e) =>
+                        setDraftUpdate((prev) => ({ ...prev, latestVersion: e.target.value }))
+                      }
+                      placeholder={CURRENT_APP_VERSION}
+                      dir="ltr"
+                      className="w-full min-h-[40px] px-3.5 rounded-xl bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/60 dark:border-white/12 font-mono text-xs text-[#1C1B1C] dark:text-[#E6E1E2] focus:outline-none focus:ring-2 focus:ring-[#6C1530]/25"
+                    />
+                  </label>
 
-                                <div className="flex flex-wrap items-center gap-1.5">
-                                  {ver.isOlder && (
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        setDraftUpdate((prev) => ({
-                                          ...prev,
-                                          minVersion: blockThisAndOlderMinVer,
-                                          minBuildNumber: blockThisAndOlderMinBuild,
-                                          latestVersion: CURRENT_APP_VERSION,
-                                        }))
-                                      }
-                                      className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-500/15 border border-amber-500/40 text-amber-800 dark:text-amber-300 hover:bg-amber-500/25"
-                                    >
-                                      {lang === 'ar' ? 'حجب هذه وما قبلها' : 'Block this & older'}
-                                    </button>
-                                  )}
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      setDraftUpdate((prev) => ({
-                                        ...prev,
-                                        minVersion: ver.version,
-                                        minBuildNumber: ver.buildNumber,
-                                        latestVersion: CURRENT_APP_VERSION,
-                                      }))
-                                    }
-                                    className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-[#0f6b4f]/10 border border-[#0f6b4f]/30 text-[#0f6b4f] dark:text-[#34d399] hover:bg-[#0f6b4f]/20"
-                                  >
-                                    {lang === 'ar' ? 'حجب الأقدم منها فقط' : 'Block strictly older'}
-                                  </button>
-                                </div>
-                              </div>
-                              <div className="w-full h-1.5 rounded-full bg-[#0f6b4f]/10 overflow-hidden">
-                                <div
-                                  className="h-full bg-[#0f6b4f] dark:bg-[#c9a44c] rounded-full"
-                                  style={{ width: `${sharePct}%` }}
-                                />
-                              </div>
-                            </div>
-                          );
-                        })}
+                  <label className="space-y-1.5 text-xs">
+                    <span className="font-bold text-[#1C1B1C] dark:text-[#E6E1E2] block">
+                      {lang === 'ar' ? 'أقل إصدار مسموح' : 'Min Version'}
+                    </span>
+                    <input
+                      type="text"
+                      value={draftUpdate.minVersion}
+                      onChange={(e) =>
+                        setDraftUpdate((prev) => ({ ...prev, minVersion: e.target.value }))
+                      }
+                      placeholder={CURRENT_APP_VERSION}
+                      dir="ltr"
+                      className="w-full min-h-[40px] px-3.5 rounded-xl bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/60 dark:border-white/12 font-mono text-xs text-[#1C1B1C] dark:text-[#E6E1E2] focus:outline-none focus:ring-2 focus:ring-[#6C1530]/25"
+                    />
+                  </label>
 
-                        {versionStats.legacyCount > 0 && (
-                          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-amber-500/8 border border-amber-500/25 px-3 py-2">
-                            <div className="flex flex-wrap items-center gap-2 text-xs">
-                              <span className="font-bold text-amber-800 dark:text-amber-300">
-                                {lang === 'ar'
-                                  ? 'نسخ قديمة سابقة (بدون رقم إصدار مسجّل)'
-                                  : 'Legacy Builds (No version telemetry)'}
-                              </span>
-                              <span className="text-[11px] text-[#5c6862] dark:text-[#98a69f] tabular-nums">
-                                {lang === 'ar'
-                                  ? `${formatNumber(versionStats.legacyCount, lang)} زيارة`
-                                  : `${versionStats.legacyCount} visits`}
-                              </span>
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setDraftUpdate((prev) => ({
-                                  ...prev,
-                                  minVersion: CURRENT_APP_VERSION,
-                                  minBuildNumber: CURRENT_BUILD_NUMBER,
-                                  latestVersion: CURRENT_APP_VERSION,
-                                }))
-                              }
-                              className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-[#0f6b4f] text-white hover:bg-[#0a4e39]"
-                            >
-                              {lang === 'ar'
-                                ? `حجبها (${`< v${CURRENT_APP_VERSION}`})`
-                                : `Block (< v${CURRENT_APP_VERSION})`}
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </div>
+                  <label className="space-y-1.5 text-xs">
+                    <span className="font-bold text-[#1C1B1C] dark:text-[#E6E1E2] block">
+                      {lang === 'ar' ? 'أقل بناء مسموح' : 'Min Build'}
+                    </span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={1000000}
+                      value={draftUpdate.minBuildNumber}
+                      onChange={(e) =>
+                        setDraftUpdate((prev) => ({
+                          ...prev,
+                          minBuildNumber: Math.max(1, Number(e.target.value) || 1),
+                        }))
+                      }
+                      className="w-full min-h-[40px] px-3.5 rounded-xl bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/60 dark:border-white/12 font-mono text-xs text-[#1C1B1C] dark:text-[#E6E1E2] tabular-nums focus:outline-none focus:ring-2 focus:ring-[#6C1530]/25"
+                    />
+                  </label>
 
-                  {/* Version & Build Inputs */}
-                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-                    <label className="space-y-1 text-xs">
-                      <span className="font-bold block">{lang === 'ar' ? 'أحدث إصدار متاح' : 'Latest Version'}</span>
-                      <input
-                        type="text"
-                        value={draftUpdate.latestVersion}
-                        onChange={(e) =>
-                          setDraftUpdate((prev) => ({ ...prev, latestVersion: e.target.value }))
-                        }
-                        placeholder={CURRENT_APP_VERSION}
-                        dir="ltr"
-                        className="w-full min-h-[40px] px-3 rounded-xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/20 text-xs tabular-nums"
-                      />
-                    </label>
-
-                    <label className="space-y-1 text-xs">
-                      <span className="font-bold block">{lang === 'ar' ? 'أقل إصدار مسموح' : 'Min Version'}</span>
-                      <input
-                        type="text"
-                        value={draftUpdate.minVersion}
-                        onChange={(e) =>
-                          setDraftUpdate((prev) => ({ ...prev, minVersion: e.target.value }))
-                        }
-                        placeholder={CURRENT_APP_VERSION}
-                        dir="ltr"
-                        className="w-full min-h-[40px] px-3 rounded-xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/20 text-xs tabular-nums"
-                      />
-                    </label>
-
-                    <label className="space-y-1 text-xs">
-                      <span className="font-bold block">{lang === 'ar' ? 'أقل بناء مسموح' : 'Min Build'}</span>
-                      <input
-                        type="number"
-                        min={1}
-                        max={1000000}
-                        value={draftUpdate.minBuildNumber}
-                        onChange={(e) =>
-                          setDraftUpdate((prev) => ({
-                            ...prev,
-                            minBuildNumber: Math.max(1, Number(e.target.value) || 1),
-                          }))
-                        }
-                        className="w-full min-h-[40px] px-3 rounded-xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/20 text-xs tabular-nums"
-                      />
-                    </label>
-
-                    <label className="space-y-1 text-xs">
-                      <span className="font-bold block">{lang === 'ar' ? 'قناة الإصدار' : 'Channel'}</span>
-                      <select
-                        value={releaseChannel}
-                        onChange={(e) => setReleaseChannel(e.target.value as AppReleaseChannel)}
-                        className="w-full min-h-[40px] px-3 rounded-xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/20 text-xs font-semibold"
-                      >
-                        <option value="stable">{lang === 'ar' ? 'مستقرة (Stable)' : 'Stable'}</option>
-                        <option value="hotfix">{lang === 'ar' ? 'عاجلة (Hotfix)' : 'Hotfix'}</option>
-                        <option value="beta">{lang === 'ar' ? 'تجريبية (Beta)' : 'Beta'}</option>
-                      </select>
-                    </label>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    <label className="sm:col-span-2 space-y-1 text-xs">
-                      <span className="font-bold block">
-                        {lang === 'ar'
-                          ? 'رابط التحديث (اتركه فارغاً للتحديث الفوري أو ضع رابط /download / APK)'
-                          : 'Update URL (Optional — /download or HTTPS APK)'}
-                      </span>
-                      <input
-                        type="url"
-                        value={draftUpdate.updateUrl}
-                        onChange={(e) =>
-                          setDraftUpdate((prev) => ({ ...prev, updateUrl: e.target.value }))
-                        }
-                        placeholder="https://nouralqran.vercel.app/download"
-                        dir="ltr"
-                        className="w-full min-h-[40px] px-3.5 rounded-xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/20 text-xs"
-                      />
-                    </label>
-
-                    <label className="space-y-1 text-xs">
-                      <span className="font-bold block">
-                        {lang === 'ar' ? 'رقم البناء للنسخة الصادرة' : 'Release Build #'}
-                      </span>
-                      <input
-                        type="number"
-                        min={1}
-                        max={1000000}
-                        value={releaseBuildNum}
-                        onChange={(e) => setReleaseBuildNum(Math.max(1, Number(e.target.value) || 1))}
-                        className="w-full min-h-[40px] px-3 rounded-xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/20 text-xs tabular-nums"
-                      />
-                    </label>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <label className="space-y-1 text-xs">
-                      <span className="font-bold block">{lang === 'ar' ? 'العنوان (عربي)' : 'Title (Arabic)'}</span>
-                      <input
-                        type="text"
-                        maxLength={120}
-                        value={draftUpdate.titleAr}
-                        onChange={(e) =>
-                          setDraftUpdate((prev) => ({ ...prev, titleAr: e.target.value }))
-                        }
-                        className="w-full min-h-[40px] px-3.5 rounded-xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/20 text-xs"
-                      />
-                    </label>
-                    <label className="space-y-1 text-xs">
-                      <span className="font-bold block">{lang === 'ar' ? 'العنوان (إنجليزي)' : 'Title (English)'}</span>
-                      <input
-                        type="text"
-                        maxLength={120}
-                        value={draftUpdate.titleEn}
-                        onChange={(e) =>
-                          setDraftUpdate((prev) => ({ ...prev, titleEn: e.target.value }))
-                        }
-                        dir="ltr"
-                        className="w-full min-h-[40px] px-3.5 rounded-xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/20 text-xs"
-                      />
-                    </label>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <label className="space-y-1 text-xs">
-                      <span className="font-bold block">
-                        {lang === 'ar' ? 'ملاحظات الإصدار (عربي)' : 'Release Notes (Arabic)'}
-                      </span>
-                      <textarea
-                        rows={3}
-                        maxLength={1000}
-                        value={draftUpdate.messageAr}
-                        onChange={(e) =>
-                          setDraftUpdate((prev) => ({ ...prev, messageAr: e.target.value }))
-                        }
-                        className="w-full p-3 rounded-xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/20 text-xs"
-                      />
-                    </label>
-                    <label className="space-y-1 text-xs">
-                      <span className="font-bold block">
-                        {lang === 'ar' ? 'ملاحظات الإصدار (إنجليزي)' : 'Release Notes (English)'}
-                      </span>
-                      <textarea
-                        rows={3}
-                        maxLength={1000}
-                        value={draftUpdate.messageEn}
-                        onChange={(e) =>
-                          setDraftUpdate((prev) => ({ ...prev, messageEn: e.target.value }))
-                        }
-                        dir="ltr"
-                        className="w-full p-3 rounded-xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/20 text-xs"
-                      />
-                    </label>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2 pt-2">
-                    <button
-                      type="button"
-                      disabled={savingRelease || savingUpdate}
-                      onClick={() => void handlePublishAndLogRelease(draftUpdate.forceUpdate ? 'force' : 'optional')}
-                      className="min-h-[44px] px-5 rounded-full bg-[#0f6b4f] text-white text-xs font-bold inline-flex items-center gap-2 hover:bg-[#0a4e39] disabled:opacity-60 shadow-sm"
+                  <label className="space-y-1.5 text-xs">
+                    <span className="font-bold text-[#1C1B1C] dark:text-[#E6E1E2] block">
+                      {lang === 'ar' ? 'قناة الإصدار' : 'Release Channel'}
+                    </span>
+                    <select
+                      value={releaseChannel}
+                      onChange={(e) => setReleaseChannel(e.target.value as AppReleaseChannel)}
+                      className="w-full min-h-[40px] px-3.5 rounded-xl bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/60 dark:border-white/12 text-xs font-semibold text-[#1C1B1C] dark:text-[#E6E1E2] focus:outline-none focus:ring-2 focus:ring-[#6C1530]/25"
                     >
-                      <Rocket className="w-4 h-4 text-[#c9a44c]" />
-                      <span>
-                        {savingRelease
-                          ? lang === 'ar'
-                            ? 'جاري الإصدار...'
-                            : 'Publishing...'
-                          : lang === 'ar'
-                          ? 'إصدار نسخة جديدة ونشرها في السجل'
-                          : 'Publish & Log Release'}
-                      </span>
-                    </button>
-
-                    <button
-                      type="button"
-                      disabled={savingUpdate}
-                      onClick={handlePublishOptionalUpdateNow}
-                      className="min-h-[44px] px-4 rounded-full bg-[#c9a44c] text-[#17211d] text-xs font-bold inline-flex items-center gap-1.5 hover:brightness-105 disabled:opacity-60"
-                    >
-                      <Bell className="w-3.5 h-3.5" />
-                      <span>{lang === 'ar' ? 'نشر إشعار اختياري' : 'Push Optional Banner'}</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      disabled={savingUpdate}
-                      onClick={handlePublishForcedUpdateNow}
-                      className="min-h-[44px] px-4 rounded-full border border-amber-500/40 bg-amber-500/12 text-amber-800 dark:text-amber-300 text-xs font-bold inline-flex items-center gap-1.5 hover:bg-amber-500/20 disabled:opacity-60"
-                    >
-                      <ShieldAlert className="w-3.5 h-3.5" />
-                      <span>{lang === 'ar' ? 'نشر كإجباري الآن' : 'Force Now'}</span>
-                    </button>
-
-                    {(currentAppUpdate.enabled || draftUpdate.enabled) && (
-                      <button
-                        type="button"
-                        disabled={savingUpdate}
-                        onClick={handleDisableForcedUpdate}
-                        className="min-h-[44px] px-4 rounded-full border border-red-500/30 text-red-600 dark:text-red-400 text-xs font-bold inline-flex items-center gap-1.5 hover:bg-red-500/10 disabled:opacity-60"
-                      >
-                        <PowerOff className="w-4 h-4" />
-                        <span>{lang === 'ar' ? 'إيقاف التحديث' : 'Disable'}</span>
-                      </button>
-                    )}
-                  </div>
+                      <option value="stable">{lang === 'ar' ? 'مستقرة (Stable)' : 'Stable'}</option>
+                      <option value="hotfix">{lang === 'ar' ? 'عاجلة (Hotfix)' : 'Hotfix'}</option>
+                      <option value="beta">{lang === 'ar' ? 'تجريبية (Beta)' : 'Beta'}</option>
+                    </select>
+                  </label>
                 </div>
 
-                {/* Live Preview */}
-                <div className="lg:col-span-5 space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold">
-                    <span>{lang === 'ar' ? 'معاينة تجربة التحديث للمستخدم' : 'User Update Preview'}</span>
-                    <span
-                      className={
-                        doesAppRequireUpdate(draftUpdate)
-                          ? 'text-amber-600 dark:text-amber-400'
-                          : 'text-[#0f6b4f] dark:text-[#34d399]'
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <label className="sm:col-span-2 space-y-1.5 text-xs">
+                    <span className="font-bold text-[#1C1B1C] dark:text-[#E6E1E2] block">
+                      {lang === 'ar' ? 'رابط التحديث (APK / /download)' : 'Update URL (APK / /download)'}
+                    </span>
+                    <input
+                      type="url"
+                      value={draftUpdate.updateUrl}
+                      onChange={(e) =>
+                        setDraftUpdate((prev) => ({ ...prev, updateUrl: e.target.value }))
                       }
-                    >
-                      {doesAppRequireUpdate(draftUpdate)
+                      placeholder="https://nouralqran.vercel.app/download"
+                      dir="ltr"
+                      className="w-full min-h-[40px] px-3.5 rounded-xl bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/60 dark:border-white/12 font-mono text-xs text-[#1C1B1C] dark:text-[#E6E1E2] focus:outline-none focus:ring-2 focus:ring-[#6C1530]/25"
+                    />
+                  </label>
+
+                  <label className="space-y-1.5 text-xs">
+                    <span className="font-bold text-[#1C1B1C] dark:text-[#E6E1E2] block">
+                      {lang === 'ar' ? 'رقم البناء الصادر' : 'Release Build #'}
+                    </span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={1000000}
+                      value={releaseBuildNum}
+                      onChange={(e) => setReleaseBuildNum(Math.max(1, Number(e.target.value) || 1))}
+                      className="w-full min-h-[40px] px-3.5 rounded-xl bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/60 dark:border-white/12 font-mono text-xs text-[#1C1B1C] dark:text-[#E6E1E2] tabular-nums focus:outline-none focus:ring-2 focus:ring-[#6C1530]/25"
+                    />
+                  </label>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <label className="space-y-1.5 text-xs">
+                    <span className="font-bold text-[#1C1B1C] dark:text-[#E6E1E2] block">
+                      {lang === 'ar' ? 'العنوان (عربي)' : 'Title (Arabic)'}
+                    </span>
+                    <input
+                      type="text"
+                      maxLength={120}
+                      value={draftUpdate.titleAr}
+                      onChange={(e) =>
+                        setDraftUpdate((prev) => ({ ...prev, titleAr: e.target.value }))
+                      }
+                      className="w-full min-h-[40px] px-3.5 rounded-xl bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/60 dark:border-white/12 text-xs text-[#1C1B1C] dark:text-[#E6E1E2] focus:outline-none focus:ring-2 focus:ring-[#6C1530]/25"
+                    />
+                  </label>
+                  <label className="space-y-1.5 text-xs">
+                    <span className="font-bold text-[#1C1B1C] dark:text-[#E6E1E2] block">
+                      {lang === 'ar' ? 'العنوان (إنجليزي)' : 'Title (English)'}
+                    </span>
+                    <input
+                      type="text"
+                      maxLength={120}
+                      value={draftUpdate.titleEn}
+                      onChange={(e) =>
+                        setDraftUpdate((prev) => ({ ...prev, titleEn: e.target.value }))
+                      }
+                      dir="ltr"
+                      className="w-full min-h-[40px] px-3.5 rounded-xl bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/60 dark:border-white/12 text-xs text-[#1C1B1C] dark:text-[#E6E1E2] focus:outline-none focus:ring-2 focus:ring-[#6C1530]/25"
+                    />
+                  </label>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <label className="space-y-1.5 text-xs">
+                    <span className="font-bold text-[#1C1B1C] dark:text-[#E6E1E2] block">
+                      {lang === 'ar' ? 'ملاحظات الإصدار (عربي)' : 'Release Notes (Arabic)'}
+                    </span>
+                    <textarea
+                      rows={3}
+                      maxLength={1000}
+                      value={draftUpdate.messageAr}
+                      onChange={(e) =>
+                        setDraftUpdate((prev) => ({ ...prev, messageAr: e.target.value }))
+                      }
+                      className="w-full p-3 rounded-xl bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/60 dark:border-white/12 text-xs text-[#1C1B1C] dark:text-[#E6E1E2] focus:outline-none focus:ring-2 focus:ring-[#6C1530]/25"
+                    />
+                  </label>
+                  <label className="space-y-1.5 text-xs">
+                    <span className="font-bold text-[#1C1B1C] dark:text-[#E6E1E2] block">
+                      {lang === 'ar' ? 'ملاحظات الإصدار (إنجليزي)' : 'Release Notes (English)'}
+                    </span>
+                    <textarea
+                      rows={3}
+                      maxLength={1000}
+                      value={draftUpdate.messageEn}
+                      onChange={(e) =>
+                        setDraftUpdate((prev) => ({ ...prev, messageEn: e.target.value }))
+                      }
+                      dir="ltr"
+                      className="w-full p-3 rounded-xl bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/60 dark:border-white/12 text-xs text-[#1C1B1C] dark:text-[#E6E1E2] focus:outline-none focus:ring-2 focus:ring-[#6C1530]/25"
+                    />
+                  </label>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    disabled={savingRelease || savingUpdate}
+                    onClick={() => void handlePublishAndLogRelease(draftUpdate.forceUpdate ? 'force' : 'optional')}
+                    className="flex-1 min-h-[42px] px-4 rounded-full bg-[#276866] hover:bg-[#1e5351] dark:bg-[#93D2CF] dark:text-[#003736] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 disabled:opacity-60 transition-colors"
+                  >
+                    <span className="material-symbols-outlined text-[17px]" aria-hidden="true">rocket_launch</span>
+                    <span>
+                      {savingRelease
                         ? lang === 'ar'
-                          ? `يحجب حتى v${CURRENT_APP_VERSION}`
-                          : `Blocks v${CURRENT_APP_VERSION}`
-                        : draftUpdate.enabled && draftUpdate.forceUpdate
-                        ? lang === 'ar'
-                          ? `يحجب الأقدم فقط (< v${draftUpdate.minVersion})`
-                          : `Blocks < v${draftUpdate.minVersion}`
-                        : draftUpdate.enabled
-                        ? lang === 'ar'
-                          ? `إشعار اختياري لـ v${draftUpdate.latestVersion}`
-                          : `Optional banner for v${draftUpdate.latestVersion}`
+                          ? 'جاري الإصدار...'
+                          : 'Publishing...'
                         : lang === 'ar'
-                        ? 'متوقف'
-                        : 'Inactive'}
+                        ? 'إصدار نسخة جديدة'
+                        : 'Publish Release'}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={savingUpdate}
+                    onClick={handlePublishOptionalUpdateNow}
+                    className="min-h-[42px] px-4 rounded-full bg-[#6C1530] hover:bg-[#8A2D46] dark:bg-[#FFB2BF] dark:text-[#620C29] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 disabled:opacity-60 transition-colors"
+                  >
+                    <span className="material-symbols-outlined text-[17px]" aria-hidden="true">notifications</span>
+                    <span>{lang === 'ar' ? 'نشر إشعار اختياري' : 'Push Optional'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={savingUpdate}
+                    onClick={handlePublishForcedUpdateNow}
+                    className="min-h-[40px] px-3.5 rounded-full bg-[#F8DCDF] dark:bg-[#8A2D46]/45 text-[#6C1530] dark:text-[#FFA8B9] text-xs font-bold inline-flex items-center gap-1.5 hover:opacity-90 disabled:opacity-60"
+                  >
+                    <span className="material-symbols-outlined text-[16px]" aria-hidden="true">shield_lock</span>
+                    <span>{lang === 'ar' ? 'نشر كإجباري الآن' : 'Force Now'}</span>
+                  </button>
+
+                  {(currentAppUpdate.enabled || draftUpdate.enabled) && (
+                    <button
+                      type="button"
+                      disabled={savingUpdate}
+                      onClick={handleDisableForcedUpdate}
+                      className="min-h-[40px] px-3.5 rounded-full bg-[#FFDAD6] dark:bg-[#93000A]/45 text-[#93000A] dark:text-[#FFB4AB] text-xs font-bold inline-flex items-center gap-1.5 hover:opacity-90 disabled:opacity-60"
+                    >
+                      <span className="material-symbols-outlined text-[16px]" aria-hidden="true">power_settings_new</span>
+                      <span>{lang === 'ar' ? 'إيقاف التحديث' : 'Disable'}</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Right Column: Detected Versions + User Update Preview */}
+              <div className="flex flex-col gap-5">
+                {/* Detected Versions Card */}
+                <div className="rounded-3xl bg-white/85 dark:bg-[#1C1B1C]/86 backdrop-blur-xl border border-white/90 dark:border-white/12 shadow-[0_20px_50px_-12px_rgba(108,21,48,0.12)] dark:shadow-[0_20px_50px_-12px_rgba(0,0,0,0.55)] p-5 sm:p-6 space-y-3.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="text-sm sm:text-base font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">
+                      {lang === 'ar'
+                        ? 'النسخ المرصودة فعلياً لدى المستخدمين'
+                        : 'Detected App Versions from Users'}
+                    </h2>
+                    <span className="text-xs text-[#554245] dark:text-[#DBC0C3] tabular-nums shrink-0">
+                      {lang === 'ar'
+                        ? `من آخر ${formatNumber(visits.length, lang)} زيارة`
+                        : `From last ${visits.length} visits`}
                     </span>
                   </div>
 
-                  {/* Optional Banner Preview */}
-                  <div className="rounded-2xl border border-[#c9a44c]/60 bg-gradient-to-r from-[#0f6b4f] to-[#135c45] text-[#f7f3ea] p-4 space-y-2 shadow-md">
+                  {versionStats.detected.length === 0 && versionStats.legacyCount === 0 ? (
+                    <p className="text-xs text-[#554245] dark:text-[#DBC0C3] py-2">
+                      {lang === 'ar'
+                        ? 'لم تُسجَّل زيارات برقم الإصدار بعد؛ ستظهر هنا تلقائياً عند دخول المستخدمين.'
+                        : 'No version-tagged visits recorded yet; active versions will appear here automatically.'}
+                    </p>
+                  ) : (
+                    <div className="space-y-3">
+                      {versionStats.detected.map((ver) => {
+                        const totalTracked = Math.max(1, visits.length);
+                        const sharePct = Math.max(4, Math.round((ver.count / totalTracked) * 100));
+                        const blockThisAndOlderMinVer =
+                          compareSemver(ver.version, CURRENT_APP_VERSION) === 0
+                            ? CURRENT_APP_VERSION
+                            : bumpVersionString(ver.version, 'patch');
+                        const blockThisAndOlderMinBuild =
+                          compareSemver(ver.version, CURRENT_APP_VERSION) === 0
+                            ? ver.buildNumber + 1
+                            : Math.max(1, ver.buildNumber);
+
+                        return (
+                          <div
+                            key={ver.key}
+                            className="p-4 rounded-2xl bg-[#F7F2F3] dark:bg-[#201F20] space-y-2.5"
+                          >
+                            <div className="flex items-center justify-between gap-2 flex-wrap">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <span className="text-sm font-bold tabular-nums text-[#1C1B1C] dark:text-[#E6E1E2]">
+                                  v{ver.version} ·{' '}
+                                  {lang === 'ar'
+                                    ? `بناء ${formatNumber(ver.buildNumber, lang)}`
+                                    : `B${ver.buildNumber}`}
+                                </span>
+                                <span
+                                  className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                                    ver.isOlder
+                                      ? 'bg-[#FFDAD6] dark:bg-[#93000A]/45 text-[#93000A] dark:text-[#FFB4AB]'
+                                      : ver.isCurrent
+                                      ? 'bg-[#AEEEEB] dark:bg-[#00504E] text-[#2E6E6C] dark:text-[#93D2CF]'
+                                      : 'bg-[#F8DCDF] dark:bg-[#8A2D46]/45 text-[#6C1530] dark:text-[#FFA8B9]'
+                                  }`}
+                                >
+                                  {ver.isOlder
+                                    ? lang === 'ar'
+                                      ? 'أقدم'
+                                      : 'Older'
+                                    : ver.isCurrent
+                                    ? lang === 'ar'
+                                      ? 'الحالية'
+                                      : 'Current'
+                                    : lang === 'ar'
+                                    ? 'أحدث'
+                                    : 'Newer'}
+                                </span>
+                              </div>
+                              <span className="font-mono text-xs font-bold text-[#276866] dark:text-[#93D2CF] tabular-nums">
+                                {lang === 'ar'
+                                  ? `${formatNumber(ver.count, lang)} زيارة (${formatNumber(sharePct, lang)}٪)`
+                                  : `${ver.count} visits (${sharePct}%)`}
+                              </span>
+                            </div>
+
+                            <div className="w-full h-2 rounded-full bg-[#E6E1E2] dark:bg-white/10 overflow-hidden">
+                              <div
+                                className="h-full rounded-full bg-[#276866] dark:bg-[#93D2CF]"
+                                style={{ width: `${sharePct}%` }}
+                              />
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                              {ver.isOlder && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setDraftUpdate((prev) => ({
+                                      ...prev,
+                                      minVersion: blockThisAndOlderMinVer,
+                                      minBuildNumber: blockThisAndOlderMinBuild,
+                                      latestVersion: CURRENT_APP_VERSION,
+                                    }))
+                                  }
+                                  className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-[#FFDAD6] dark:bg-[#93000A]/45 text-[#93000A] dark:text-[#FFB4AB] hover:opacity-90"
+                                >
+                                  {lang === 'ar' ? 'حجب هذه وما قبلها' : 'Block this & older'}
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setDraftUpdate((prev) => ({
+                                    ...prev,
+                                    minVersion: ver.version,
+                                    minBuildNumber: ver.buildNumber,
+                                    latestVersion: CURRENT_APP_VERSION,
+                                  }))
+                                }
+                                className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-[#F8DCDF] dark:bg-[#8A2D46]/45 text-[#6C1530] dark:text-[#FFA8B9] hover:opacity-90"
+                              >
+                                {lang === 'ar' ? 'حجب الأقدم منها فقط' : 'Block strictly older'}
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+
+                      {versionStats.legacyCount > 0 && (
+                        <div className="p-4 rounded-2xl bg-[#F7F2F3] dark:bg-[#201F20] flex items-center justify-between gap-2 flex-wrap">
+                          <span className="text-xs font-bold text-[#6C1530] dark:text-[#FFB2BF] tabular-nums">
+                            {lang === 'ar'
+                              ? `نسخ قديمة سابقة (${formatNumber(versionStats.legacyCount, lang)} زيارة)`
+                              : `Legacy builds (${versionStats.legacyCount} visits)`}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setDraftUpdate((prev) => ({
+                                ...prev,
+                                minVersion: CURRENT_APP_VERSION,
+                                minBuildNumber: CURRENT_BUILD_NUMBER,
+                                latestVersion: CURRENT_APP_VERSION,
+                              }))
+                            }
+                            className="px-3.5 py-1.5 rounded-full bg-[#6C1530] hover:bg-[#8A2D46] dark:bg-[#FFB2BF] dark:text-[#620C29] text-white text-xs font-bold transition-colors"
+                          >
+                            {lang === 'ar'
+                              ? `حجبها (< v${CURRENT_APP_VERSION})`
+                              : `Block (< v${CURRENT_APP_VERSION})`}
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {/* User Update Modal Preview Card */}
+                <div className="rounded-3xl bg-white/85 dark:bg-[#1C1B1C]/86 backdrop-blur-xl border border-white/90 dark:border-white/12 shadow-[0_20px_50px_-12px_rgba(108,21,48,0.12)] dark:shadow-[0_20px_50px_-12px_rgba(0,0,0,0.55)] p-5 sm:p-6 space-y-4">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <h2 className="text-sm sm:text-base font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">
+                      {lang === 'ar' ? 'معاينة تجربة التحديث للمستخدم' : 'User Update Preview'}
+                    </h2>
+                    <span className="px-3 py-0.5 rounded-full bg-[#AEEEEB] dark:bg-[#00504E] text-[#2E6E6C] dark:text-[#93D2CF] font-mono text-xs font-bold tabular-nums">
+                      v{CURRENT_APP_VERSION} ← v{draftUpdate.latestVersion}
+                    </span>
+                  </div>
+
+                  {/* Optional Banner Strip Preview */}
+                  <div className="rounded-2xl bg-gradient-to-r from-[#6C1530] to-[#276866] text-white px-4 py-3 space-y-1 shadow-sm">
                     <div className="flex items-center justify-between gap-2">
-                      <p className="text-xs font-bold text-[#c9a44c]">
+                      <p className="text-xs font-bold text-[#FFA8B9] truncate">
                         {(lang === 'ar' ? draftUpdate.titleAr : draftUpdate.titleEn) ||
                           (lang === 'ar' ? DEFAULT_APP_UPDATE_CONFIG.titleAr : DEFAULT_APP_UPDATE_CONFIG.titleEn)}
                       </p>
-                      <span className="px-2 py-0.5 rounded-full bg-white/15 text-[10px] font-bold tabular-nums">
-                        v{CURRENT_APP_VERSION} → v{draftUpdate.latestVersion}
+                      <span className="px-2 py-0.5 rounded-full bg-white/15 text-[10px] font-bold shrink-0">
+                        {doesAppRequireUpdate(draftUpdate)
+                          ? lang === 'ar'
+                            ? 'إجباري'
+                            : 'Forced'
+                          : draftUpdate.enabled
+                          ? lang === 'ar'
+                            ? 'شريط اختياري'
+                            : 'Optional'
+                          : lang === 'ar'
+                          ? 'متوقف'
+                          : 'Off'}
                       </span>
                     </div>
-                    <p className="text-[11px] opacity-90 line-clamp-2">
+                    <p className="text-[11px] opacity-90 line-clamp-1">
                       {(lang === 'ar' ? draftUpdate.messageAr : draftUpdate.messageEn) ||
                         (lang === 'ar' ? DEFAULT_APP_UPDATE_CONFIG.messageAr : DEFAULT_APP_UPDATE_CONFIG.messageEn)}
                     </p>
                   </div>
 
-                  {/* Force Blocking Modal Preview */}
-                  <div className="rounded-3xl bg-[#0b1411]/85 p-5 border border-[#c9a44c]/35">
-                    <div className="rounded-2xl bg-[#fdfaf3] dark:bg-[#121f1a] border border-[#c9a44c]/45 p-5 text-center space-y-3.5 shadow-xl">
-                      <div className="w-12 h-12 mx-auto rounded-full bg-[#0f6b4f]/12 border border-[#c9a44c]/50 flex items-center justify-center">
-                        <Rocket className="w-5 h-5 text-[#0f6b4f] dark:text-[#c9a44c]" />
-                      </div>
-                      <div className="space-y-1">
-                        <h3 className="text-base font-bold text-[#0f6b4f] dark:text-[#c9a44c]">
-                          {(lang === 'ar' ? draftUpdate.titleAr : draftUpdate.titleEn) ||
-                            (lang === 'ar' ? DEFAULT_APP_UPDATE_CONFIG.titleAr : DEFAULT_APP_UPDATE_CONFIG.titleEn)}
-                        </h3>
-                        <p className="text-[11px] font-bold text-[#5c6862] dark:text-[#98a69f] tabular-nums">
-                          {lang === 'ar'
-                            ? `الإصدار الحالي: v${CURRENT_APP_VERSION} ← المطلوب: v${draftUpdate.minVersion}`
-                            : `Current: v${CURRENT_APP_VERSION} → Required: v${draftUpdate.minVersion}`}
-                        </p>
-                      </div>
-                      <p className="text-xs text-[#17211d] dark:text-[#ede7da] leading-relaxed">
-                        {(lang === 'ar' ? draftUpdate.messageAr : draftUpdate.messageEn) ||
-                          (lang === 'ar' ? DEFAULT_APP_UPDATE_CONFIG.messageAr : DEFAULT_APP_UPDATE_CONFIG.messageEn)}
-                      </p>
-                      <div className="pt-1">
-                        <span className="w-full min-h-[42px] px-4 rounded-full bg-[#0f6b4f] text-white text-xs font-bold inline-flex items-center justify-center gap-2">
-                          {draftUpdate.updateUrl.trim() ? (
-                            <ExternalLink className="w-3.5 h-3.5" />
-                          ) : (
-                            <RefreshCw className="w-3.5 h-3.5" />
-                          )}
-                          <span>{lang === 'ar' ? 'تحديث التطبيق الآن' : 'Update App Now'}</span>
-                        </span>
-                      </div>
-                    </div>
+                  {/* Modal Card Preview */}
+                  <div className="p-5 rounded-2xl bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/60 dark:border-white/12 flex flex-col items-center text-center gap-3">
+                    <span className="w-11 h-11 rounded-full bg-[#F8DCDF] dark:bg-[#8A2D46]/45 text-[#6C1530] dark:text-[#FFA8B9] inline-flex items-center justify-center">
+                      <span className="material-symbols-outlined text-[22px]" aria-hidden="true">rocket_launch</span>
+                    </span>
+                    <h3 className="text-sm font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">
+                      {(lang === 'ar' ? draftUpdate.titleAr : draftUpdate.titleEn) ||
+                        (lang === 'ar' ? DEFAULT_APP_UPDATE_CONFIG.titleAr : DEFAULT_APP_UPDATE_CONFIG.titleEn)}
+                    </h3>
+                    <p className="text-xs text-[#554245] dark:text-[#DBC0C3] leading-relaxed">
+                      {(lang === 'ar' ? draftUpdate.messageAr : draftUpdate.messageEn) ||
+                        (lang === 'ar' ? DEFAULT_APP_UPDATE_CONFIG.messageAr : DEFAULT_APP_UPDATE_CONFIG.messageEn)}
+                    </p>
+                    <span className="w-full min-h-[42px] px-5 rounded-full bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29] text-xs font-bold inline-flex items-center justify-center gap-1.5">
+                      <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                        {draftUpdate.updateUrl.trim() ? 'open_in_new' : 'sync'}
+                      </span>
+                      <span>{lang === 'ar' ? 'تحديث التطبيق الآن' : 'Update App Now'}</span>
+                    </span>
                   </div>
                 </div>
               </div>
             </div>
 
             {/* PUBLISHED RELEASES HISTORY REGISTRY (النسخ الصادرة) */}
-            <div className="rounded-3xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-6 space-y-4">
+            <div className="rounded-3xl bg-white/85 dark:bg-[#1C1B1C]/86 backdrop-blur-xl border border-white/90 dark:border-white/12 shadow-[0_20px_50px_-12px_rgba(108,21,48,0.12)] dark:shadow-[0_20px_50px_-12px_rgba(0,0,0,0.55)] p-5 sm:p-6 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <h3 className="text-base font-bold flex items-center gap-2">
-                    <History className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c]" />
+                  <h3 className="text-base font-bold text-[#1C1B1C] dark:text-[#E6E1E2] flex items-center gap-2">
+                    <span className="material-symbols-outlined text-[20px] text-[#276866] dark:text-[#93D2CF]" aria-hidden="true">
+                      history
+                    </span>
                     <span>{lang === 'ar' ? 'سجل النسخ الصادرة للتطبيق' : 'Published App Releases History'}</span>
                   </h3>
-                  <p className="text-xs text-[#5c6862] dark:text-[#98a69f]">
+                  <p className="text-xs text-[#554245] dark:text-[#DBC0C3]">
                     {lang === 'ar'
                       ? 'كل نسخة تصدرها أو ترفعها تُحفظ هنا ويمكنك تفعيل أي نسخة منها أو ترقيتها فوراً.'
                       : 'Every published build and APK upload is tracked here for one-click promotion or archiving.'}
                   </p>
                 </div>
-                <span className="text-xs font-bold text-[#0f6b4f] dark:text-[#c9a44c] tabular-nums">
+                <span className="text-xs font-bold text-[#6C1530] dark:text-[#FFB2BF] tabular-nums">
                   {lang === 'ar'
                     ? `${formatNumber(appReleases.length, lang)} إصدار مسجل`
                     : `${appReleases.length} releases`}
@@ -4161,13 +4326,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </div>
 
               {appReleases.length === 0 ? (
-                <div className="rounded-2xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/15 p-6 text-center text-xs text-[#5c6862] dark:text-[#98a69f]">
+                <div className="rounded-2xl bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/55 dark:border-white/12 p-6 text-center text-xs text-[#554245] dark:text-[#DBC0C3]">
                   {lang === 'ar'
                     ? 'لا توجد نسخ مسجلة بعد. اضغط «إصدار نسخة جديدة ونشرها في السجل» أعلاه أو ارفع ملف APK لتوثيق النسخ تلقائياً.'
                     : 'No logged releases yet. Click "Publish & Log Release" above or upload an APK.'}
                 </div>
               ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
                   {appReleases.map((rel) => {
                     const isLiveVer =
                       currentAppUpdate.latestVersion === rel.version &&
@@ -4177,28 +4342,28 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         key={rel.releaseId}
                         className={`rounded-2xl border p-4 space-y-2.5 ${
                           isLiveVer
-                            ? 'bg-[#0f6b4f]/8 border-[#0f6b4f]/40'
-                            : 'bg-[#f7f3ea]/75 dark:bg-[#0b1411]/75 border-[#0f6b4f]/15'
+                            ? 'bg-[#AEEEEB]/30 dark:bg-[#00504E]/35 border-[#276866]/55 dark:border-[#93D2CF]/50'
+                            : 'bg-[#F7F2F3] dark:bg-[#201F20] border-[#DBC0C3]/55 dark:border-white/12'
                         }`}
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="text-sm font-extrabold tabular-nums text-[#0f6b4f] dark:text-[#c9a44c]">
+                            <span className="text-sm font-extrabold tabular-nums text-[#6C1530] dark:text-[#FFB2BF]">
                               v{rel.version}
                             </span>
-                            <span className="px-2 py-0.5 rounded-full bg-white/80 dark:bg-[#13201b] border border-[#0f6b4f]/15 text-[10px] font-bold tabular-nums">
+                            <span className="px-2 py-0.5 rounded-full bg-white dark:bg-[#141314] border border-[#DBC0C3]/60 dark:border-white/15 text-[10px] font-bold tabular-nums">
                               {lang === 'ar' ? `بناء ${formatNumber(rel.buildNumber, lang)}` : `B${rel.buildNumber}`}
                             </span>
-                            <span className="px-2 py-0.5 rounded-full bg-[#c9a44c]/18 text-[10px] font-bold uppercase">
+                            <span className="px-2 py-0.5 rounded-full bg-[#F8DCDF] dark:bg-[#8A2D46]/45 text-[#6C1530] dark:text-[#FFA8B9] text-[10px] font-bold uppercase">
                               {rel.channel}
                             </span>
                             <span
                               className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
                                 rel.rolloutMode === 'force'
-                                  ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                                  ? 'bg-[#FFDAD6] dark:bg-[#93000A]/45 text-[#93000A] dark:text-[#FFB4AB]'
                                   : rel.rolloutMode === 'optional'
-                                  ? 'bg-sky-500/15 text-sky-700 dark:text-sky-300'
-                                  : 'bg-gray-500/15 text-gray-600 dark:text-gray-300'
+                                  ? 'bg-[#AEEEEB] dark:bg-[#00504E] text-[#2E6E6C] dark:text-[#93D2CF]'
+                                  : 'bg-[#ECE7E8] dark:bg-white/10 text-[#554245] dark:text-[#DBC0C3]'
                               }`}
                             >
                               {rel.rolloutMode === 'force'
@@ -4214,24 +4379,29 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                 : 'Silent'}
                             </span>
                             {rel.status === 'archived' && (
-                              <span className="px-2 py-0.5 rounded-full bg-red-500/10 text-red-600 dark:text-red-400 text-[10px] font-bold">
+                              <span className="px-2 py-0.5 rounded-full bg-[#FFDAD6] text-[#93000A] text-[10px] font-bold">
                                 {lang === 'ar' ? 'مؤرشفة' : 'Archived'}
                               </span>
                             )}
                           </div>
-                          <span className="text-[10px] text-[#5c6862] dark:text-[#98a69f]">
+                          <span className="text-[10px] text-[#554245] dark:text-[#DBC0C3]">
                             {new Date(rel.createdAt).toLocaleDateString(lang === 'ar' ? 'ar-SA' : 'en-US')}
                           </span>
                         </div>
 
                         {(rel.fileSizeBytes > 0 || rel.fileName) && (
-                          <p className="text-[11px] font-semibold text-[#5c6862] dark:text-[#98a69f] tabular-nums truncate">
-                            📦 {rel.fileName || 'Nour-Quran.apk'}
-                            {rel.fileSizeBytes > 0 ? ` · ${formatApkSizeMb(rel.fileSizeBytes)}` : ''}
+                          <p className="text-[11px] font-semibold text-[#554245] dark:text-[#DBC0C3] tabular-nums truncate flex items-center gap-1.5">
+                            <span className="material-symbols-outlined text-[15px] text-[#276866] dark:text-[#93D2CF]" aria-hidden="true">
+                              android
+                            </span>
+                            <span>
+                              {rel.fileName || 'Nour-Quran.apk'}
+                              {rel.fileSizeBytes > 0 ? ` · ${formatApkSizeMb(rel.fileSizeBytes)}` : ''}
+                            </span>
                           </p>
                         )}
 
-                        <p className="text-xs text-[#17211d] dark:text-[#ede7da] leading-relaxed line-clamp-2">
+                        <p className="text-xs text-[#1C1B1C] dark:text-[#E6E1E2] leading-relaxed line-clamp-2">
                           {(lang === 'ar' ? rel.notesAr : rel.notesEn) || rel.notesAr || rel.notesEn}
                         </p>
 
@@ -4240,7 +4410,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             type="button"
                             disabled={savingRelease}
                             onClick={() => void handlePromoteRelease(rel)}
-                            className="px-3 py-1.5 rounded-full bg-[#0f6b4f] text-white text-[11px] font-bold hover:bg-[#0a4e39] disabled:opacity-60"
+                            className="px-3.5 py-1.5 rounded-full bg-[#6C1530] hover:bg-[#8A2D46] dark:bg-[#FFB2BF] dark:text-[#620C29] text-white text-[11px] font-bold disabled:opacity-60"
                           >
                             {lang === 'ar' ? 'اعتماد ونشر هذه النسخة' : 'Promote Live'}
                           </button>
@@ -4252,9 +4422,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                 rel.status === 'archived' ? 'published' : 'archived'
                               )
                             }
-                            className="px-3 py-1.5 rounded-full border border-[#0f6b4f]/20 text-[11px] font-semibold inline-flex items-center gap-1 hover:bg-[#0f6b4f]/10"
+                            className="px-3 py-1.5 rounded-full bg-white dark:bg-[#141314] border border-[#DBC0C3]/65 dark:border-white/15 text-[11px] font-semibold text-[#1C1B1C] dark:text-[#E6E1E2] inline-flex items-center gap-1 hover:border-[#6C1530]/40"
                           >
-                            <Archive className="w-3 h-3" />
+                            <span className="material-symbols-outlined text-[14px]" aria-hidden="true">inventory_2</span>
                             <span>
                               {rel.status === 'archived'
                                 ? lang === 'ar'
@@ -4269,9 +4439,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             type="button"
                             onClick={() => void deleteAppRelease(rel.releaseId)}
                             aria-label="Delete release"
-                            className="p-1.5 rounded-full border border-red-500/25 text-red-600 dark:text-red-400 hover:bg-red-500/10"
+                            className="w-8 h-8 rounded-full bg-[#FFDAD6] dark:bg-[#93000A]/45 text-[#93000A] dark:text-[#FFB4AB] hover:opacity-90 flex items-center justify-center"
                           >
-                            <Trash2 className="w-3.5 h-3.5" />
+                            <span className="material-symbols-outlined text-[15px]" aria-hidden="true">delete</span>
                           </button>
                         </div>
                       </div>
@@ -4285,18 +4455,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
         {/* TAB: APP DOWNLOAD (APK FILE UPLOAD OR DIRECT LINK) */}
         {activeTab === 'appDownload' && (
-          <div className="rounded-3xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-6 space-y-5">
+          <div className="rounded-3xl bg-white/85 dark:bg-[#1C1B1C]/86 backdrop-blur-xl border border-white/90 dark:border-white/12 shadow-[0_20px_50px_-12px_rgba(108,21,48,0.12)] dark:shadow-[0_20px_50px_-12px_rgba(0,0,0,0.55)] p-5 sm:p-6 space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h2 className="text-base font-bold flex items-center gap-2">
-                  <Download className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c]" />
+                <h2 className="text-base font-bold text-[#1C1B1C] dark:text-[#E6E1E2] flex items-center gap-2">
+                  <span className="material-symbols-outlined text-[20px] text-[#6C1530] dark:text-[#FFB2BF]" aria-hidden="true">
+                    download
+                  </span>
                   <span>
                     {lang === 'ar'
                       ? 'إدارة ملف وتحميل التطبيق للزوار (APK / رابط مباشر)'
                       : 'App Download Manager (Upload APK File or HTTPS Link)'}
                   </span>
                 </h2>
-                <p className="text-xs text-[#5c6862] dark:text-[#98a69f]">
+                <p className="text-xs text-[#554245] dark:text-[#DBC0C3]">
                   {lang === 'ar'
                     ? 'بدلاً من PWA، يمكنك رفع ملف التطبيق (.apk) مباشرة من هاتفك أو لصق رابط تحميل مباشر ليظهر لزوار الموقع.'
                     : 'Upload the Android APK directly from your phone/computer or provide a direct HTTPS download link for web visitors.'}
@@ -4306,8 +4478,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <span
                 className={`px-3.5 py-1.5 rounded-full text-[11px] font-bold border ${
                   isAppDownloadAvailable(currentAppDownload)
-                    ? 'bg-[#0f6b4f]/12 border-[#0f6b4f]/30 text-[#0f6b4f] dark:text-[#34d399]'
-                    : 'bg-amber-500/12 border-amber-500/30 text-amber-700 dark:text-amber-300'
+                    ? 'bg-[#AEEEEB] dark:bg-[#00504E] border-[#276866]/35 dark:border-[#93D2CF]/35 text-[#2E6E6C] dark:text-[#93D2CF]'
+                    : 'bg-[#F8DCDF] dark:bg-[#8A2D46]/45 border-[#6C1530]/25 text-[#6C1530] dark:text-[#FFA8B9]'
                 }`}
               >
                 {isAppDownloadAvailable(currentAppDownload)
@@ -4322,10 +4494,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
             {appDownloadNotice && (
               <div
-                className={`rounded-xl px-4 py-2.5 text-xs font-semibold border ${
+                className={`rounded-2xl px-4 py-3 text-xs font-semibold border ${
                   appDownloadNotice.type === 'ok'
-                    ? 'bg-[#0f6b4f]/12 border-[#0f6b4f]/30 text-[#0f6b4f] dark:text-[#34d399]'
-                    : 'bg-red-500/10 border-red-500/30 text-red-600 dark:text-red-300'
+                    ? 'bg-[#AEEEEB]/55 dark:bg-[#00504E]/45 border-[#276866]/35 dark:border-[#93D2CF]/35 text-[#2E6E6C] dark:text-[#93D2CF]'
+                    : 'bg-[#FFDAD6]/80 dark:bg-[#93000A]/35 border-[#BA1A1A]/35 text-[#93000A] dark:text-[#FFB4AB]'
                 }`}
               >
                 {appDownloadNotice.text}
@@ -4334,12 +4506,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
               <div className="lg:col-span-7 space-y-4">
-                <label className="rounded-2xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/15 p-4 flex items-center justify-between gap-3 cursor-pointer">
+                <label className="rounded-2xl bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/55 dark:border-white/12 p-4 flex items-center justify-between gap-3 cursor-pointer">
                   <div className="space-y-0.5">
-                    <p className="text-xs font-bold">
+                    <p className="text-xs font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">
                       {lang === 'ar' ? 'إظهار زر تحميل التطبيق لزوار الموقع' : 'Show App Download Button on Website'}
                     </p>
-                    <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f]">
+                    <p className="text-[11px] text-[#554245] dark:text-[#DBC0C3]">
                       {lang === 'ar'
                         ? 'يظهر للزوار على المتصفح فقط ويختفي تلقائياً داخل تطبيق الأندرويد المثبّت.'
                         : 'Shown to web browser visitors and hidden inside the installed Android app.'}
@@ -4354,13 +4526,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         enabled: e.target.checked,
                       }))
                     }
-                    className="w-5 h-5 accent-[#0f6b4f] shrink-0"
+                    className="w-5 h-5 accent-[#6C1530] shrink-0"
                   />
                 </label>
 
                 {/* Source Type Selector */}
                 <div className="space-y-2">
-                  <p className="text-xs font-bold">
+                  <p className="text-xs font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">
                     {lang === 'ar' ? 'مصدر التحميل:' : 'Download Source:'}
                   </p>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -4371,11 +4543,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       }
                       className={`p-3.5 rounded-2xl border text-start flex items-center gap-3 transition-colors ${
                         draftAppDownload.sourceType === 'file'
-                          ? 'bg-[#0f6b4f] text-white border-[#0f6b4f] shadow-sm'
-                          : 'bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border-[#0f6b4f]/20 hover:border-[#0f6b4f]/45'
+                          ? 'bg-[#276866] dark:bg-[#93D2CF] text-white dark:text-[#003736] border-[#276866] shadow-sm'
+                          : 'bg-[#F7F2F3] dark:bg-[#201F20] border-[#DBC0C3]/55 dark:border-white/12 text-[#1C1B1C] dark:text-[#E6E1E2] hover:border-[#276866]/50'
                       }`}
                     >
-                      <Upload className="w-5 h-5 shrink-0" />
+                      <span className="material-symbols-outlined text-[22px] shrink-0" aria-hidden="true">upload</span>
                       <div>
                         <p className="text-xs font-bold">
                           {lang === 'ar' ? 'رفع ملف APK من الهاتف' : 'Upload APK from Phone/PC'}
@@ -4393,11 +4565,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       }
                       className={`p-3.5 rounded-2xl border text-start flex items-center gap-3 transition-colors ${
                         draftAppDownload.sourceType === 'link'
-                          ? 'bg-[#0f6b4f] text-white border-[#0f6b4f] shadow-sm'
-                          : 'bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border-[#0f6b4f]/20 hover:border-[#0f6b4f]/45'
+                          ? 'bg-[#276866] dark:bg-[#93D2CF] text-white dark:text-[#003736] border-[#276866] shadow-sm'
+                          : 'bg-[#F7F2F3] dark:bg-[#201F20] border-[#DBC0C3]/55 dark:border-white/12 text-[#1C1B1C] dark:text-[#E6E1E2] hover:border-[#276866]/50'
                       }`}
                     >
-                      <ExternalLink className="w-5 h-5 shrink-0" />
+                      <span className="material-symbols-outlined text-[22px] shrink-0" aria-hidden="true">open_in_new</span>
                       <div>
                         <p className="text-xs font-bold">
                           {lang === 'ar' ? 'رابط تحميل مباشر (HTTPS)' : 'Direct HTTPS Link'}
@@ -4411,20 +4583,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </div>
 
                 {draftAppDownload.sourceType === 'file' ? (
-                  <div className="rounded-2xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/20 p-4 space-y-3">
+                  <div className="rounded-2xl bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/55 dark:border-white/12 p-4 space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
-                        <p className="text-xs font-bold">
+                        <p className="text-xs font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">
                           {lang === 'ar' ? 'ملف حزمة الأندرويد (.apk)' : 'Android Package File (.apk)'}
                         </p>
-                        <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f]">
+                        <p className="text-[11px] text-[#554245] dark:text-[#DBC0C3]">
                           {lang === 'ar'
                             ? 'اختر ملف التطبيق من هاتفك وسيُرفع ويُنشر تلقائياً بدون حدود سيرفر.'
                             : 'Select the APK from your phone/device; it uploads safely in chunks.'}
                         </p>
                       </div>
-                      <label className="min-h-[40px] px-4 rounded-full bg-[#0f6b4f] text-white text-xs font-bold inline-flex items-center gap-2 cursor-pointer hover:bg-[#0a4e39]">
-                        <Upload className="w-4 h-4 text-[#c9a44c]" />
+                      <label className="min-h-[40px] px-4 rounded-full bg-[#6C1530] hover:bg-[#8A2D46] dark:bg-[#FFB2BF] dark:text-[#620C29] text-white text-xs font-bold inline-flex items-center gap-2 cursor-pointer transition-colors">
+                        <span className="material-symbols-outlined text-[18px]" aria-hidden="true">upload</span>
                         <span>
                           {apkUploading
                             ? lang === 'ar'
@@ -4450,13 +4622,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
                     {apkUploading && (
                       <div className="space-y-1.5">
-                        <div className="w-full h-2.5 rounded-full bg-[#0f6b4f]/15 overflow-hidden">
+                        <div className="w-full h-2.5 rounded-full bg-[#ECE7E8] dark:bg-white/10 overflow-hidden">
                           <div
-                            className="h-full bg-[#0f6b4f] transition-all duration-200"
+                            className="h-full bg-gradient-to-r from-[#6C1530] to-[#276866] dark:from-[#FFB2BF] dark:to-[#93D2CF] transition-all duration-200"
                             style={{ width: `${apkUploadProgress}%` }}
                           />
                         </div>
-                        <p className="text-[11px] text-[#0f6b4f] dark:text-[#34d399] font-semibold">
+                        <p className="text-[11px] text-[#2E6E6C] dark:text-[#93D2CF] font-semibold">
                           {lang === 'ar'
                             ? `جاري رفع ملف التطبيق بأمان... ${apkUploadProgress}% (لا تغلق الصفحة)`
                             : `Uploading APK safely... ${apkUploadProgress}% (keep page open)`}
@@ -4465,12 +4637,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     )}
 
                     {draftAppDownload.packageId && draftAppDownload.fileSizeBytes > 0 && !apkUploading && (
-                      <div className="rounded-xl bg-white/85 dark:bg-[#13201b] border border-[#0f6b4f]/20 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <div className="rounded-xl bg-white dark:bg-[#141314] border border-[#DBC0C3]/65 dark:border-white/15 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
                         <div className="space-y-0.5 min-w-0">
-                          <p className="font-bold truncate text-[#0f6b4f] dark:text-[#c9a44c]">
+                          <p className="font-bold truncate text-[#6C1530] dark:text-[#FFB2BF]">
                             {draftAppDownload.fileName}
                           </p>
-                          <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f] tabular-nums">
+                          <p className="text-[11px] text-[#554245] dark:text-[#DBC0C3] tabular-nums">
                             {formatApkSizeMb(draftAppDownload.fileSizeBytes)} ·{' '}
                             {lang === 'ar'
                               ? `${formatNumber(draftAppDownload.totalChunks, lang)} جزء`
@@ -4481,9 +4653,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           type="button"
                           disabled={savingAppDownload}
                           onClick={() => void handleClearUploadedApk()}
-                          className="min-h-[34px] px-3 rounded-full border border-red-500/30 text-red-600 dark:text-red-400 text-[11px] font-bold flex items-center gap-1 hover:bg-red-500/10"
+                          className="min-h-[34px] px-3 rounded-full bg-[#FFDAD6] dark:bg-[#93000A]/45 text-[#93000A] dark:text-[#FFB4AB] text-[11px] font-bold flex items-center gap-1 hover:opacity-90"
                         >
-                          <Trash2 className="w-3.5 h-3.5" />
+                          <span className="material-symbols-outlined text-[15px]" aria-hidden="true">delete</span>
                           <span>{lang === 'ar' ? 'حذف الملف' : 'Remove File'}</span>
                         </button>
                       </div>
@@ -4491,7 +4663,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   </div>
                 ) : (
                   <label className="space-y-1 text-xs block">
-                    <span className="font-bold block">
+                    <span className="font-bold block text-[#1C1B1C] dark:text-[#E6E1E2]">
                       {lang === 'ar'
                         ? 'رابط تحميل التطبيق (HTTPS — مثلاً رابط Uptodown أو رابط APK مباشر)'
                         : 'App Download Link (HTTPS — Uptodown, Play Store, or direct APK URL)'}
@@ -4504,19 +4676,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       }
                       placeholder="https://..."
                       dir="ltr"
-                      className="w-full min-h-[42px] px-4 rounded-xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/20 text-xs"
+                      className="w-full min-h-[42px] px-4 rounded-xl bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/65 dark:border-white/15 text-xs text-[#1C1B1C] dark:text-[#E6E1E2]"
                     />
                   </label>
                 )}
 
-                <label className="rounded-2xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/15 p-4 flex items-center justify-between gap-3 cursor-pointer">
+                <label className="rounded-2xl bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/55 dark:border-white/12 p-4 flex items-center justify-between gap-3 cursor-pointer">
                   <div className="space-y-0.5">
-                    <p className="text-xs font-bold">
+                    <p className="text-xs font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">
                       {lang === 'ar'
                         ? 'مزامنة تلقائية مع التحديثات وسجل النسخ الصادرة'
                         : 'Auto-Sync with App Updates & Releases'}
                     </p>
-                    <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f]">
+                    <p className="text-[11px] text-[#554245] dark:text-[#DBC0C3]">
                       {lang === 'ar'
                         ? 'عند رفع ملف APK أو حفظ إصدار جديد، يتم تسجيله في سجل النسخ الصادرة وتحديث رقم النسخة تلقائياً.'
                         : 'Automatically logs the release and updates the app update prompt when publishing.'}
@@ -4526,12 +4698,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     type="checkbox"
                     checked={autoSyncApkToUpdate}
                     onChange={(e) => setAutoSyncApkToUpdate(e.target.checked)}
-                    className="w-5 h-5 accent-[#0f6b4f] shrink-0"
+                    className="w-5 h-5 accent-[#276866] shrink-0"
                   />
                 </label>
 
-                <div className="rounded-2xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/15 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <span className="font-semibold text-[#5c6862] dark:text-[#98a69f]" dir="ltr">
+                <div className="rounded-2xl bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/55 dark:border-white/12 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="font-semibold text-[#554245] dark:text-[#DBC0C3]" dir="ltr">
                     https://nouralqran.vercel.app/download
                   </span>
                   <button
@@ -4541,9 +4713,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       setCopiedDlLink(true);
                       window.setTimeout(() => setCopiedDlLink(false), 2000);
                     }}
-                    className="px-3 py-1.5 rounded-full border border-[#0f6b4f]/25 font-bold text-[11px] inline-flex items-center gap-1.5 hover:bg-[#0f6b4f]/10"
+                    className="px-3 py-1.5 rounded-full bg-white dark:bg-[#141314] border border-[#DBC0C3]/65 dark:border-white/15 font-bold text-[11px] text-[#1C1B1C] dark:text-[#E6E1E2] inline-flex items-center gap-1.5 hover:border-[#6C1530]/45"
                   >
-                    <Copy className="w-3 h-3" />
+                    <span className="material-symbols-outlined text-[14px] text-[#6C1530] dark:text-[#FFB2BF]" aria-hidden="true">
+                      content_copy
+                    </span>
                     <span>
                       {copiedDlLink
                         ? lang === 'ar'
@@ -4558,7 +4732,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <label className="space-y-1 text-xs">
-                    <span className="font-bold block">
+                    <span className="font-bold block text-[#1C1B1C] dark:text-[#E6E1E2]">
                       {lang === 'ar' ? 'رقم الإصدار المعروض' : 'Displayed Version'}
                     </span>
                     <input
@@ -4570,12 +4744,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       }
                       placeholder={CURRENT_APP_VERSION}
                       dir="ltr"
-                      className="w-full min-h-[40px] px-3.5 rounded-xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/20 text-xs tabular-nums"
+                      className="w-full min-h-[40px] px-3.5 rounded-xl bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/65 dark:border-white/15 text-xs tabular-nums text-[#1C1B1C] dark:text-[#E6E1E2]"
                     />
                   </label>
 
                   <label className="space-y-1 text-xs">
-                    <span className="font-bold block">
+                    <span className="font-bold block text-[#1C1B1C] dark:text-[#E6E1E2]">
                       {lang === 'ar' ? 'رقم البناء (Build #)' : 'Build Number'}
                     </span>
                     <input
@@ -4584,12 +4758,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       max={1000000}
                       value={apkReleaseBuildNum}
                       onChange={(e) => setApkReleaseBuildNum(Math.max(1, Number(e.target.value) || 1))}
-                      className="w-full min-h-[40px] px-3.5 rounded-xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/20 text-xs tabular-nums"
+                      className="w-full min-h-[40px] px-3.5 rounded-xl bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/65 dark:border-white/15 text-xs tabular-nums text-[#1C1B1C] dark:text-[#E6E1E2]"
                     />
                   </label>
 
                   <label className="space-y-1 text-xs">
-                    <span className="font-bold block">
+                    <span className="font-bold block text-[#1C1B1C] dark:text-[#E6E1E2]">
                       {lang === 'ar' ? 'اسم الملف عند التحميل' : 'Download Filename'}
                     </span>
                     <input
@@ -4601,14 +4775,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       }
                       placeholder="Nour-Quran.apk"
                       dir="ltr"
-                      className="w-full min-h-[40px] px-3.5 rounded-xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/20 text-xs"
+                      className="w-full min-h-[40px] px-3.5 rounded-xl bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/65 dark:border-white/15 text-xs text-[#1C1B1C] dark:text-[#E6E1E2]"
                     />
                   </label>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <label className="space-y-1 text-xs">
-                    <span className="font-bold block">{lang === 'ar' ? 'وصف التحميل (عربي)' : 'Download Note (Arabic)'}</span>
+                    <span className="font-bold block text-[#1C1B1C] dark:text-[#E6E1E2]">
+                      {lang === 'ar' ? 'وصف التحميل (عربي)' : 'Download Note (Arabic)'}
+                    </span>
                     <textarea
                       rows={3}
                       maxLength={500}
@@ -4616,11 +4792,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       onChange={(e) =>
                         setDraftAppDownload((prev) => ({ ...prev, notesAr: e.target.value }))
                       }
-                      className="w-full p-3 rounded-xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/20 text-xs"
+                      className="w-full p-3 rounded-xl bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/65 dark:border-white/15 text-xs text-[#1C1B1C] dark:text-[#E6E1E2]"
                     />
                   </label>
                   <label className="space-y-1 text-xs">
-                    <span className="font-bold block">{lang === 'ar' ? 'وصف التحميل (إنجليزي)' : 'Download Note (English)'}</span>
+                    <span className="font-bold block text-[#1C1B1C] dark:text-[#E6E1E2]">
+                      {lang === 'ar' ? 'وصف التحميل (إنجليزي)' : 'Download Note (English)'}
+                    </span>
                     <textarea
                       rows={3}
                       maxLength={500}
@@ -4629,7 +4807,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         setDraftAppDownload((prev) => ({ ...prev, notesEn: e.target.value }))
                       }
                       dir="ltr"
-                      className="w-full p-3 rounded-xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/20 text-xs"
+                      className="w-full p-3 rounded-xl bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/65 dark:border-white/15 text-xs text-[#1C1B1C] dark:text-[#E6E1E2]"
                     />
                   </label>
                 </div>
@@ -4639,9 +4817,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     type="button"
                     disabled={savingAppDownload || apkUploading}
                     onClick={() => void handleSaveAppDownload()}
-                    className="min-h-[46px] px-5 rounded-full bg-[#0f6b4f] text-white text-xs font-bold flex items-center gap-2 hover:bg-[#0a4e39] disabled:opacity-60 shadow-sm"
+                    className="min-h-[46px] px-5 rounded-full bg-[#6C1530] hover:bg-[#8A2D46] dark:bg-[#FFB2BF] dark:text-[#620C29] text-white text-xs font-bold flex items-center gap-2 disabled:opacity-60 shadow-sm"
                   >
-                    <Check className="w-4 h-4 text-[#c9a44c]" />
+                    <span className="material-symbols-outlined text-[18px]" aria-hidden="true">check_circle</span>
                     <span>
                       {savingAppDownload
                         ? lang === 'ar'
@@ -4663,9 +4841,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           lang === 'ar' ? 'تم إخفاء زر تحميل التطبيق عن الزوار.' : 'App download hidden.'
                         )
                       }
-                      className="min-h-[46px] px-4 rounded-full border border-red-500/30 text-red-600 dark:text-red-400 text-xs font-bold flex items-center gap-1.5 hover:bg-red-500/10 disabled:opacity-60"
+                      className="min-h-[46px] px-4 rounded-full bg-[#FFDAD6] dark:bg-[#93000A]/45 text-[#93000A] dark:text-[#FFB4AB] text-xs font-bold flex items-center gap-1.5 hover:opacity-90 disabled:opacity-60"
                     >
-                      <PowerOff className="w-4 h-4" />
+                      <span className="material-symbols-outlined text-[18px]" aria-hidden="true">power_settings_new</span>
                       <span>{lang === 'ar' ? 'إخفاء التحميل' : 'Disable Download'}</span>
                     </button>
                   )}
@@ -4674,20 +4852,22 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
               {/* Visitor Preview */}
               <div className="lg:col-span-5 space-y-2.5">
-                <p className="text-xs font-bold">
+                <p className="text-xs font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">
                   {lang === 'ar' ? 'معاينة بطاقة التحميل للزوار:' : 'Visitor Download Card Preview:'}
                 </p>
-                <div className="rounded-3xl hero-emerald-surface text-[#f7f3ea] p-5 border border-[#c9a44c]/50 space-y-3 shadow-xl">
+                <div className="rounded-3xl bg-gradient-to-br from-[#6C1530] via-[#4A1C33] to-[#276866] text-white p-5 border border-white/20 space-y-3.5 shadow-xl">
                   <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2.5">
-                      <span className="w-10 h-10 rounded-2xl bg-white/12 border border-[#c9a44c]/55 flex items-center justify-center">
-                        <Smartphone className="w-5 h-5 text-[#c9a44c]" />
-                      </span>
+                    <div className="flex items-center gap-3">
+                      <img
+                        src={nourLogoImg}
+                        alt="نور"
+                        className="w-11 h-11 rounded-2xl object-contain p-1 border border-white/25 bg-white/15 shrink-0"
+                      />
                       <div>
                         <p className="text-sm font-bold">
                           {lang === 'ar' ? 'تحميل تطبيق نور (Android APK)' : 'Download Nour (Android APK)'}
                         </p>
-                        <p className="text-[11px] text-[#c9a44c] tabular-nums">
+                        <p className="text-[11px] text-[#AEEEEB] tabular-nums font-semibold">
                           v{draftAppDownload.versionLabel || CURRENT_APP_VERSION}
                           {draftAppDownload.sourceType === 'file' && draftAppDownload.fileSizeBytes > 0
                             ? ` · ${formatApkSizeMb(draftAppDownload.fileSizeBytes)}`
@@ -4695,14 +4875,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         </p>
                       </div>
                     </div>
+                    <span className="w-9 h-9 rounded-full bg-white/12 flex items-center justify-center shrink-0">
+                      <span className="material-symbols-outlined text-[20px] text-[#FFB2BF]" aria-hidden="true">smartphone</span>
+                    </span>
                   </div>
-                  <p className="text-xs text-[#f7f3ea]/85 leading-relaxed">
+                  <p className="text-xs text-white/90 leading-relaxed">
                     {(lang === 'ar' ? draftAppDownload.notesAr : draftAppDownload.notesEn) ||
                       (lang === 'ar' ? DEFAULT_APP_DOWNLOAD_CONFIG.notesAr : DEFAULT_APP_DOWNLOAD_CONFIG.notesEn)}
                   </p>
                   <div className="pt-1">
-                    <span className="w-full min-h-[42px] px-4 rounded-full bg-[#c9a44c] text-[#17211d] text-xs font-bold inline-flex items-center justify-center gap-2">
-                      <Download className="w-4 h-4" />
+                    <span className="w-full min-h-[42px] px-4 rounded-full bg-white text-[#6C1530] text-xs font-bold inline-flex items-center justify-center gap-2 shadow-sm">
+                      <span className="material-symbols-outlined text-[18px]" aria-hidden="true">download</span>
                       <span>
                         {draftAppDownload.sourceType === 'file'
                           ? lang === 'ar'
@@ -4724,7 +4907,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         {activeTab === 'support' && (
           <div className="space-y-4">
             {!isRootAdmin ? (
-              <div className="rounded-3xl crystal-card border border-[#0f6b4f]/15 p-8 text-center text-xs text-[#5c6862] dark:text-[#98a69f]">
+              <div className="rounded-3xl bg-white/85 dark:bg-[#1C1B1C]/86 backdrop-blur-xl border border-white/90 dark:border-white/12 shadow-[0_20px_50px_-12px_rgba(108,21,48,0.12)] p-8 text-center text-xs text-[#554245] dark:text-[#DBC0C3]">
                 {lang === 'ar'
                   ? 'عرض والرد على تذاكر الدعم المباشر متاح لحساب المشرف الرئيسي فقط حفاظاً على خصوصية رسائل المستخدمين.'
                   : 'Viewing and replying to user support tickets is restricted to the root administrator for user privacy.'}
@@ -4735,20 +4918,22 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   <div
                     className={`rounded-2xl px-4 py-3 text-xs font-semibold border ${
                       supportNotice.type === 'ok'
-                        ? 'bg-[#0f6b4f]/12 border-[#0f6b4f]/30 text-[#0f6b4f] dark:text-[#34d399]'
-                        : 'bg-red-500/10 border-red-500/30 text-red-600 dark:text-red-300'
+                        ? 'bg-[#AEEEEB]/55 dark:bg-[#00504E]/45 border-[#276866]/35 dark:border-[#93D2CF]/35 text-[#2E6E6C] dark:text-[#93D2CF]'
+                        : 'bg-[#FFDAD6]/80 dark:bg-[#93000A]/35 border-[#BA1A1A]/35 text-[#93000A] dark:text-[#FFB4AB]'
                     }`}
                   >
                     {supportNotice.text}
                   </div>
                 )}
 
-                <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
                   {/* Tickets Queue */}
-                  <div className="lg:col-span-5 rounded-3xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-5 space-y-3">
+                  <div className="rounded-3xl bg-white/85 dark:bg-[#1C1B1C]/86 backdrop-blur-xl border border-white/90 dark:border-white/12 shadow-[0_20px_50px_-12px_rgba(108,21,48,0.12)] dark:shadow-[0_20px_50px_-12px_rgba(0,0,0,0.55)] p-5 space-y-4">
                     <div className="flex items-center justify-between gap-2">
-                      <h2 className="text-base font-bold flex items-center gap-2">
-                        <MessageSquare className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c]" />
+                      <h2 className="text-base font-bold text-[#1C1B1C] dark:text-[#E6E1E2] flex items-center gap-2">
+                        <span className="material-symbols-outlined text-[20px] text-[#276866] dark:text-[#93D2CF]" aria-hidden="true">
+                          support_agent
+                        </span>
                         <span>
                           {lang === 'ar'
                             ? `تذاكر الدعم (${formatNumber(filteredSupportTickets.length, lang)})`
@@ -4758,13 +4943,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     </div>
 
                     <div className="relative">
-                      <Search className="w-4 h-4 text-[#5c6862] absolute top-1/2 -translate-y-1/2 start-3.5 pointer-events-none" />
+                      <span className="material-symbols-outlined text-[18px] text-[#554245] dark:text-[#DBC0C3] absolute top-1/2 -translate-y-1/2 start-3.5 pointer-events-none" aria-hidden="true">
+                        search
+                      </span>
                       <input
                         type="text"
                         value={ticketSearch}
                         onChange={(e) => setTicketSearch(e.target.value)}
                         placeholder={lang === 'ar' ? 'ابحث بالعنوان أو البريد...' : 'Search by title or email...'}
-                        className="w-full min-h-[40px] ps-10 pe-3 rounded-full bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/20 text-xs"
+                        className="w-full min-h-[40px] ps-10 pe-3 rounded-full bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/65 dark:border-white/15 text-xs text-[#1C1B1C] dark:text-[#E6E1E2] focus:outline-none focus:border-[#276866] dark:focus:border-[#93D2CF]"
                       />
                     </div>
 
@@ -4774,10 +4961,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           key={st}
                           type="button"
                           onClick={() => setTicketStatusFilter(st)}
-                          className={`px-3 py-1.5 rounded-full text-[11px] font-bold transition-colors ${
+                          className={`px-3 py-1.5 rounded-full text-xs font-bold transition-colors ${
                             ticketStatusFilter === st
-                              ? 'bg-[#0f6b4f] text-white'
-                              : 'bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 text-[#5c6862] dark:text-[#98a69f]'
+                              ? 'bg-[#276866] dark:bg-[#93D2CF] text-white dark:text-[#003736]'
+                              : 'bg-[#F7F2F3] dark:bg-[#201F20] text-[#554245] dark:text-[#DBC0C3] hover:text-[#1C1B1C] dark:hover:text-white'
                           }`}
                         >
                           {st === 'all'
@@ -4800,11 +4987,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     </div>
 
                     {filteredSupportTickets.length === 0 ? (
-                      <p className="text-xs text-[#5c6862] py-8 text-center">
+                      <p className="text-xs text-[#554245] dark:text-[#DBC0C3] py-8 text-center">
                         {lang === 'ar' ? 'لا توجد تذاكر مطابقة حالياً.' : 'No matching support tickets.'}
                       </p>
                     ) : (
-                      <div className="space-y-2 max-h-[520px] overflow-y-auto">
+                      <div className="space-y-2.5 max-h-[540px] overflow-y-auto">
                         {filteredSupportTickets.map((tkt) => {
                           const stMeta = getTicketStatusMeta(tkt.status, lang);
                           const selected = tkt.id === selectedSupportTicket?.id;
@@ -4813,24 +5000,28 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                               key={tkt.id}
                               type="button"
                               onClick={() => setSelectedTicketId(tkt.id)}
-                              className={`w-full text-start rounded-2xl p-3.5 border transition-colors space-y-1.5 ${
+                              className={`w-full text-start rounded-2xl p-4 transition-colors space-y-1.5 ${
                                 selected
-                                  ? 'bg-[#0f6b4f]/12 border-[#0f6b4f]/45 dark:border-[#c9a44c]/55'
-                                  : 'bg-[#f7f3ea]/75 dark:bg-[#0b1411]/75 border-[#0f6b4f]/12 hover:border-[#0f6b4f]/30'
+                                  ? 'bg-[#AEEEEB]/25 dark:bg-[#00504E]/35 border-2 border-[#276866] dark:border-[#93D2CF]'
+                                  : 'bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/55 dark:border-white/12 hover:border-[#6C1530]/40'
                               }`}
                             >
                               <div className="flex items-center justify-between gap-2">
-                                <span className="text-[11px] font-bold truncate">
-                                  {tkt.userName} · {tkt.userEmail || tkt.uid}
+                                <span className="font-bold text-sm text-[#1C1B1C] dark:text-[#E6E1E2] truncate">
+                                  {tkt.title}
                                 </span>
-                                <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border shrink-0 ${stMeta.className}`}>
+                                <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border shrink-0 ${stMeta.className}`}>
                                   {stMeta.label}
                                 </span>
                               </div>
-                              <p className="text-xs font-bold truncate">{tkt.title}</p>
-                              <div className="flex items-center justify-between gap-2 text-[11px] text-[#5c6862] dark:text-[#98a69f]">
-                                <span className="truncate">{getTicketCategoryLabel(tkt.category, lang)}</span>
-                                <span className="shrink-0 tabular-nums">
+                              <p className="font-mono text-xs text-[#554245] dark:text-[#DBC0C3] break-all">
+                                {tkt.userName} · {tkt.userEmail || tkt.uid}
+                              </p>
+                              <div className="flex items-center justify-between gap-2 text-xs font-semibold">
+                                <span className="text-[#6C1530] dark:text-[#FFB2BF] truncate">
+                                  {getTicketCategoryLabel(tkt.category, lang)}
+                                </span>
+                                <span className="shrink-0 font-mono tabular-nums text-[#276866] dark:text-[#93D2CF]">
                                   {formatNumber(tkt.description.length, lang)} {lang === 'ar' ? 'حرف' : 'ch'}
                                 </span>
                               </div>
@@ -4842,26 +5033,28 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   </div>
 
                   {/* Selected Ticket Conversation + Admin Close Control */}
-                  <div className="lg:col-span-7 rounded-3xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 flex flex-col overflow-hidden min-h-[520px] max-h-[680px]">
+                  <div className="rounded-3xl bg-white/85 dark:bg-[#1C1B1C]/86 backdrop-blur-xl border border-white/90 dark:border-white/12 shadow-[0_20px_50px_-12px_rgba(108,21,48,0.12)] dark:shadow-[0_20px_50px_-12px_rgba(0,0,0,0.55)] flex flex-col overflow-hidden min-h-[540px] max-h-[680px]">
                     {!selectedSupportTicket ? (
-                      <div className="flex-1 flex items-center justify-center p-8 text-xs text-[#5c6862]">
+                      <div className="flex-1 flex items-center justify-center p-8 text-xs text-[#554245] dark:text-[#DBC0C3]">
                         {lang === 'ar' ? 'اختر تذكرة من القائمة لعرضها والرد عليها.' : 'Select a ticket to view and reply.'}
                       </div>
                     ) : (
                       <>
-                        <div className="p-4 sm:p-5 border-b border-[#0f6b4f]/12 bg-[#f7f3ea]/65 dark:bg-[#0b1411]/65 flex flex-wrap items-start justify-between gap-3">
+                        <div className="p-4 sm:p-5 border-b border-[#DBC0C3]/45 dark:border-white/10 bg-[#F7F2F3] dark:bg-[#201F20] flex flex-wrap items-start justify-between gap-3">
                           <div className="space-y-1 min-w-0 flex-1">
                             <div className="flex flex-wrap items-center gap-2">
-                              <h3 className="text-sm sm:text-base font-bold">{selectedSupportTicket.title}</h3>
+                              <h3 className="text-sm sm:text-base font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">
+                                {selectedSupportTicket.title}
+                              </h3>
                               <span
-                                className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${
+                                className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
                                   getTicketStatusMeta(selectedSupportTicket.status, lang).className
                                 }`}
                               >
                                 {getTicketStatusMeta(selectedSupportTicket.status, lang).label}
                               </span>
                             </div>
-                            <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f]">
+                            <p className="text-xs text-[#554245] dark:text-[#DBC0C3] break-all">
                               {selectedSupportTicket.userName} ({selectedSupportTicket.userEmail || selectedSupportTicket.uid}) ·{' '}
                               {getTicketCategoryLabel(selectedSupportTicket.category, lang)}
                             </p>
@@ -4873,9 +5066,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                 type="button"
                                 disabled={updatingTicketStatus}
                                 onClick={() => void handleToggleTicketStatus(selectedSupportTicket, 'open')}
-                                className="min-h-[38px] px-4 rounded-full border border-[#0f6b4f]/30 text-[#0f6b4f] dark:text-[#34d399] text-xs font-bold flex items-center gap-1.5 hover:bg-[#0f6b4f]/10 disabled:opacity-60"
+                                className="min-h-[38px] px-4 rounded-full bg-[#AEEEEB] hover:bg-[#93e2de] dark:bg-[#00504E] dark:hover:bg-[#006966] text-[#2E6E6C] dark:text-[#93D2CF] text-xs font-bold flex items-center gap-1.5 disabled:opacity-60 transition-colors"
                               >
-                                <RotateCcw className="w-3.5 h-3.5" />
+                                <span className="material-symbols-outlined text-[15px]" aria-hidden="true">refresh</span>
                                 <span>{lang === 'ar' ? 'إعادة فتح التذكرة' : 'Reopen Ticket'}</span>
                               </button>
                             ) : (
@@ -4883,9 +5076,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                 type="button"
                                 disabled={updatingTicketStatus}
                                 onClick={() => void handleToggleTicketStatus(selectedSupportTicket, 'closed')}
-                                className="min-h-[38px] px-4 rounded-full bg-red-600 text-white text-xs font-bold flex items-center gap-1.5 hover:bg-red-700 disabled:opacity-60"
+                                className="min-h-[38px] px-4 rounded-full bg-[#FFDAD6] dark:bg-[#93000A]/45 text-[#93000A] dark:text-[#FFB4AB] text-xs font-bold flex items-center gap-1.5 hover:opacity-90 disabled:opacity-60"
                               >
-                                <PowerOff className="w-3.5 h-3.5" />
+                                <span className="material-symbols-outlined text-[15px]" aria-hidden="true">power_settings_new</span>
                                 <span>{lang === 'ar' ? 'إغلاق التذكرة' : 'Close Ticket'}</span>
                               </button>
                             )}
@@ -4900,7 +5093,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                 key={msg.id}
                                 className={`flex flex-col ${isAdminMsg ? 'items-end' : 'items-start'} gap-1`}
                               >
-                                <span className="text-[10px] font-bold text-[#5c6862] dark:text-[#98a69f] px-1">
+                                <span className="text-[11px] font-bold text-[#554245] dark:text-[#DBC0C3] px-1">
                                   {isAdminMsg
                                     ? lang === 'ar'
                                       ? `أنت (المشرف)`
@@ -4911,8 +5104,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                 <div
                                   className={`max-w-[88%] rounded-2xl px-4 py-2.5 text-xs leading-relaxed whitespace-pre-wrap ${
                                     isAdminMsg
-                                      ? 'bg-[#0f6b4f] text-white rounded-ee-sm'
-                                      : 'bg-[#f7f3ea] dark:bg-[#0b1411] border border-[#0f6b4f]/15 text-[#17211d] dark:text-[#ede7da] rounded-es-sm'
+                                      ? 'bg-[#276866] dark:bg-[#00504E] text-white rounded-ee-sm shadow-xs'
+                                      : 'bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/55 dark:border-white/12 text-[#1C1B1C] dark:text-[#E6E1E2] rounded-es-sm'
                                   }`}
                                 >
                                   {msg.text}
@@ -4923,8 +5116,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         </div>
 
                         {selectedSupportTicket.status === 'closed' ? (
-                          <div className="p-3.5 bg-[#f7f3ea] dark:bg-[#0b1411] border-t border-[#0f6b4f]/15 text-xs text-[#5c6862] flex items-center justify-center gap-2 font-semibold">
-                            <Lock className="w-4 h-4 text-[#c9a44c]" />
+                          <div className="p-3.5 bg-[#F7F2F3] dark:bg-[#201F20] border-t border-[#DBC0C3]/45 dark:border-white/10 text-xs text-[#554245] dark:text-[#DBC0C3] flex items-center justify-center gap-2 font-semibold">
+                            <span className="material-symbols-outlined text-[16px] text-[#6C1530] dark:text-[#FFB2BF]" aria-hidden="true">
+                              lock
+                            </span>
                             <span>
                               {lang === 'ar'
                                 ? 'هذه التذكرة مغلقة. أعد فتحها إذا أردت إرسال رد جديد.'
@@ -4934,7 +5129,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         ) : (
                           <form
                             onSubmit={handleAdminReplySubmit}
-                            className="p-3.5 bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border-t border-[#0f6b4f]/12 flex items-center gap-2"
+                            className="p-3.5 bg-[#F7F2F3] dark:bg-[#201F20] border-t border-[#DBC0C3]/45 dark:border-white/10 flex items-center gap-2"
                           >
                             <input
                               type="text"
@@ -4943,14 +5138,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                               onChange={(e) => setAdminReplyText(e.target.value)}
                               disabled={sendingAdminReply}
                               placeholder={lang === 'ar' ? 'اكتب رد المشرف المباشر هنا...' : 'Write admin reply...'}
-                              className="flex-1 min-h-[42px] px-4 rounded-full bg-white dark:bg-[#13201b] border border-[#0f6b4f]/20 text-xs focus:outline-none focus:border-[#0f6b4f]"
+                              className="flex-1 min-h-[42px] px-4 rounded-full bg-white dark:bg-[#141314] border border-[#DBC0C3]/65 dark:border-white/15 text-xs text-[#1C1B1C] dark:text-[#E6E1E2] focus:outline-none focus:border-[#276866] dark:focus:border-[#93D2CF]"
                             />
                             <button
                               type="submit"
                               disabled={sendingAdminReply || !adminReplyText.trim()}
-                              className="min-h-[42px] px-5 rounded-full bg-[#0f6b4f] text-white text-xs font-bold flex items-center gap-1.5 hover:bg-[#0a4e39] disabled:opacity-50 shrink-0"
+                              className="min-h-[42px] px-5 rounded-full bg-[#276866] hover:bg-[#1e5351] dark:bg-[#93D2CF] dark:text-[#003736] text-white text-xs font-bold flex items-center gap-1.5 disabled:opacity-50 shrink-0 transition-colors"
                             >
-                              <Send className="w-4 h-4" />
+                              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">send</span>
                               <span>{lang === 'ar' ? 'إرسال الرد' : 'Send Reply'}</span>
                             </button>
                           </form>
@@ -4966,101 +5161,134 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
         {/* TAB 4: CO-ADMINS ACCESS CONTROL (ROOT ADMIN ONLY) */}
         {activeTab === 'admins' && isRootAdmin && (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-            <div className="lg:col-span-5 rounded-3xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-6 space-y-4">
-              <h2 className="text-base font-bold flex items-center gap-2">
-                <UserPlus className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c]" />
-                <span>{lang === 'ar' ? 'إضافة مشرف مساعد' : 'Add Co-Admin'}</span>
-              </h2>
-              <p className="text-xs text-[#5c6862] dark:text-[#98a69f]">
-                {lang === 'ar'
-                  ? 'أدخل معرّف المستخدم (UID) وبريده لمنحه صلاحية إدارة الخلفية والزيارات (أو اختره من تبويب المستخدمين).'
-                  : 'Enter user UID & email to grant co-admin access (or promote directly from the Users tab).'}
-              </p>
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
+            <div className="rounded-3xl bg-white/85 dark:bg-[#1C1B1C]/86 backdrop-blur-xl border border-white/90 dark:border-white/12 shadow-[0_20px_50px_-12px_rgba(108,21,48,0.12)] dark:shadow-[0_20px_50px_-12px_rgba(0,0,0,0.55)] p-5 sm:p-6 space-y-4">
+              <div className="flex items-center gap-3">
+                <span className="w-10 h-10 rounded-xl bg-[#AEEEEB] dark:bg-[#00504E] text-[#2E6E6C] dark:text-[#93D2CF] inline-flex items-center justify-center shrink-0">
+                  <span className="material-symbols-outlined text-[20px]" aria-hidden="true">person_add</span>
+                </span>
+                <div className="min-w-0">
+                  <h2 className="text-base font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">
+                    {lang === 'ar' ? 'إضافة مشرف مساعد' : 'Add Co-Admin'}
+                  </h2>
+                  <p className="text-xs text-[#554245] dark:text-[#DBC0C3]">
+                    {lang === 'ar'
+                      ? 'أدخل معرّف المستخدم (UID) وبريده لمنحه صلاحية إدارة الخلفية والزيارات.'
+                      : 'Enter user UID & email to grant co-admin access (or promote from Users tab).'}
+                  </p>
+                </div>
+              </div>
 
               {adminActionNotice && (
                 <div
-                  className={`rounded-xl px-4 py-2.5 text-xs font-semibold border ${
+                  className={`rounded-2xl px-4 py-3 text-xs font-semibold border ${
                     adminActionNotice.type === 'ok'
-                      ? 'bg-[#0f6b4f]/12 border-[#0f6b4f]/30 text-[#0f6b4f] dark:text-[#34d399]'
-                      : 'bg-red-500/10 border-red-500/30 text-red-600 dark:text-red-300'
+                      ? 'bg-[#AEEEEB]/55 dark:bg-[#00504E]/45 border-[#276866]/35 dark:border-[#93D2CF]/35 text-[#2E6E6C] dark:text-[#93D2CF]'
+                      : 'bg-[#FFDAD6]/80 dark:bg-[#93000A]/35 border-[#BA1A1A]/35 text-[#93000A] dark:text-[#FFB4AB]'
                   }`}
                 >
                   {adminActionNotice.text}
                 </div>
               )}
 
-              <form onSubmit={handleAddAdmin} className="space-y-3">
-                <input
-                  type="text"
-                  required
-                  value={newAdminUid}
-                  onChange={(e) => setNewAdminUid(e.target.value)}
-                  placeholder="User UID"
-                  className="w-full min-h-[42px] px-4 rounded-full bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/20 text-xs"
-                />
-                <input
-                  type="email"
-                  required
-                  value={newAdminEmail}
-                  onChange={(e) => setNewAdminEmail(e.target.value)}
-                  placeholder={lang === 'ar' ? 'البريد الإلكتروني الموثق' : 'Verified Email'}
-                  className="w-full min-h-[42px] px-4 rounded-full bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/20 text-xs"
-                />
+              <form onSubmit={handleAddAdmin} className="space-y-3.5">
+                <label className="block space-y-1.5">
+                  <span className="block text-xs font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">
+                    {lang === 'ar' ? 'معرّف المستخدم (User UID)' : 'User UID'}
+                  </span>
+                  <input
+                    type="text"
+                    required
+                    dir="ltr"
+                    value={newAdminUid}
+                    onChange={(e) => setNewAdminUid(e.target.value)}
+                    placeholder="e.g. 9xK3mP..."
+                    className="w-full min-h-[42px] px-4 rounded-xl bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/65 dark:border-white/15 font-mono text-xs text-[#1C1B1C] dark:text-[#E6E1E2] focus:outline-none focus:border-[#276866] dark:focus:border-[#93D2CF]"
+                  />
+                </label>
+
+                <label className="block space-y-1.5">
+                  <span className="block text-xs font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">
+                    {lang === 'ar' ? 'البريد الإلكتروني الموثق' : 'Verified Email'}
+                  </span>
+                  <input
+                    type="email"
+                    required
+                    dir="ltr"
+                    value={newAdminEmail}
+                    onChange={(e) => setNewAdminEmail(e.target.value)}
+                    placeholder="name@example.com"
+                    className="w-full min-h-[42px] px-4 rounded-xl bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/65 dark:border-white/15 text-xs text-[#1C1B1C] dark:text-[#E6E1E2] focus:outline-none focus:border-[#276866] dark:focus:border-[#93D2CF]"
+                  />
+                </label>
+
                 <button
                   type="submit"
                   disabled={savingAdminRole}
-                  className="w-full min-h-[44px] rounded-full bg-[#0f6b4f] text-white text-xs font-bold hover:bg-[#0a4e39] disabled:opacity-60"
+                  className="w-full min-h-[44px] rounded-full bg-[#276866] hover:bg-[#1e5351] dark:bg-[#93D2CF] dark:text-[#003736] text-white text-xs font-bold flex items-center justify-center gap-2 disabled:opacity-60 transition-colors"
                 >
-                  {savingAdminRole
-                    ? lang === 'ar'
-                      ? 'جاري الحفظ...'
-                      : 'Saving...'
-                    : lang === 'ar'
-                    ? 'منح صلاحية المشرف'
-                    : 'Grant Admin Role'}
+                  <span className="material-symbols-outlined text-[18px]" aria-hidden="true">verified_user</span>
+                  <span>
+                    {savingAdminRole
+                      ? lang === 'ar'
+                        ? 'جاري الحفظ...'
+                        : 'Saving...'
+                      : lang === 'ar'
+                      ? 'منح صلاحية المشرف'
+                      : 'Grant Admin Role'}
+                  </span>
                 </button>
               </form>
             </div>
 
-            <div className="lg:col-span-7 rounded-3xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-6 space-y-4">
-              <h2 className="text-base font-bold flex items-center gap-2">
-                <ShieldCheck className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c]" />
+            <div className="rounded-3xl bg-white/85 dark:bg-[#1C1B1C]/86 backdrop-blur-xl border border-white/90 dark:border-white/12 shadow-[0_20px_50px_-12px_rgba(108,21,48,0.12)] dark:shadow-[0_20px_50px_-12px_rgba(0,0,0,0.55)] p-5 sm:p-6 space-y-4">
+              <h2 className="text-base font-bold text-[#1C1B1C] dark:text-[#E6E1E2] flex items-center gap-2">
+                <span className="material-symbols-outlined text-[20px] text-[#6C1530] dark:text-[#FFB2BF]" aria-hidden="true">
+                  shield_person
+                </span>
                 <span>{lang === 'ar' ? 'قائمة المشرفين المعتمدين' : 'Authorized Admins'}</span>
               </h2>
 
-              <div className="rounded-2xl bg-[#0f6b4f]/10 border border-[#0f6b4f]/25 p-4 flex items-center justify-between gap-2 text-xs">
-                <div>
-                  <p className="font-bold text-[#0f6b4f] dark:text-[#c9a44c]">{ROOT_ADMIN_EMAIL}</p>
-                  <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f]">
+              <div className="rounded-2xl bg-[#F8DCDF]/35 dark:bg-[#8A2D46]/25 border border-[#6C1530]/30 dark:border-[#FFB2BF]/30 p-4 flex items-center justify-between gap-2 text-xs">
+                <div className="min-w-0">
+                  <p className="font-bold text-[#6C1530] dark:text-[#FFB2BF] truncate" dir="ltr">
+                    {ROOT_ADMIN_EMAIL}
+                  </p>
+                  <p className="text-[11px] text-[#554245] dark:text-[#DBC0C3]">
                     {lang === 'ar' ? 'المشرف الرئيسي الدائم' : 'Permanent Root Administrator'}
                   </p>
                 </div>
-                <ShieldCheck className="w-5 h-5 text-[#0f6b4f] dark:text-[#c9a44c]" />
+                <span className="w-10 h-10 rounded-full bg-[#F8DCDF] dark:bg-[#8A2D46]/45 text-[#6C1530] dark:text-[#FFA8B9] inline-flex items-center justify-center shrink-0">
+                  <span className="material-symbols-outlined text-[20px]" aria-hidden="true">verified_user</span>
+                </span>
               </div>
 
               {adminRoles.length === 0 ? (
-                <p className="text-xs text-[#5c6862] py-6 text-center">
+                <p className="text-xs text-[#554245] dark:text-[#DBC0C3] py-6 text-center">
                   {lang === 'ar' ? 'لا يوجد مشرفون مساعدون مضافون حالياً.' : 'No co-admins added yet.'}
                 </p>
               ) : (
-                <div className="space-y-2">
+                <div className="space-y-2.5">
                   {adminRoles.map((role) => (
                     <div
                       key={role.uid}
-                      className="rounded-2xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/15 p-3.5 flex items-center justify-between gap-3 text-xs"
+                      className="rounded-2xl bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/55 dark:border-white/12 p-4 flex items-center justify-between gap-3 text-xs"
                     >
                       <div className="min-w-0">
-                        <p className="font-bold truncate">{role.email}</p>
-                        <p className="text-[11px] text-[#5c6862] font-mono truncate">{role.uid}</p>
+                        <p className="font-bold text-[#1C1B1C] dark:text-[#E6E1E2] truncate" dir="ltr">
+                          {role.email}
+                        </p>
+                        <p className="text-[11px] text-[#554245] dark:text-[#DBC0C3] font-mono truncate" dir="ltr">
+                          {role.uid}
+                        </p>
                       </div>
                       <button
                         type="button"
                         onClick={() => void handleRemoveAdmin(role.uid)}
-                        className="w-9 h-9 rounded-full text-red-500 hover:bg-red-500/10 flex items-center justify-center shrink-0"
+                        className="w-10 h-10 rounded-full bg-[#FFDAD6] dark:bg-[#93000A]/45 text-[#93000A] dark:text-[#FFB4AB] hover:opacity-90 flex items-center justify-center shrink-0"
                         aria-label="Remove co-admin"
                       >
-                        <Trash2 className="w-4 h-4" />
+                        <span className="material-symbols-outlined text-[18px]" aria-hidden="true">delete</span>
                       </button>
                     </div>
                   ))}

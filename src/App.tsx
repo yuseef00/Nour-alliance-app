@@ -173,7 +173,7 @@ import {
 import assistantEmblemUrl from './assets/images/crystal_assistant_icon_1796505104077.jpg';
 
 const ACTIVE_UID_KEY = 'nour_active_uid_v1';
-const SPLASH_EMBLEM = '/src/assets/images/nour_logo.png';
+const SPLASH_EMBLEM = '/assets/aistudio/1000510656_59c81d11.png';
 const SURVEY_COMPLETED_KEY = 'nour_completed_surveys_v1';
 const SURVEY_DISMISSED_KEY = 'nour_dismissed_surveys_v1';
 const SURVEY_NOTIFIED_KEY = 'nour_notified_surveys_v1';

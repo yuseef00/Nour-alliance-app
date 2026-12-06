@@ -18,7 +18,7 @@ import {
   Type,
   User,
 } from 'lucide-react';
-import nourLogo from '../assets/images/nour_logo.png';
+const nourLogo = '/assets/aistudio/1000510656_59c81d11.png';
 import { Language } from '../types/nour';
 
 interface AdminStationeryStudioProps {

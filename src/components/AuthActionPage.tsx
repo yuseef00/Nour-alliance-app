@@ -28,7 +28,7 @@ import {
 } from '../services/firebase';
 import { AppBackdrop } from './AppBackdrop';
 
-const SPLASH_EMBLEM = '/src/assets/images/nour_logo.png';
+const SPLASH_EMBLEM = '/assets/aistudio/1000510656_59c81d11.png';
 
 export type AuthActionPageState =
   | { kind: 'verifyEmail'; oobCode?: string; email?: string }

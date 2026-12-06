@@ -1483,7 +1483,7 @@ export const DEFAULT_NAV_ICONS: NavIconsConfig = {
   library: '',
   worship: '',
   profile: '',
-  appLogo: '/src/assets/images/nour_logo.png',
+  appLogo: '/assets/aistudio/1000510656_59c81d11.png',
   tafsir: '',
   assistant: '',
   qibla: '',
@@ -1537,6 +1537,12 @@ export function resolveAppIconSlot(
         return { hidden: true, src: '' };
       }
       if (clean) {
+        if (
+          targetKey === 'appLogo' &&
+          (clean === '/src/assets/images/nour_logo.png' || clean === '/nour-logo.png')
+        ) {
+          return { hidden: false, src: '/assets/aistudio/1000510656_59c81d11.png' };
+        }
         return { hidden: false, src: clean };
       }
     }

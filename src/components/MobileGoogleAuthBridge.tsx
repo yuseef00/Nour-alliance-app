@@ -10,7 +10,7 @@ import {
 } from '../services/firebase';
 import { GoogleBrandIcon } from './GoogleBrandIcon';
 
-const SPLASH_EMBLEM = '/src/assets/images/nour_logo.png';
+const SPLASH_EMBLEM = '/assets/aistudio/1000510656_59c81d11.png';
 
 function buildAndroidIntentUrl(deepLink: string): string {
   const withoutScheme = deepLink.replace(/^nourapp:\/\//i, '').replace('#', '?');

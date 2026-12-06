@@ -4,7 +4,7 @@ import { ArrowLeft, ArrowRight, BookOpen } from 'lucide-react';
 import { CustomIconRecord, Language, NavIconsConfig } from '../types/nour';
 import { resolveAppIconSlot } from '../services/firebase';
 import crystalBackdropUrl from '../assets/images/crystal_player_backdrop_1796480054499.jpg';
-import nourLogoUrl from '../assets/images/nour_logo.png';
+const nourLogoUrl = '/assets/aistudio/1000510656_59c81d11.png';
 
 const SPLASH_DURATION_MS = 3000;
 

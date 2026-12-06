@@ -1,21 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  BarChart3,
-  Bell,
-  BellOff,
-  Check,
-  ClipboardList,
-  Copy,
-  Download,
-  Edit3,
-  ExternalLink,
-  Plus,
-  Share2,
-  Star,
-  Trash2,
-  Users,
-} from 'lucide-react';
-import {
   Language,
   SurveyQuestion,
   SurveyQuestionType,
@@ -333,28 +317,30 @@ export const AdminSurveysPanel: React.FC<AdminSurveysPanelProps> = ({ lang, onPr
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       {notice && (
         <div
           className={`rounded-2xl px-4 py-3 text-xs font-semibold border ${
             notice.type === 'ok'
-              ? 'bg-[#0f6b4f]/12 border-[#0f6b4f]/30 text-[#0f6b4f] dark:text-[#34d399]'
-              : 'bg-red-500/10 border-red-500/30 text-red-600 dark:text-red-300'
+              ? 'bg-[#AEEEEB]/55 dark:bg-[#00504E]/45 border-[#276866]/35 dark:border-[#93D2CF]/35 text-[#2E6E6C] dark:text-[#93D2CF]'
+              : 'bg-[#FFDAD6]/80 dark:bg-[#93000A]/35 border-[#BA1A1A]/35 text-[#93000A] dark:text-[#FFB4AB]'
           }`}
         >
           {notice.text}
         </div>
       )}
 
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
         {/* Survey Builder Form */}
         <form
           onSubmit={handleSaveSurvey}
-          className="xl:col-span-6 rounded-3xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-5 sm:p-6 space-y-4"
+          className="rounded-3xl bg-white/85 dark:bg-[#1C1B1C]/86 backdrop-blur-xl border border-white/90 dark:border-white/12 shadow-[0_20px_50px_-12px_rgba(108,21,48,0.12)] dark:shadow-[0_20px_50px_-12px_rgba(0,0,0,0.55)] p-5 sm:p-6 space-y-5"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-base font-bold flex items-center gap-2">
-              <ClipboardList className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c]" />
+            <h2 className="text-base font-bold text-[#1C1B1C] dark:text-[#E6E1E2] flex items-center gap-2">
+              <span className="material-symbols-outlined text-[20px] text-[#6C1530] dark:text-[#FFB2BF]" aria-hidden="true">
+                assignment_add
+              </span>
               <span>
                 {editingSurveyId
                   ? lang === 'ar'
@@ -369,16 +355,18 @@ export const AdminSurveysPanel: React.FC<AdminSurveysPanelProps> = ({ lang, onPr
               <button
                 type="button"
                 onClick={resetForm}
-                className="min-h-[34px] px-3 rounded-full border border-[#0f6b4f]/25 text-[11px] font-bold hover:bg-[#0f6b4f]/10"
+                className="min-h-[34px] px-3.5 rounded-full bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/60 dark:border-white/15 text-[11px] font-bold text-[#6C1530] dark:text-[#FFB2BF] hover:opacity-90 whitespace-nowrap"
               >
                 {lang === 'ar' ? 'استبيان جديد' : 'New Survey'}
               </button>
             )}
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <label className="space-y-1 text-xs">
-              <span className="font-bold block">{lang === 'ar' ? 'عنوان الاستبيان (عربي) *' : 'Title (Arabic) *'}</span>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <label className="space-y-1.5 text-xs">
+              <span className="font-bold text-[#554245] dark:text-[#DBC0C3] block">
+                {lang === 'ar' ? 'عنوان الاستبيان (عربي) *' : 'Title (Arabic) *'}
+              </span>
               <input
                 type="text"
                 required
@@ -386,11 +374,13 @@ export const AdminSurveysPanel: React.FC<AdminSurveysPanelProps> = ({ lang, onPr
                 value={titleAr}
                 onChange={(e) => setTitleAr(e.target.value)}
                 placeholder={lang === 'ar' ? 'مثال: استطلاع رأي حول تطوير تطبيق نور' : 'Survey title in Arabic'}
-                className="w-full min-h-[42px] px-3.5 rounded-xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/20 text-xs"
+                className="w-full min-h-[42px] px-3.5 rounded-xl bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/65 dark:border-white/12 text-xs text-[#1C1B1C] dark:text-[#E6E1E2] placeholder:text-[#554245]/60 dark:placeholder:text-[#DBC0C3]/55 focus:outline-none focus:ring-2 focus:ring-[#6C1530]/25 dark:focus:ring-[#FFB2BF]/30"
               />
             </label>
-            <label className="space-y-1 text-xs">
-              <span className="font-bold block">{lang === 'ar' ? 'العنوان بالإنجليزية (اختياري)' : 'Title (English)'}</span>
+            <label className="space-y-1.5 text-xs">
+              <span className="font-bold text-[#554245] dark:text-[#DBC0C3] block">
+                {lang === 'ar' ? 'العنوان بالإنجليزية (اختياري)' : 'Title (English)'}
+              </span>
               <input
                 type="text"
                 dir="ltr"
@@ -398,25 +388,29 @@ export const AdminSurveysPanel: React.FC<AdminSurveysPanelProps> = ({ lang, onPr
                 value={titleEn}
                 onChange={(e) => setTitleEn(e.target.value)}
                 placeholder="Nour User Feedback Survey"
-                className="w-full min-h-[42px] px-3.5 rounded-xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/20 text-xs"
+                className="w-full min-h-[42px] px-3.5 rounded-xl bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/65 dark:border-white/12 text-xs text-[#1C1B1C] dark:text-[#E6E1E2] placeholder:text-[#554245]/60 dark:placeholder:text-[#DBC0C3]/55 focus:outline-none focus:ring-2 focus:ring-[#6C1530]/25 dark:focus:ring-[#FFB2BF]/30"
               />
             </label>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <label className="space-y-1 text-xs">
-              <span className="font-bold block">{lang === 'ar' ? 'وصف الاستبيان (عربي)' : 'Description (AR)'}</span>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <label className="space-y-1.5 text-xs">
+              <span className="font-bold text-[#554245] dark:text-[#DBC0C3] block">
+                {lang === 'ar' ? 'وصف الاستبيان (عربي)' : 'Description (AR)'}
+              </span>
               <textarea
                 rows={2}
                 maxLength={1500}
                 value={descriptionAr}
                 onChange={(e) => setDescriptionAr(e.target.value)}
                 placeholder={lang === 'ar' ? 'رسالة ترحيبية مختصرة للمشاركين...' : 'Short introduction...'}
-                className="w-full p-3 rounded-xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/20 text-xs"
+                className="w-full p-3 rounded-xl bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/65 dark:border-white/12 text-xs text-[#1C1B1C] dark:text-[#E6E1E2] placeholder:text-[#554245]/60 dark:placeholder:text-[#DBC0C3]/55 focus:outline-none focus:ring-2 focus:ring-[#6C1530]/25 dark:focus:ring-[#FFB2BF]/30"
               />
             </label>
-            <label className="space-y-1 text-xs">
-              <span className="font-bold block">{lang === 'ar' ? 'الوصف بالإنجليزية (اختياري)' : 'Description (EN)'}</span>
+            <label className="space-y-1.5 text-xs">
+              <span className="font-bold text-[#554245] dark:text-[#DBC0C3] block">
+                {lang === 'ar' ? 'الوصف بالإنجليزية (اختياري)' : 'Description (EN)'}
+              </span>
               <textarea
                 rows={2}
                 dir="ltr"
@@ -424,31 +418,35 @@ export const AdminSurveysPanel: React.FC<AdminSurveysPanelProps> = ({ lang, onPr
                 value={descriptionEn}
                 onChange={(e) => setDescriptionEn(e.target.value)}
                 placeholder="Optional description..."
-                className="w-full p-3 rounded-xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/20 text-xs"
+                className="w-full p-3 rounded-xl bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/65 dark:border-white/12 text-xs text-[#1C1B1C] dark:text-[#E6E1E2] placeholder:text-[#554245]/60 dark:placeholder:text-[#DBC0C3]/55 focus:outline-none focus:ring-2 focus:ring-[#6C1530]/25 dark:focus:ring-[#FFB2BF]/30"
               />
             </label>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <label className="flex items-center justify-between gap-2 rounded-2xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/15 px-3.5 py-2.5 text-xs cursor-pointer">
-              <span className="font-bold flex items-center gap-1.5">
-                <Bell className="w-3.5 h-3.5 text-[#0f6b4f] dark:text-[#c9a44c]" />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <label className="flex items-center justify-between gap-2 rounded-2xl bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/55 dark:border-white/12 px-4 py-3 text-xs cursor-pointer">
+              <span className="font-bold flex items-center gap-2 text-[#1C1B1C] dark:text-[#E6E1E2]">
+                <span className="material-symbols-outlined text-[18px] text-[#6C1530] dark:text-[#FFB2BF]" aria-hidden="true">
+                  notifications
+                </span>
                 <span>{lang === 'ar' ? 'إرسال إشعار داخل التطبيق' : 'Notify App Users'}</span>
               </span>
               <input
                 type="checkbox"
                 checked={notifyInApp}
                 onChange={(e) => setNotifyInApp(e.target.checked)}
-                className="w-4 h-4 accent-[#0f6b4f]"
+                className="w-4 h-4 rounded accent-[#6C1530] dark:accent-[#FFB2BF] shrink-0"
               />
             </label>
 
-            <label className="flex items-center justify-between gap-2 rounded-2xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/15 px-3.5 py-2.5 text-xs">
-              <span className="font-bold">{lang === 'ar' ? 'حالة الاستبيان' : 'Status'}</span>
+            <label className="flex items-center justify-between gap-2 rounded-2xl bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/55 dark:border-white/12 px-4 py-3 text-xs">
+              <span className="font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">
+                {lang === 'ar' ? 'حالة الاستبيان' : 'Status'}
+              </span>
               <select
                 value={status}
                 onChange={(e) => setStatus(e.target.value as SurveyStatus)}
-                className="px-2.5 py-1 rounded-lg bg-white dark:bg-[#13201b] border border-[#0f6b4f]/20 text-xs font-bold"
+                className="px-3 py-1.5 rounded-xl bg-white dark:bg-[#141314] border border-[#DBC0C3]/60 dark:border-white/15 text-xs font-bold text-[#1C1B1C] dark:text-[#E6E1E2] focus:outline-none"
               >
                 <option value="active">{lang === 'ar' ? 'نشط ومفتوح' : 'Active'}</option>
                 <option value="closed">{lang === 'ar' ? 'مغلق' : 'Closed'}</option>
@@ -459,7 +457,7 @@ export const AdminSurveysPanel: React.FC<AdminSurveysPanelProps> = ({ lang, onPr
           {/* Questions Builder */}
           <div className="space-y-3 pt-1">
             <div className="flex items-center justify-between gap-2">
-              <h3 className="text-xs font-bold text-[#0f6b4f] dark:text-[#c9a44c]">
+              <h3 className="text-xs font-bold text-[#6C1530] dark:text-[#FFB2BF] tabular-nums">
                 {lang === 'ar'
                   ? `الأسئلة (${formatNumber(questions.length, lang)} / ١٥)`
                   : `Questions (${questions.length} / 15)`}
@@ -468,9 +466,9 @@ export const AdminSurveysPanel: React.FC<AdminSurveysPanelProps> = ({ lang, onPr
                 type="button"
                 disabled={questions.length >= 15}
                 onClick={handleAddQuestion}
-                className="min-h-[34px] px-3 rounded-full bg-[#0f6b4f]/12 text-[#0f6b4f] dark:text-[#c9a44c] text-[11px] font-bold inline-flex items-center gap-1 hover:bg-[#0f6b4f]/20 disabled:opacity-50"
+                className="min-h-[34px] px-3.5 rounded-full bg-[#F8DCDF] dark:bg-[#8A2D46]/45 text-[#6C1530] dark:text-[#FFA8B9] text-[11px] font-bold inline-flex items-center gap-1 hover:opacity-90 disabled:opacity-50 whitespace-nowrap"
               >
-                <Plus className="w-3.5 h-3.5" />
+                <span className="material-symbols-outlined text-[16px]" aria-hidden="true">add</span>
                 <span>{lang === 'ar' ? 'إضافة سؤال' : 'Add Question'}</span>
               </button>
             </div>
@@ -479,31 +477,31 @@ export const AdminSurveysPanel: React.FC<AdminSurveysPanelProps> = ({ lang, onPr
               {questions.map((q, qIdx) => (
                 <div
                   key={q.id}
-                  className="rounded-2xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border border-[#0f6b4f]/15 p-3.5 space-y-2.5"
+                  className="rounded-2xl bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/55 dark:border-white/12 p-4 space-y-3"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-[11px] font-bold text-[#0f6b4f] dark:text-[#c9a44c]">
+                    <span className="text-xs font-bold text-[#6C1530] dark:text-[#FFB2BF] tabular-nums">
                       {lang === 'ar' ? `السؤال ${formatNumber(qIdx + 1, lang)}` : `Question ${qIdx + 1}`}
                     </span>
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 flex-wrap">
                       <select
                         value={q.type}
                         onChange={(e) =>
                           handleUpdateQuestion(qIdx, { type: e.target.value as SurveyQuestionType })
                         }
-                        className="min-h-[30px] px-2.5 rounded-lg bg-white dark:bg-[#13201b] border border-[#0f6b4f]/20 text-[11px] font-semibold"
+                        className="min-h-[32px] px-2.5 rounded-xl bg-white dark:bg-[#141314] border border-[#DBC0C3]/65 dark:border-white/15 text-[11px] font-semibold text-[#1C1B1C] dark:text-[#E6E1E2] focus:outline-none"
                       >
                         <option value="single">{lang === 'ar' ? 'اختيار واحد' : 'Single Choice'}</option>
                         <option value="multiple">{lang === 'ar' ? 'اختيار متعدد' : 'Multiple Choice'}</option>
                         <option value="rating">{lang === 'ar' ? 'تقييم بالنجوم (١-٥)' : 'Star Rating (1-5)'}</option>
                         <option value="text">{lang === 'ar' ? 'إجابة نصية' : 'Open Text'}</option>
                       </select>
-                      <label className="inline-flex items-center gap-1 text-[11px] font-semibold cursor-pointer">
+                      <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#554245] dark:text-[#DBC0C3] cursor-pointer">
                         <input
                           type="checkbox"
                           checked={q.required}
                           onChange={(e) => handleUpdateQuestion(qIdx, { required: e.target.checked })}
-                          className="accent-[#0f6b4f]"
+                          className="rounded accent-[#6C1530] dark:accent-[#FFB2BF]"
                         />
                         <span>{lang === 'ar' ? 'إلزامي' : 'Required'}</span>
                       </label>
@@ -512,15 +510,15 @@ export const AdminSurveysPanel: React.FC<AdminSurveysPanelProps> = ({ lang, onPr
                           type="button"
                           onClick={() => handleRemoveQuestion(qIdx)}
                           aria-label="Remove question"
-                          className="w-7 h-7 rounded-full text-red-500 hover:bg-red-500/10 flex items-center justify-center"
+                          className="w-7 h-7 rounded-full bg-[#FFDAD6] dark:bg-[#93000A]/45 text-[#93000A] dark:text-[#FFB4AB] hover:opacity-90 flex items-center justify-center"
                         >
-                          <Trash2 className="w-3.5 h-3.5" />
+                          <span className="material-symbols-outlined text-[15px]" aria-hidden="true">delete</span>
                         </button>
                       )}
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     <input
                       type="text"
                       required
@@ -528,7 +526,7 @@ export const AdminSurveysPanel: React.FC<AdminSurveysPanelProps> = ({ lang, onPr
                       value={q.promptAr}
                       onChange={(e) => handleUpdateQuestion(qIdx, { promptAr: e.target.value })}
                       placeholder={lang === 'ar' ? 'نص السؤال بالعربية *' : 'Arabic question text *'}
-                      className="w-full min-h-[38px] px-3 rounded-xl bg-white dark:bg-[#13201b] border border-[#0f6b4f]/20 text-xs"
+                      className="w-full min-h-[38px] px-3 rounded-xl bg-white dark:bg-[#141314] border border-[#DBC0C3]/65 dark:border-white/15 text-xs text-[#1C1B1C] dark:text-[#E6E1E2] focus:outline-none focus:ring-2 focus:ring-[#6C1530]/20"
                     />
                     <input
                       type="text"
@@ -537,14 +535,14 @@ export const AdminSurveysPanel: React.FC<AdminSurveysPanelProps> = ({ lang, onPr
                       value={q.promptEn}
                       onChange={(e) => handleUpdateQuestion(qIdx, { promptEn: e.target.value })}
                       placeholder="English question (optional)"
-                      className="w-full min-h-[38px] px-3 rounded-xl bg-white dark:bg-[#13201b] border border-[#0f6b4f]/20 text-xs"
+                      className="w-full min-h-[38px] px-3 rounded-xl bg-white dark:bg-[#141314] border border-[#DBC0C3]/65 dark:border-white/15 text-xs text-[#1C1B1C] dark:text-[#E6E1E2] focus:outline-none focus:ring-2 focus:ring-[#6C1530]/20"
                     />
                   </div>
 
                   {(q.type === 'single' || q.type === 'multiple') && (
-                    <div className="space-y-1.5 pt-1">
+                    <div className="space-y-2 pt-1">
                       <div className="flex items-center justify-between">
-                        <span className="text-[11px] font-semibold text-[#5c6862] dark:text-[#98a69f]">
+                        <span className="text-[11px] font-semibold text-[#554245] dark:text-[#DBC0C3]">
                           {lang === 'ar' ? 'الخيارات:' : 'Options:'}
                         </span>
                         {q.options.length < 10 && (
@@ -555,7 +553,7 @@ export const AdminSurveysPanel: React.FC<AdminSurveysPanelProps> = ({ lang, onPr
                                 options: [...q.options, `${lang === 'ar' ? 'خيار' : 'Option'} ${q.options.length + 1}`],
                               })
                             }
-                            className="text-[11px] font-bold text-[#0f6b4f] dark:text-[#c9a44c] hover:underline"
+                            className="text-[11px] font-bold text-[#6C1530] dark:text-[#FFB2BF] hover:underline"
                           >
                             + {lang === 'ar' ? 'خيار جديد' : 'Add option'}
                           </button>
@@ -563,7 +561,7 @@ export const AdminSurveysPanel: React.FC<AdminSurveysPanelProps> = ({ lang, onPr
                       </div>
                       <div className="space-y-1.5">
                         {q.options.map((opt, optIdx) => (
-                          <div key={`${q.id}_opt_${optIdx}`} className="flex items-center gap-1.5">
+                          <div key={`${q.id}_opt_${optIdx}`} className="flex items-center gap-2">
                             <input
                               type="text"
                               maxLength={140}
@@ -574,7 +572,7 @@ export const AdminSurveysPanel: React.FC<AdminSurveysPanelProps> = ({ lang, onPr
                                 handleUpdateQuestion(qIdx, { options: nextOpts });
                               }}
                               placeholder={`${lang === 'ar' ? 'الخيار' : 'Option'} ${optIdx + 1}`}
-                              className="flex-1 min-h-[34px] px-3 rounded-lg bg-white dark:bg-[#13201b] border border-[#0f6b4f]/15 text-xs"
+                              className="flex-1 min-h-[36px] px-3 rounded-xl bg-white dark:bg-[#141314] border border-[#DBC0C3]/60 dark:border-white/15 text-xs text-[#1C1B1C] dark:text-[#E6E1E2] focus:outline-none focus:ring-2 focus:ring-[#6C1530]/20"
                             />
                             {q.options.length > 1 && (
                               <button
@@ -583,10 +581,10 @@ export const AdminSurveysPanel: React.FC<AdminSurveysPanelProps> = ({ lang, onPr
                                   const nextOpts = q.options.filter((_, idx) => idx !== optIdx);
                                   handleUpdateQuestion(qIdx, { options: nextOpts });
                                 }}
-                                className="w-7 h-7 rounded-lg text-red-500 hover:bg-red-500/10 flex items-center justify-center"
+                                className="w-7 h-7 rounded-full bg-[#FFDAD6] dark:bg-[#93000A]/45 text-[#93000A] dark:text-[#FFB4AB] hover:opacity-90 flex items-center justify-center shrink-0"
                                 aria-label="Remove option"
                               >
-                                <Trash2 className="w-3 h-3" />
+                                <span className="material-symbols-outlined text-[14px]" aria-hidden="true">delete</span>
                               </button>
                             )}
                           </div>
@@ -602,9 +600,9 @@ export const AdminSurveysPanel: React.FC<AdminSurveysPanelProps> = ({ lang, onPr
           <button
             type="submit"
             disabled={saving}
-            className="w-full min-h-[46px] rounded-full bg-[#0f6b4f] text-white text-xs font-bold flex items-center justify-center gap-2 hover:bg-[#0a4e39] disabled:opacity-60 shadow-sm"
+            className="w-full min-h-[46px] px-6 rounded-full bg-[#6C1530] hover:bg-[#8A2D46] dark:bg-[#FFB2BF] dark:hover:bg-[#FFA8B9] text-white dark:text-[#620C29] text-xs font-bold flex items-center justify-center gap-2 disabled:opacity-60 shadow-sm transition-colors"
           >
-            <Check className="w-4 h-4 text-[#c9a44c]" />
+            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">check_circle</span>
             <span>
               {saving
                 ? lang === 'ar'
@@ -622,11 +620,13 @@ export const AdminSurveysPanel: React.FC<AdminSurveysPanelProps> = ({ lang, onPr
         </form>
 
         {/* Surveys Directory & Analytics */}
-        <div className="xl:col-span-6 space-y-5">
-          <div className="rounded-3xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-5 sm:p-6 space-y-4">
+        <div className="space-y-5">
+          <div className="rounded-3xl bg-white/85 dark:bg-[#1C1B1C]/86 backdrop-blur-xl border border-white/90 dark:border-white/12 shadow-[0_20px_50px_-12px_rgba(108,21,48,0.12)] dark:shadow-[0_20px_50px_-12px_rgba(0,0,0,0.55)] p-5 sm:p-6 space-y-4">
             <div className="flex items-center justify-between gap-2">
-              <h2 className="text-base font-bold flex items-center gap-2">
-                <Share2 className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c]" />
+              <h2 className="text-base font-bold text-[#1C1B1C] dark:text-[#E6E1E2] flex items-center gap-2">
+                <span className="material-symbols-outlined text-[20px] text-[#276866] dark:text-[#93D2CF]" aria-hidden="true">
+                  share
+                </span>
                 <span>
                   {lang === 'ar'
                     ? `الاستبيانات المنشورة (${formatNumber(surveys.length, lang)})`
@@ -636,13 +636,13 @@ export const AdminSurveysPanel: React.FC<AdminSurveysPanelProps> = ({ lang, onPr
             </div>
 
             {surveys.length === 0 ? (
-              <p className="text-xs text-[#5c6862] dark:text-[#98a69f] py-8 text-center">
+              <p className="text-xs text-[#554245] dark:text-[#DBC0C3] py-8 text-center">
                 {lang === 'ar'
                   ? 'لم يتم إنشاء أي استبيان بعد. أنشئ أول استبيان من النموذج المجاور لمشاركته مع المستخدمين.'
                   : 'No surveys yet. Create your first survey on the left.'}
               </p>
             ) : (
-              <div className="space-y-3 max-h-[340px] overflow-y-auto pe-1">
+              <div className="space-y-3 max-h-[360px] overflow-y-auto pe-1">
                 {surveys.map((s) => {
                   const shareUrl = buildSurveyShareUrl(s.surveyId);
                   const isSelected = resultsSurveyId === s.surveyId;
@@ -651,32 +651,38 @@ export const AdminSurveysPanel: React.FC<AdminSurveysPanelProps> = ({ lang, onPr
                       key={s.surveyId}
                       className={`rounded-2xl border p-4 space-y-3 transition-colors ${
                         isSelected
-                          ? 'bg-[#0f6b4f]/8 border-[#0f6b4f]/45 dark:border-[#c9a44c]/55'
-                          : 'bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 border-[#0f6b4f]/15'
+                          ? 'bg-[#AEEEEB]/30 dark:bg-[#00504E]/35 border-[#276866]/55 dark:border-[#93D2CF]/50'
+                          : 'bg-[#F7F2F3] dark:bg-[#201F20] border-[#DBC0C3]/55 dark:border-white/12'
                       }`}
                     >
                       <div className="flex flex-wrap items-start justify-between gap-2">
-                        <div className="min-w-0 space-y-0.5">
+                        <div className="min-w-0 space-y-1">
                           <div className="flex flex-wrap items-center gap-1.5">
-                            <p className="text-xs sm:text-sm font-bold text-[#17211d] dark:text-[#ede7da]">
+                            <p className="text-xs sm:text-sm font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">
                               {lang === 'ar' ? s.titleAr : s.titleEn || s.titleAr}
                             </p>
                             <span
-                              className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                              className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
                                 s.status === 'active'
-                                  ? 'bg-[#0f6b4f]/15 text-[#0f6b4f] dark:text-[#34d399]'
-                                  : 'bg-gray-500/15 text-gray-600 dark:text-gray-300'
+                                  ? 'bg-[#F8DCDF] dark:bg-[#8A2D46]/45 text-[#6C1530] dark:text-[#FFA8B9]'
+                                  : 'bg-[#ECE7E8] dark:bg-white/10 text-[#554245] dark:text-[#DBC0C3]'
                               }`}
                             >
-                              {s.status === 'active' ? (lang === 'ar' ? 'نشط' : 'Active') : (lang === 'ar' ? 'مغلق' : 'Closed')}
+                              {s.status === 'active'
+                                ? lang === 'ar'
+                                  ? 'نشط'
+                                  : 'Active'
+                                : lang === 'ar'
+                                ? 'مغلق'
+                                : 'Closed'}
                             </span>
                             {s.notifyInApp && (
-                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#c9a44c]/20 text-[#7c5c16] dark:text-[#e5c16a]">
+                              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[#AEEEEB] dark:bg-[#00504E] text-[#2E6E6C] dark:text-[#93D2CF]">
                                 {lang === 'ar' ? 'إشعار التطبيق ✓' : 'App Notified ✓'}
                               </span>
                             )}
                           </div>
-                          <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f]">
+                          <p className="text-[11px] text-[#554245] dark:text-[#DBC0C3] break-all">
                             {formatNumber(s.questions.length, lang)} {lang === 'ar' ? 'أسئلة' : 'questions'} ·{' '}
                             <bdi dir="ltr">{shareUrl}</bdi>
                           </p>
@@ -687,9 +693,11 @@ export const AdminSurveysPanel: React.FC<AdminSurveysPanelProps> = ({ lang, onPr
                         <button
                           type="button"
                           onClick={() => void handleCopyShareLink(s.surveyId)}
-                          className="min-h-[32px] px-3 rounded-full bg-[#0f6b4f] text-white text-[11px] font-bold inline-flex items-center gap-1.5 hover:bg-[#0a4e39]"
+                          className="min-h-[34px] px-3.5 rounded-full bg-[#276866] hover:bg-[#1e5351] dark:bg-[#93D2CF] dark:text-[#003736] text-white text-[11px] font-bold inline-flex items-center gap-1.5 whitespace-nowrap"
                         >
-                          {copiedId === s.surveyId ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                          <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                            {copiedId === s.surveyId ? 'check' : 'content_copy'}
+                          </span>
                           <span>
                             {copiedId === s.surveyId
                               ? lang === 'ar'
@@ -703,40 +711,48 @@ export const AdminSurveysPanel: React.FC<AdminSurveysPanelProps> = ({ lang, onPr
                         <button
                           type="button"
                           onClick={() => void handleShareLinkNative(s)}
-                          className="min-h-[32px] px-3 rounded-full border border-[#0f6b4f]/25 text-[11px] font-bold inline-flex items-center gap-1 hover:bg-[#0f6b4f]/10"
+                          className="min-h-[34px] px-3 rounded-full bg-white dark:bg-[#141314] border border-[#DBC0C3]/65 dark:border-white/15 text-[11px] font-bold text-[#1C1B1C] dark:text-[#E6E1E2] inline-flex items-center gap-1 hover:border-[#6C1530]/40 whitespace-nowrap"
                         >
-                          <Share2 className="w-3 h-3" />
+                          <span className="material-symbols-outlined text-[15px]" aria-hidden="true">share</span>
                           <span>{lang === 'ar' ? 'مشاركة' : 'Share'}</span>
                         </button>
                         {onPreviewSurvey && (
                           <button
                             type="button"
                             onClick={() => onPreviewSurvey(s)}
-                            className="min-h-[32px] px-3 rounded-full border border-[#0f6b4f]/25 text-[11px] font-bold inline-flex items-center gap-1 hover:bg-[#0f6b4f]/10"
+                            className="min-h-[34px] px-3 rounded-full bg-white dark:bg-[#141314] border border-[#DBC0C3]/65 dark:border-white/15 text-[11px] font-bold text-[#1C1B1C] dark:text-[#E6E1E2] inline-flex items-center gap-1 hover:border-[#6C1530]/40 whitespace-nowrap"
                           >
-                            <ExternalLink className="w-3 h-3" />
+                            <span className="material-symbols-outlined text-[15px]" aria-hidden="true">visibility</span>
                             <span>{lang === 'ar' ? 'معاينة' : 'Preview'}</span>
                           </button>
                         )}
                         <button
                           type="button"
                           onClick={() => setResultsSurveyId(s.surveyId)}
-                          className={`min-h-[32px] px-3 rounded-full border text-[11px] font-bold inline-flex items-center gap-1 ${
+                          className={`min-h-[34px] px-3 rounded-full border text-[11px] font-bold inline-flex items-center gap-1 whitespace-nowrap transition-colors ${
                             isSelected
-                              ? 'bg-[#c9a44c] border-[#c9a44c] text-[#17211d]'
-                              : 'border-[#0f6b4f]/25 hover:bg-[#0f6b4f]/10'
+                              ? 'bg-[#6C1530] dark:bg-[#FFB2BF] border-[#6C1530] dark:border-[#FFB2BF] text-white dark:text-[#620C29]'
+                              : 'bg-white dark:bg-[#141314] border-[#DBC0C3]/65 dark:border-white/15 text-[#1C1B1C] dark:text-[#E6E1E2] hover:border-[#6C1530]/40'
                           }`}
                         >
-                          <BarChart3 className="w-3 h-3" />
+                          <span className="material-symbols-outlined text-[15px]" aria-hidden="true">bar_chart</span>
                           <span>{lang === 'ar' ? 'النتائج' : 'Results'}</span>
                         </button>
                         <button
                           type="button"
                           onClick={() => void handleQuickToggle(s, { notifyInApp: !s.notifyInApp })}
-                          className="min-h-[32px] px-2.5 rounded-full border border-[#0f6b4f]/20 text-[11px] font-semibold inline-flex items-center gap-1 hover:bg-[#0f6b4f]/10"
+                          className="w-8 h-8 rounded-full bg-white dark:bg-[#141314] border border-[#DBC0C3]/65 dark:border-white/15 flex items-center justify-center hover:border-[#6C1530]/40"
                           title={lang === 'ar' ? 'تبديل إشعار التطبيق' : 'Toggle app notification'}
+                          aria-label={lang === 'ar' ? 'تبديل إشعار التطبيق' : 'Toggle app notification'}
                         >
-                          {s.notifyInApp ? <Bell className="w-3 h-3 text-[#0f6b4f]" /> : <BellOff className="w-3 h-3" />}
+                          <span
+                            className={`material-symbols-outlined text-[15px] ${
+                              s.notifyInApp ? 'text-[#276866] dark:text-[#93D2CF]' : 'text-[#554245] dark:text-[#DBC0C3]'
+                            }`}
+                            aria-hidden="true"
+                          >
+                            {s.notifyInApp ? 'notifications_active' : 'notifications_off'}
+                          </span>
                         </button>
                         <button
                           type="button"
@@ -745,23 +761,23 @@ export const AdminSurveysPanel: React.FC<AdminSurveysPanelProps> = ({ lang, onPr
                               status: s.status === 'active' ? 'closed' : 'active',
                             })
                           }
-                          className="min-h-[32px] px-2.5 rounded-full border border-[#0f6b4f]/20 text-[11px] font-semibold hover:bg-[#0f6b4f]/10"
+                          className="min-h-[34px] px-3 rounded-full bg-white dark:bg-[#141314] border border-[#DBC0C3]/65 dark:border-white/15 text-[11px] font-semibold text-[#1C1B1C] dark:text-[#E6E1E2] hover:border-[#6C1530]/40 whitespace-nowrap"
                         >
                           {s.status === 'active' ? (lang === 'ar' ? 'إغلاق' : 'Close') : (lang === 'ar' ? 'فتح' : 'Reopen')}
                         </button>
                         <button
                           type="button"
                           onClick={() => loadSurveyIntoForm(s)}
-                          className="w-8 h-8 rounded-full border border-[#0f6b4f]/20 flex items-center justify-center hover:bg-[#0f6b4f]/10"
+                          className="w-8 h-8 rounded-full bg-white dark:bg-[#141314] border border-[#DBC0C3]/65 dark:border-white/15 flex items-center justify-center text-[#554245] dark:text-[#DBC0C3] hover:text-[#6C1530] dark:hover:text-[#FFB2BF]"
                           aria-label="Edit survey"
                         >
-                          <Edit3 className="w-3.5 h-3.5" />
+                          <span className="material-symbols-outlined text-[15px]" aria-hidden="true">edit</span>
                         </button>
                         {confirmDeleteId === s.surveyId ? (
                           <button
                             type="button"
                             onClick={() => void handleDeleteSurvey(s.surveyId)}
-                            className="min-h-[32px] px-2.5 rounded-full bg-red-600 text-white text-[11px] font-bold"
+                            className="min-h-[34px] px-3 rounded-full bg-[#BA1A1A] text-white text-[11px] font-bold whitespace-nowrap"
                           >
                             {lang === 'ar' ? 'تأكيد الحذف' : 'Confirm'}
                           </button>
@@ -769,10 +785,10 @@ export const AdminSurveysPanel: React.FC<AdminSurveysPanelProps> = ({ lang, onPr
                           <button
                             type="button"
                             onClick={() => setConfirmDeleteId(s.surveyId)}
-                            className="w-8 h-8 rounded-full text-red-500 hover:bg-red-500/10 flex items-center justify-center"
+                            className="w-8 h-8 rounded-full bg-[#FFDAD6] dark:bg-[#93000A]/45 text-[#93000A] dark:text-[#FFB4AB] hover:opacity-90 flex items-center justify-center"
                             aria-label="Delete survey"
                           >
-                            <Trash2 className="w-3.5 h-3.5" />
+                            <span className="material-symbols-outlined text-[15px]" aria-hidden="true">delete</span>
                           </button>
                         )}
                       </div>
@@ -785,17 +801,21 @@ export const AdminSurveysPanel: React.FC<AdminSurveysPanelProps> = ({ lang, onPr
 
           {/* Survey Results & Analytics */}
           {selectedResultsSurvey && (
-            <div className="rounded-3xl crystal-card border border-[#0f6b4f]/15 dark:border-[#c9a44c]/20 p-5 sm:p-6 space-y-4">
+            <div className="rounded-3xl bg-white/85 dark:bg-[#1C1B1C]/86 backdrop-blur-xl border border-white/90 dark:border-white/12 shadow-[0_20px_50px_-12px_rgba(108,21,48,0.12)] dark:shadow-[0_20px_50px_-12px_rgba(0,0,0,0.55)] p-5 sm:p-6 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h3 className="text-sm font-bold flex items-center gap-2">
-                    <Users className="w-4 h-4 text-[#0f6b4f] dark:text-[#c9a44c]" />
+                  <h3 className="text-sm font-bold text-[#1C1B1C] dark:text-[#E6E1E2] flex items-center gap-2">
+                    <span className="material-symbols-outlined text-[18px] text-[#6C1530] dark:text-[#FFB2BF]" aria-hidden="true">
+                      analytics
+                    </span>
                     <span>
                       {lang === 'ar' ? 'تحليل الإجابات:' : 'Responses:'}{' '}
-                      {lang === 'ar' ? selectedResultsSurvey.titleAr : selectedResultsSurvey.titleEn || selectedResultsSurvey.titleAr}
+                      {lang === 'ar'
+                        ? selectedResultsSurvey.titleAr
+                        : selectedResultsSurvey.titleEn || selectedResultsSurvey.titleAr}
                     </span>
                   </h3>
-                  <p className="text-[11px] text-[#5c6862] dark:text-[#98a69f]">
+                  <p className="text-[11px] text-[#554245] dark:text-[#DBC0C3] tabular-nums">
                     {lang === 'ar'
                       ? `إجمالي المشاركين: ${formatNumber(responses.length, lang)} · من التطبيق: ${formatNumber(
                           responses.filter((r) => r.source === 'app').length,
@@ -810,16 +830,16 @@ export const AdminSurveysPanel: React.FC<AdminSurveysPanelProps> = ({ lang, onPr
                   <button
                     type="button"
                     onClick={exportResponsesCsv}
-                    className="min-h-[34px] px-3.5 rounded-full border border-[#0f6b4f]/25 text-[11px] font-bold inline-flex items-center gap-1.5 hover:bg-[#0f6b4f]/10"
+                    className="min-h-[34px] px-3.5 rounded-full bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/65 dark:border-white/15 text-[11px] font-bold text-[#1C1B1C] dark:text-[#E6E1E2] inline-flex items-center gap-1.5 hover:border-[#6C1530]/40"
                   >
-                    <Download className="w-3.5 h-3.5" />
+                    <span className="material-symbols-outlined text-[15px]" aria-hidden="true">download</span>
                     <span>CSV</span>
                   </button>
                 )}
               </div>
 
               {responses.length === 0 ? (
-                <p className="text-xs text-[#5c6862] dark:text-[#98a69f] py-4 text-center">
+                <p className="text-xs text-[#554245] dark:text-[#DBC0C3] py-6 text-center">
                   {lang === 'ar' ? 'لا توجد إجابات مسجلة لهذا الاستبيان بعد.' : 'No responses submitted yet.'}
                 </p>
               ) : (
@@ -830,13 +850,23 @@ export const AdminSurveysPanel: React.FC<AdminSurveysPanelProps> = ({ lang, onPr
                       .filter(Boolean);
 
                     if (q.type === 'rating') {
-                      const nums = qAnswers.map((a) => Number(a)).filter((n) => Number.isFinite(n) && n >= 1 && n <= 5);
-                      const avg = nums.length > 0 ? (nums.reduce((sum, n) => sum + n, 0) / nums.length).toFixed(1) : '0.0';
+                      const nums = qAnswers
+                        .map((a) => Number(a))
+                        .filter((n) => Number.isFinite(n) && n >= 1 && n <= 5);
+                      const avg =
+                        nums.length > 0 ? (nums.reduce((sum, n) => sum + n, 0) / nums.length).toFixed(1) : '0.0';
                       return (
-                        <div key={q.id} className="rounded-2xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 p-3.5 space-y-1.5">
-                          <p className="text-xs font-bold">{q.promptAr || q.promptEn}</p>
-                          <div className="flex items-center gap-2 text-xs font-bold text-[#c9a44c]">
-                            <Star className="w-4 h-4 fill-current" />
+                        <div
+                          key={q.id}
+                          className="rounded-2xl bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/50 dark:border-white/12 p-4 space-y-1.5"
+                        >
+                          <p className="text-xs font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">
+                            {q.promptAr || q.promptEn}
+                          </p>
+                          <div className="flex items-center gap-2 text-xs font-bold text-[#6C1530] dark:text-[#FFB2BF] tabular-nums">
+                            <span className="material-symbols-outlined material-symbol-filled text-[16px]" aria-hidden="true">
+                              star
+                            </span>
                             <span>
                               {avg} / 5 ({formatNumber(nums.length, lang)} {lang === 'ar' ? 'تقييم' : 'ratings'})
                             </span>
@@ -857,23 +887,28 @@ export const AdminSurveysPanel: React.FC<AdminSurveysPanelProps> = ({ lang, onPr
                       });
                       const totalVotes = Math.max(1, Array.from(counts.values()).reduce((s, c) => s + c, 0));
                       return (
-                        <div key={q.id} className="rounded-2xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 p-3.5 space-y-2">
-                          <p className="text-xs font-bold">{q.promptAr || q.promptEn}</p>
-                          <div className="space-y-1.5">
+                        <div
+                          key={q.id}
+                          className="rounded-2xl bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/50 dark:border-white/12 p-4 space-y-2.5"
+                        >
+                          <p className="text-xs font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">
+                            {q.promptAr || q.promptEn}
+                          </p>
+                          <div className="space-y-2">
                             {Array.from(counts.entries()).map(([opt, count]) => {
                               const pct = Math.round((count / totalVotes) * 100);
                               return (
-                                <div key={opt} className="space-y-0.5 text-[11px]">
-                                  <div className="flex items-center justify-between">
+                                <div key={opt} className="space-y-1 text-[11px]">
+                                  <div className="flex items-center justify-between text-[#1C1B1C] dark:text-[#E6E1E2]">
                                     <span>{opt}</span>
-                                    <span className="font-mono font-bold">
+                                    <span className="font-mono font-bold tabular-nums text-[#6C1530] dark:text-[#FFB2BF]">
                                       {formatNumber(count, lang)} ({pct}%)
                                     </span>
                                   </div>
                                   <progress
                                     value={count}
                                     max={totalVotes}
-                                    className="w-full h-2 rounded-full overflow-hidden accent-[#0f6b4f] [&::-webkit-progress-bar]:bg-[#0f6b4f]/12 [&::-webkit-progress-bar]:rounded-full [&::-webkit-progress-value]:bg-[#0f6b4f] [&::-webkit-progress-value]:rounded-full [&::-moz-progress-bar]:bg-[#0f6b4f]"
+                                    className="w-full h-2 rounded-full overflow-hidden accent-[#6C1530] dark:accent-[#FFB2BF] [&::-webkit-progress-bar]:bg-[#6C1530]/12 dark:[&::-webkit-progress-bar]:bg-white/10 [&::-webkit-progress-bar]:rounded-full [&::-webkit-progress-value]:bg-[#6C1530] dark:[&::-webkit-progress-value]:bg-[#FFB2BF] [&::-webkit-progress-value]:rounded-full [&::-moz-progress-bar]:bg-[#6C1530]"
                                   />
                                 </div>
                               );
@@ -884,13 +919,18 @@ export const AdminSurveysPanel: React.FC<AdminSurveysPanelProps> = ({ lang, onPr
                     }
 
                     return (
-                      <div key={q.id} className="rounded-2xl bg-[#f7f3ea]/80 dark:bg-[#0b1411]/80 p-3.5 space-y-2">
-                        <p className="text-xs font-bold">{q.promptAr || q.promptEn}</p>
+                      <div
+                        key={q.id}
+                        className="rounded-2xl bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/50 dark:border-white/12 p-4 space-y-2"
+                      >
+                        <p className="text-xs font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">
+                          {q.promptAr || q.promptEn}
+                        </p>
                         <div className="space-y-1.5 max-h-36 overflow-y-auto">
                           {qAnswers.slice(0, 20).map((txt, idx) => (
                             <p
                               key={`${q.id}_txt_${idx}`}
-                              className="text-[11px] bg-white/80 dark:bg-[#13201b] rounded-xl px-3 py-2 border border-[#0f6b4f]/10"
+                              className="text-[11px] bg-white dark:bg-[#141314] text-[#1C1B1C] dark:text-[#E6E1E2] rounded-xl px-3 py-2 border border-[#DBC0C3]/45 dark:border-white/10"
                             >
                               {txt}
                             </p>
