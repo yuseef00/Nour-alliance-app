@@ -2,6 +2,7 @@ import 'dotenv/config';
 import express, { type Request, type Response, type NextFunction } from 'express';
 import fs from 'fs';
 import path from 'path';
+import { GoogleGenAI, ThinkingLevel } from '@google/genai';
 
 interface FirebaseAppletConfig {
   projectId: string;
@@ -65,10 +66,32 @@ function loadFirebaseConfig(): FirebaseAppletConfig | null {
 
 const firebaseCfg = loadFirebaseConfig();
 
+const DEFAULT_GROQ_MODEL = 'llama-3.3-70b-versatile';
+const GROQ_MODEL_REGEX = /^[a-zA-Z0-9._\/-]{2,80}$/;
+
 const DEFAULT_CF_MODEL = '@cf/meta/llama-3.1-8b-instruct';
 const FALLBACK_CF_MODEL = '@cf/google/gemma-4-26b-a4b-it';
 const CF_ACCOUNT_ID_REGEX = /^[a-f0-9]{32}$/i;
 const CF_MODEL_REGEX = /^(?:@cf|@hf)\/[a-zA-Z0-9._-]+\/[a-zA-Z0-9._-]+$/;
+
+const GEMINI_TEXT_MODEL = 'gemini-4-hydrogen';
+
+type AiProviderId = 'groq' | 'cloudflare' | 'gemini';
+const PROVIDER_ORDER: readonly AiProviderId[] = ['groq', 'cloudflare', 'gemini'];
+const providerCooldownUntil = new Map<AiProviderId, number>();
+
+interface GroqAiConfig {
+  apiKey: string;
+  modelId: string;
+}
+
+function getGroqAiConfig(): GroqAiConfig | null {
+  const apiKey = (process.env.GROQ_API_KEY || '').trim();
+  if (!apiKey) return null;
+  const rawModel = (process.env.GROQ_AI_MODEL || DEFAULT_GROQ_MODEL).trim();
+  const modelId = GROQ_MODEL_REGEX.test(rawModel) ? rawModel : DEFAULT_GROQ_MODEL;
+  return { apiKey, modelId };
+}
 
 interface CloudflareAiConfig {
   accountId: string;
@@ -85,6 +108,101 @@ function getCloudflareAiConfig(): CloudflareAiConfig | null {
   const rawModel = (process.env.CLOUDFLARE_AI_MODEL || DEFAULT_CF_MODEL).trim();
   const modelId = CF_MODEL_REGEX.test(rawModel) ? rawModel : DEFAULT_CF_MODEL;
   return { accountId, apiToken, modelId };
+}
+
+function getGeminiClient(): GoogleGenAI | null {
+  const apiKey = (process.env.GEMINI_API_KEY || '').trim();
+  if (!apiKey) return null;
+  return new GoogleGenAI({
+    apiKey,
+    httpOptions: {
+      headers: {
+        'User-Agent': 'aistudio-build',
+      },
+    },
+  });
+}
+
+class ProviderHttpError extends Error {
+  statusCode: number;
+  constructor(statusCode: number, message: string) {
+    super(message);
+    this.statusCode = statusCode;
+  }
+}
+
+function classifyCooldownMs(err: unknown): number {
+  const status =
+    err instanceof ProviderHttpError
+      ? err.statusCode
+      : typeof (err as { status?: unknown })?.status === 'number'
+      ? Number((err as { status: number }).status)
+      : 0;
+  const msg = (err instanceof Error ? err.message : String(err || '')).toLowerCase();
+
+  if (
+    status === 429 ||
+    status === 402 ||
+    msg.includes('429') ||
+    msg.includes('resource_exhausted') ||
+    msg.includes('rate_limit') ||
+    msg.includes('rate limit') ||
+    msg.includes('quota') ||
+    msg.includes('insufficient')
+  ) {
+    return 3 * 60 * 1000;
+  }
+  if (
+    status === 401 ||
+    status === 403 ||
+    msg.includes('api_key_invalid') ||
+    msg.includes('permission_denied') ||
+    msg.includes('unauthorized') ||
+    msg.includes('invalid api key')
+  ) {
+    return 10 * 60 * 1000;
+  }
+  return 0;
+}
+
+async function runGroqAi(
+  cfg: GroqAiConfig,
+  messages: { role: 'system' | 'user' | 'assistant'; content: string }[]
+): Promise<string> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 20000);
+  try {
+    const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${cfg.apiKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        model: cfg.modelId,
+        messages,
+        max_tokens: 700,
+        temperature: 0.5,
+      }),
+      signal: controller.signal,
+    });
+
+    const json = (await res.json().catch(() => ({}))) as {
+      error?: { message?: string };
+      choices?: { message?: { content?: string } }[];
+    };
+
+    if (!res.ok) {
+      throw new ProviderHttpError(
+        res.status,
+        json.error?.message || `Groq HTTP ${res.status}`
+      );
+    }
+
+    return (json.choices?.[0]?.message?.content ?? '').trim();
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 
 async function runCloudflareWorkersAi(
@@ -124,7 +242,7 @@ async function runCloudflareWorkersAi(
 
     if (!res.ok || json.success === false) {
       const msg = json.errors?.[0]?.message || `Cloudflare Workers AI HTTP ${res.status}`;
-      throw new Error(msg);
+      throw new ProviderHttpError(res.status, msg);
     }
 
     const answer = (
@@ -137,6 +255,35 @@ async function runCloudflareWorkersAi(
   } finally {
     clearTimeout(timeout);
   }
+}
+
+async function runGeminiAi(
+  ai: GoogleGenAI,
+  systemInstruction: string,
+  history: HistoryTurn[],
+  question: string
+): Promise<string> {
+  const contents = [
+    ...history.map((turn) => ({
+      role: turn.role === 'assistant' ? ('model' as const) : ('user' as const),
+      parts: [{ text: turn.text }],
+    })),
+    {
+      role: 'user' as const,
+      parts: [{ text: question }],
+    },
+  ];
+
+  const response = await ai.models.generateContent({
+    model: GEMINI_TEXT_MODEL,
+    contents,
+    config: {
+      systemInstruction,
+      thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+    },
+  });
+
+  return (response.text ?? '').trim();
 }
 
 function buildQuotaStatus(pointsUsed: number, lastConsumedAtMs: number): AiQuotaStatus {
@@ -705,7 +852,19 @@ async function startServer() {
   });
 
   app.get('/api/health', (_req: Request, res: Response) => {
-    res.json({ ok: true, provider: 'cloudflare-workers-ai', aiConfigured: Boolean(getCloudflareAiConfig()) });
+    const groqReady = Boolean(getGroqAiConfig());
+    const cfReady = Boolean(getCloudflareAiConfig());
+    const geminiReady = Boolean(getGeminiClient());
+    res.json({
+      ok: true,
+      providerOrder: PROVIDER_ORDER,
+      providers: {
+        groq: groqReady,
+        cloudflare: cfReady,
+        gemini: geminiReady,
+      },
+      aiConfigured: groqReady || cfReady || geminiReady,
+    });
   });
 
   const ALLOWED_AUDIO_HOST_REGEX =
@@ -865,13 +1024,16 @@ async function startServer() {
       return;
     }
 
+    const groqConfig = getGroqAiConfig();
     const cfConfig = getCloudflareAiConfig();
-    if (!cfConfig) {
+    const geminiClient = getGeminiClient();
+
+    if (!groqConfig && !cfConfig && !geminiClient) {
       res.status(503).json({
         error:
           lang === 'ar'
-            ? 'خدمة Cloudflare Workers AI غير مهيأة حالياً على الخادم. يرجى إضافة CLOUDFLARE_ACCOUNT_ID و CLOUDFLARE_API_TOKEN في إعدادات الخادم.'
-            : 'Cloudflare Workers AI is not configured on the server yet (missing CLOUDFLARE_ACCOUNT_ID / CLOUDFLARE_API_TOKEN).',
+            ? 'لا يوجد أي مزود ذكاء اصطناعي مهيأ حالياً على الخادم. يرجى إضافة مفاتيح Groq أو Cloudflare أو Gemini في إعدادات الخادم.'
+            : 'No AI provider is configured on the server yet (missing Groq, Cloudflare, or Gemini keys).',
       });
       return;
     }
@@ -908,9 +1070,10 @@ async function startServer() {
       : [];
 
     const adminAiConfig = await fetchAdminAiConfigCached().catch(() => null);
+    const systemInstruction = buildSystemInstruction(mode, lang, adminAiConfig);
 
-    const cfMessages: { role: 'system' | 'user' | 'assistant'; content: string }[] = [
-      { role: 'system', content: buildSystemInstruction(mode, lang, adminAiConfig) },
+    const chatMessages: { role: 'system' | 'user' | 'assistant'; content: string }[] = [
+      { role: 'system', content: systemInstruction },
       ...safeHistory.map((turn) => ({
         role: turn.role,
         content: turn.text,
@@ -918,20 +1081,69 @@ async function startServer() {
       { role: 'user', content: question },
     ];
 
-    try {
-      let answer = '';
-      try {
-        answer = await runCloudflareWorkersAi(cfConfig, cfConfig.modelId, cfMessages);
-      } catch (primaryErr) {
-        if (cfConfig.modelId !== FALLBACK_CF_MODEL) {
-          console.warn('Primary Workers AI model failed, trying fallback:', primaryErr);
-          answer = await runCloudflareWorkersAi(cfConfig, FALLBACK_CF_MODEL, cfMessages);
-        } else {
+    const configuredProviders: AiProviderId[] = PROVIDER_ORDER.filter((id) => {
+      if (id === 'groq') return Boolean(groqConfig);
+      if (id === 'cloudflare') return Boolean(cfConfig);
+      return Boolean(geminiClient);
+    });
+
+    const invokeProvider = async (providerId: AiProviderId): Promise<string> => {
+      if (providerId === 'groq' && groqConfig) {
+        return runGroqAi(groqConfig, chatMessages);
+      }
+      if (providerId === 'cloudflare' && cfConfig) {
+        try {
+          return await runCloudflareWorkersAi(cfConfig, cfConfig.modelId, chatMessages);
+        } catch (primaryErr) {
+          if (cfConfig.modelId !== FALLBACK_CF_MODEL) {
+            return runCloudflareWorkersAi(cfConfig, FALLBACK_CF_MODEL, chatMessages);
+          }
           throw primaryErr;
+        }
+      }
+      if (providerId === 'gemini' && geminiClient) {
+        return runGeminiAi(geminiClient, systemInstruction, safeHistory, question);
+      }
+      throw new Error(`Provider ${providerId} is not configured`);
+    };
+
+    try {
+      const nowMs = Date.now();
+      const activeProviders = configuredProviders.filter(
+        (id) => (providerCooldownUntil.get(id) ?? 0) <= nowMs
+      );
+      const cooledProviders = configuredProviders.filter(
+        (id) => (providerCooldownUntil.get(id) ?? 0) > nowMs
+      );
+      const attemptQueue = [...activeProviders, ...cooledProviders];
+
+      let answer = '';
+      let lastError: unknown = null;
+
+      for (const providerId of attemptQueue) {
+        try {
+          const result = await invokeProvider(providerId);
+          if (result) {
+            answer = result;
+            providerCooldownUntil.delete(providerId);
+            break;
+          }
+        } catch (providerErr) {
+          lastError = providerErr;
+          const cooldownMs = classifyCooldownMs(providerErr);
+          if (cooldownMs > 0) {
+            providerCooldownUntil.set(providerId, Date.now() + cooldownMs);
+          }
+          const reason =
+            providerErr instanceof Error ? providerErr.message.slice(0, 140) : 'Unknown error';
+          console.warn(`AI provider "${providerId}" failed, failing over to next:`, reason);
         }
       }
 
       if (!answer) {
+        if (lastError) {
+          throw lastError;
+        }
         res.status(502).json({
           error:
             lang === 'ar'
@@ -956,12 +1168,12 @@ async function startServer() {
         quota: buildQuotaStatus(nextPointsUsed, consumedAtMs),
       });
     } catch (err) {
-      console.error('Cloudflare Workers AI error:', err);
+      console.error('All AI providers failed:', err instanceof Error ? err.message : 'Unknown error');
       res.status(502).json({
         error:
           lang === 'ar'
-            ? 'تعذر الاتصال بخادم الذكاء الاصطناعي حالياً، ولم يتم خصم أي نقاط. يرجى المحاولة بعد قليل.'
-            : 'Unable to reach Cloudflare Workers AI right now. No points were deducted.',
+            ? 'تعذر الاتصال بخدمات الذكاء الاصطناعي حالياً، ولم يتم خصم أي نقاط. يرجى المحاولة بعد قليل.'
+            : 'Unable to reach AI providers right now. No points were deducted.',
         quota: currentQuota,
       });
     }
