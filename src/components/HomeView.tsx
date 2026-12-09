@@ -621,7 +621,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   }}
                   className="min-h-[44px] px-4 rounded-full bg-[#AEEEEB] dark:bg-[#00504E] text-[#2E6E6C] dark:text-[#93D2CF] text-xs font-bold whitespace-nowrap hover:brightness-105 transition-all inline-flex items-center gap-2"
                 >
-                  <Sparkles className="w-4 h-4" />
+                  <CrystalSlotIcon iconKey="assistant" className="text-[18px]" />
                   <span>{lang === 'ar' ? 'جرّب رفيق نور' : 'Meet Nour Companion'}</span>
                 </button>
               )}

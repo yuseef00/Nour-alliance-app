@@ -2,7 +2,6 @@ import 'dotenv/config';
 import express, { type Request, type Response, type NextFunction } from 'express';
 import fs from 'fs';
 import path from 'path';
-import { GoogleGenAI, ThinkingLevel } from '@google/genai';
 
 interface FirebaseAppletConfig {
   projectId: string;
@@ -25,6 +24,8 @@ interface AiQuotaStatus {
 
 interface QuotaBucket {
   pointsUsed: number;
+  cycleLimit: 10 | 20;
+  firstBonusDone: boolean;
   lastConsumedAtMs: number;
 }
 
@@ -39,7 +40,8 @@ interface VerifiedUser {
   idToken: string;
 }
 
-const DAILY_POINT_LIMIT = 10;
+const FIRST_CYCLE_POINT_LIMIT = 20;
+const RECURRING_POINT_LIMIT = 10;
 const COST_PER_REQUEST = 2;
 const COOLDOWN_HOURS = 17;
 const COOLDOWN_MS = COOLDOWN_HOURS * 60 * 60 * 1000;
@@ -66,32 +68,10 @@ function loadFirebaseConfig(): FirebaseAppletConfig | null {
 
 const firebaseCfg = loadFirebaseConfig();
 
-const DEFAULT_GROQ_MODEL = 'llama-3.3-70b-versatile';
-const GROQ_MODEL_REGEX = /^[a-zA-Z0-9._\/-]{2,80}$/;
-
-const DEFAULT_CF_MODEL = '@cf/meta/llama-3.1-8b-instruct';
-const FALLBACK_CF_MODEL = '@cf/google/gemma-4-26b-a4b-it';
+const DEFAULT_CF_MODEL = '@cf/google/gemma-4-26b-a4b-it';
+const FALLBACK_CF_MODEL = '@cf/meta/llama-3.1-8b-instruct';
 const CF_ACCOUNT_ID_REGEX = /^[a-f0-9]{32}$/i;
 const CF_MODEL_REGEX = /^(?:@cf|@hf)\/[a-zA-Z0-9._-]+\/[a-zA-Z0-9._-]+$/;
-
-const GEMINI_TEXT_MODEL = 'gemini-4-hydrogen';
-
-type AiProviderId = 'groq' | 'cloudflare' | 'gemini';
-const PROVIDER_ORDER: readonly AiProviderId[] = ['groq', 'cloudflare', 'gemini'];
-const providerCooldownUntil = new Map<AiProviderId, number>();
-
-interface GroqAiConfig {
-  apiKey: string;
-  modelId: string;
-}
-
-function getGroqAiConfig(): GroqAiConfig | null {
-  const apiKey = (process.env.GROQ_API_KEY || '').trim();
-  if (!apiKey) return null;
-  const rawModel = (process.env.GROQ_AI_MODEL || DEFAULT_GROQ_MODEL).trim();
-  const modelId = GROQ_MODEL_REGEX.test(rawModel) ? rawModel : DEFAULT_GROQ_MODEL;
-  return { apiKey, modelId };
-}
 
 interface CloudflareAiConfig {
   accountId: string;
@@ -110,98 +90,11 @@ function getCloudflareAiConfig(): CloudflareAiConfig | null {
   return { accountId, apiToken, modelId };
 }
 
-function getGeminiClient(): GoogleGenAI | null {
-  const apiKey = (process.env.GEMINI_API_KEY || '').trim();
-  if (!apiKey) return null;
-  return new GoogleGenAI({
-    apiKey,
-    httpOptions: {
-      headers: {
-        'User-Agent': 'aistudio-build',
-      },
-    },
-  });
-}
-
 class ProviderHttpError extends Error {
   statusCode: number;
   constructor(statusCode: number, message: string) {
     super(message);
     this.statusCode = statusCode;
-  }
-}
-
-function classifyCooldownMs(err: unknown): number {
-  const status =
-    err instanceof ProviderHttpError
-      ? err.statusCode
-      : typeof (err as { status?: unknown })?.status === 'number'
-      ? Number((err as { status: number }).status)
-      : 0;
-  const msg = (err instanceof Error ? err.message : String(err || '')).toLowerCase();
-
-  if (
-    status === 429 ||
-    status === 402 ||
-    msg.includes('429') ||
-    msg.includes('resource_exhausted') ||
-    msg.includes('rate_limit') ||
-    msg.includes('rate limit') ||
-    msg.includes('quota') ||
-    msg.includes('insufficient')
-  ) {
-    return 3 * 60 * 1000;
-  }
-  if (
-    status === 401 ||
-    status === 403 ||
-    msg.includes('api_key_invalid') ||
-    msg.includes('permission_denied') ||
-    msg.includes('unauthorized') ||
-    msg.includes('invalid api key')
-  ) {
-    return 10 * 60 * 1000;
-  }
-  return 0;
-}
-
-async function runGroqAi(
-  cfg: GroqAiConfig,
-  messages: { role: 'system' | 'user' | 'assistant'; content: string }[]
-): Promise<string> {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 20000);
-  try {
-    const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${cfg.apiKey}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        model: cfg.modelId,
-        messages,
-        max_tokens: 700,
-        temperature: 0.5,
-      }),
-      signal: controller.signal,
-    });
-
-    const json = (await res.json().catch(() => ({}))) as {
-      error?: { message?: string };
-      choices?: { message?: { content?: string } }[];
-    };
-
-    if (!res.ok) {
-      throw new ProviderHttpError(
-        res.status,
-        json.error?.message || `Groq HTTP ${res.status}`
-      );
-    }
-
-    return (json.choices?.[0]?.message?.content ?? '').trim();
-  } finally {
-    clearTimeout(timeout);
   }
 }
 
@@ -225,7 +118,8 @@ async function runCloudflareWorkersAi(
       },
       body: JSON.stringify({
         messages,
-        max_tokens: 550,
+        max_tokens: 820,
+        temperature: 0.3,
       }),
       signal: controller.signal,
     });
@@ -257,52 +151,25 @@ async function runCloudflareWorkersAi(
   }
 }
 
-async function runGeminiAi(
-  ai: GoogleGenAI,
-  systemInstruction: string,
-  history: HistoryTurn[],
-  question: string
-): Promise<string> {
-  const contents = [
-    ...history.map((turn) => ({
-      role: turn.role === 'assistant' ? ('model' as const) : ('user' as const),
-      parts: [{ text: turn.text }],
-    })),
-    {
-      role: 'user' as const,
-      parts: [{ text: question }],
-    },
-  ];
-
-  const response = await ai.models.generateContent({
-    model: GEMINI_TEXT_MODEL,
-    contents,
-    config: {
-      systemInstruction,
-      thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-    },
-  });
-
-  return (response.text ?? '').trim();
-}
-
-function buildQuotaStatus(pointsUsed: number, lastConsumedAtMs: number): AiQuotaStatus {
+function buildQuotaStatus(bucket: QuotaBucket): AiQuotaStatus {
   const nowMs = Date.now();
-  const expired = lastConsumedAtMs > 0 && nowMs - lastConsumedAtMs >= COOLDOWN_MS;
+  const expired = bucket.lastConsumedAtMs > 0 && nowMs - bucket.lastConsumedAtMs >= COOLDOWN_MS;
+  const effectiveLimit: 10 | 20 =
+    expired || bucket.firstBonusDone ? RECURRING_POINT_LIMIT : bucket.cycleLimit;
   const effectiveUsed =
-    expired || pointsUsed <= 0
+    expired || bucket.pointsUsed <= 0
       ? 0
-      : Math.max(0, Math.min(DAILY_POINT_LIMIT, Math.round(pointsUsed)));
+      : Math.max(0, Math.min(effectiveLimit, Math.round(bucket.pointsUsed)));
   const resetAtIso =
-    effectiveUsed > 0 && lastConsumedAtMs > 0
-      ? new Date(lastConsumedAtMs + COOLDOWN_MS).toISOString()
+    effectiveUsed > 0 && bucket.lastConsumedAtMs > 0
+      ? new Date(bucket.lastConsumedAtMs + COOLDOWN_MS).toISOString()
       : '';
   return {
-    dailyLimit: DAILY_POINT_LIMIT,
+    dailyLimit: effectiveLimit,
     costPerRequest: COST_PER_REQUEST,
     cooldownHours: COOLDOWN_HOURS,
     pointsUsed: effectiveUsed,
-    pointsRemaining: Math.max(0, DAILY_POINT_LIMIT - effectiveUsed),
+    pointsRemaining: Math.max(0, effectiveLimit - effectiveUsed),
     dateKey: QUOTA_DOC_ID,
     resetAtIso,
   };
@@ -327,24 +194,38 @@ function pruneStaleQuotaEntries(nowMs: number) {
 
 function getMemoryBucket(map: Map<string, QuotaBucket>, key: string, nowMs: number): QuotaBucket {
   const entry = map.get(key);
-  if (!entry || entry.lastConsumedAtMs <= 0 || nowMs - entry.lastConsumedAtMs >= COOLDOWN_MS) {
-    return { pointsUsed: 0, lastConsumedAtMs: 0 };
+  if (!entry) {
+    return {
+      pointsUsed: 0,
+      cycleLimit: FIRST_CYCLE_POINT_LIMIT,
+      firstBonusDone: false,
+      lastConsumedAtMs: 0,
+    };
   }
+  if (entry.lastConsumedAtMs > 0 && nowMs - entry.lastConsumedAtMs >= COOLDOWN_MS) {
+    return {
+      pointsUsed: 0,
+      cycleLimit: RECURRING_POINT_LIMIT,
+      firstBonusDone: true,
+      lastConsumedAtMs: 0,
+    };
+  }
+  const limit: 10 | 20 = entry.firstBonusDone ? RECURRING_POINT_LIMIT : entry.cycleLimit;
   return {
-    pointsUsed: Math.max(0, Math.min(DAILY_POINT_LIMIT, entry.pointsUsed)),
+    pointsUsed: Math.max(0, Math.min(limit, entry.pointsUsed)),
+    cycleLimit: limit,
+    firstBonusDone: entry.firstBonusDone,
     lastConsumedAtMs: entry.lastConsumedAtMs,
   };
 }
 
-function setMemoryBucket(
-  map: Map<string, QuotaBucket>,
-  key: string,
-  pointsUsed: number,
-  lastConsumedAtMs: number
-) {
+function setMemoryBucket(map: Map<string, QuotaBucket>, key: string, bucket: QuotaBucket) {
+  const limit: 10 | 20 = bucket.firstBonusDone ? RECURRING_POINT_LIMIT : bucket.cycleLimit;
   map.set(key, {
-    pointsUsed: Math.max(0, Math.min(DAILY_POINT_LIMIT, Math.round(pointsUsed))),
-    lastConsumedAtMs,
+    pointsUsed: Math.max(0, Math.min(limit, Math.round(bucket.pointsUsed))),
+    cycleLimit: limit,
+    firstBonusDone: bucket.firstBonusDone,
+    lastConsumedAtMs: bucket.lastConsumedAtMs,
   });
 }
 
@@ -382,10 +263,17 @@ async function verifyBearerToken(authHeader: string | undefined): Promise<Verifi
   }
 }
 
+interface RawQuotaSnapshot {
+  pointsUsed: number;
+  cycleLimit: 10 | 20;
+  firstBonusDone: boolean;
+  lastConsumedAtMs: number;
+}
+
 async function fetchFirestoreQuotaSnapshot(
   user: VerifiedUser,
   docId: string
-): Promise<QuotaBucket | null> {
+): Promise<RawQuotaSnapshot | null> {
   if (!firebaseCfg || !user.emailVerified) return null;
   const docUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
     firebaseCfg.projectId
@@ -400,19 +288,33 @@ async function fetchFirestoreQuotaSnapshot(
     const json = (await res.json()) as {
       fields?: {
         pointsUsed?: { integerValue?: string; doubleValue?: number };
+        cycleLimit?: { integerValue?: string; doubleValue?: number };
+        firstBonusDone?: { booleanValue?: boolean };
         updatedAt?: { timestampValue?: string };
       };
       updateTime?: string;
     };
-    const raw = json.fields?.pointsUsed?.integerValue ?? json.fields?.pointsUsed?.doubleValue;
-    const num = Number(raw);
-    const pointsUsed = Number.isFinite(num)
-      ? Math.max(0, Math.min(DAILY_POINT_LIMIT, Math.round(num)))
+    const rawLimit = Number(json.fields?.cycleLimit?.integerValue ?? json.fields?.cycleLimit?.doubleValue);
+    const hasBonusDoneField = typeof json.fields?.firstBonusDone?.booleanValue === 'boolean';
+    const firstBonusDone = hasBonusDoneField
+      ? Boolean(json.fields?.firstBonusDone?.booleanValue)
+      : rawLimit !== FIRST_CYCLE_POINT_LIMIT;
+    const cycleLimit: 10 | 20 =
+      !firstBonusDone && rawLimit === FIRST_CYCLE_POINT_LIMIT
+        ? FIRST_CYCLE_POINT_LIMIT
+        : RECURRING_POINT_LIMIT;
+
+    const rawPts = json.fields?.pointsUsed?.integerValue ?? json.fields?.pointsUsed?.doubleValue;
+    const numPts = Number(rawPts);
+    const pointsUsed = Number.isFinite(numPts)
+      ? Math.max(0, Math.min(cycleLimit, Math.round(numPts)))
       : 0;
     const tsRaw = json.fields?.updatedAt?.timestampValue || json.updateTime || '';
     const lastConsumedAtMs = tsRaw ? Date.parse(tsRaw) : 0;
     return {
       pointsUsed,
+      cycleLimit,
+      firstBonusDone,
       lastConsumedAtMs: Number.isFinite(lastConsumedAtMs) ? lastConsumedAtMs : 0,
     };
   } catch {
@@ -424,25 +326,55 @@ async function readFirestoreRollingQuota(user: VerifiedUser, nowMs: number): Pro
   const todayKey = new Date(nowMs).toISOString().slice(0, 10);
   const currentSnap = await fetchFirestoreQuotaSnapshot(user, QUOTA_DOC_ID);
   const snap = currentSnap ?? (await fetchFirestoreQuotaSnapshot(user, todayKey));
-  if (!snap || snap.pointsUsed <= 0 || snap.lastConsumedAtMs <= 0) {
-    return { pointsUsed: 0, lastConsumedAtMs: 0 };
+
+  // Brand-new user with no quota document yet receives 20 points for their first-ever cycle
+  if (!snap) {
+    return {
+      pointsUsed: 0,
+      cycleLimit: FIRST_CYCLE_POINT_LIMIT,
+      firstBonusDone: false,
+      lastConsumedAtMs: 0,
+    };
   }
-  if (nowMs - snap.lastConsumedAtMs >= COOLDOWN_MS) {
-    // 17 hours passed after last consumption -> returns strictly to 10 (pointsUsed = 0)
-    return { pointsUsed: 0, lastConsumedAtMs: 0 };
+
+  // If 17 hours elapsed since last consumption -> permanently transitions to recurring 10-point limit
+  if (snap.lastConsumedAtMs > 0 && nowMs - snap.lastConsumedAtMs >= COOLDOWN_MS) {
+    return {
+      pointsUsed: 0,
+      cycleLimit: RECURRING_POINT_LIMIT,
+      firstBonusDone: true,
+      lastConsumedAtMs: 0,
+    };
   }
+
+  if (snap.pointsUsed <= 0) {
+    const cycleLimit: 10 | 20 =
+      !snap.firstBonusDone && snap.cycleLimit === FIRST_CYCLE_POINT_LIMIT
+        ? FIRST_CYCLE_POINT_LIMIT
+        : RECURRING_POINT_LIMIT;
+    return {
+      pointsUsed: 0,
+      cycleLimit,
+      firstBonusDone: cycleLimit === RECURRING_POINT_LIMIT ? true : snap.firstBonusDone,
+      lastConsumedAtMs: 0,
+    };
+  }
+
   return snap;
 }
 
 async function writeFirestoreRollingQuota(
   user: VerifiedUser,
-  pointsUsed: number
+  bucket: QuotaBucket
 ): Promise<void> {
   if (!firebaseCfg || !user.emailVerified) return;
   const commitUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
     firebaseCfg.projectId
   )}/databases/${encodeURIComponent(firebaseCfg.firestoreDatabaseId)}/documents:commit`;
   const docName = `projects/${firebaseCfg.projectId}/databases/${firebaseCfg.firestoreDatabaseId}/documents/users/${user.uid}/aiQuota/${QUOTA_DOC_ID}`;
+  const safeLimit: 10 | 20 = bucket.firstBonusDone ? RECURRING_POINT_LIMIT : bucket.cycleLimit;
+  const safeUsed = Math.min(safeLimit, Math.max(0, Math.round(bucket.pointsUsed)));
+
   try {
     await fetch(commitUrl, {
       method: 'POST',
@@ -458,9 +390,9 @@ async function writeFirestoreRollingQuota(
               fields: {
                 uid: { stringValue: user.uid },
                 dateKey: { stringValue: QUOTA_DOC_ID },
-                pointsUsed: {
-                  integerValue: String(Math.min(DAILY_POINT_LIMIT, Math.max(0, pointsUsed))),
-                },
+                pointsUsed: { integerValue: String(safeUsed) },
+                cycleLimit: { integerValue: String(safeLimit) },
+                firstBonusDone: { booleanValue: bucket.firstBonusDone },
               },
             },
             updateTransforms: [
@@ -495,8 +427,7 @@ function resolveGuestBucketKey(req: Request): { clientKey: string; ipKey: string
 }
 
 async function getCallerQuotaState(req: Request): Promise<{
-  pointsUsed: number;
-  lastConsumedAtMs: number;
+  bucket: QuotaBucket;
   verifiedUser: VerifiedUser | null;
   memKey: string;
   ipKey: string;
@@ -511,14 +442,20 @@ async function getCallerQuotaState(req: Request): Promise<{
     const memKey = `uid:${verifiedUser.uid}`;
     const memBucket = getMemoryBucket(memoryQuotaMap, memKey, nowMs);
     const remoteBucket = await readFirestoreRollingQuota(verifiedUser, nowMs);
-    const useRemote = remoteBucket.pointsUsed >= memBucket.pointsUsed;
-    const chosen = useRemote ? remoteBucket : memBucket;
+
+    let chosen: QuotaBucket = remoteBucket;
+    if (
+      memBucket.lastConsumedAtMs > remoteBucket.lastConsumedAtMs &&
+      memBucket.pointsUsed > remoteBucket.pointsUsed
+    ) {
+      chosen = memBucket;
+    }
+
     if (chosen.pointsUsed > 0) {
-      setMemoryBucket(memoryQuotaMap, memKey, chosen.pointsUsed, chosen.lastConsumedAtMs);
+      setMemoryBucket(memoryQuotaMap, memKey, chosen);
     }
     return {
-      pointsUsed: chosen.pointsUsed,
-      lastConsumedAtMs: chosen.lastConsumedAtMs,
+      bucket: chosen,
       verifiedUser,
       memKey,
       ipKey,
@@ -529,8 +466,7 @@ async function getCallerQuotaState(req: Request): Promise<{
   const ipBucket = getMemoryBucket(ipQuotaMap, ipKey, nowMs);
   const chosen = clientBucket.pointsUsed >= ipBucket.pointsUsed ? clientBucket : ipBucket;
   return {
-    pointsUsed: chosen.pointsUsed,
-    lastConsumedAtMs: chosen.lastConsumedAtMs,
+    bucket: chosen,
     verifiedUser: null,
     memKey: clientKey,
     ipKey,
@@ -694,15 +630,33 @@ function buildSystemInstruction(
     '- الأذكار والتسبيح (Morning/Evening Adhkar, Duas & electronic Tasbih counter): https://nouralqran.vercel.app/adhkar',
     '- مواقيت الصلاة والأذان والقبلة (GPS/City prayer times, Athan & Iqama alerts, Flip-to-Silence, Qibla compass): https://nouralqran.vercel.app/prayer-times',
     '- سياسة الخصوصية (Privacy Policy): https://nouralqran.vercel.app/privacy-policy',
-    '- الملف الشخصي والدعم المباشر (in the Profile tab / الملف الشخصي): Cloud sync, choose default reciter, language & theme, download Android APK file, and Live Support Tickets (تذاكر الدعم المباشر).',
-    'AI Points Rules: Every user has 10 points max (2 points/request). Re-logging in never resets or adds points; points return strictly to 10 after 17 hours from last consumption.',
-    'Troubleshooting & Support Problem-Solving:',
-    '- Audio / Background stop: Check internet or downloaded Surahs in https://nouralqran.vercel.app/library ; enable notifications and disable battery restriction on Android.',
+    '- الملف الشخصي (in the Profile tab / الملف الشخصي): Cloud sync, choose default reciter, language & theme, offline downloads, and download Android APK file.',
+    'AI Points Rules: New accounts get 20 welcome points on their very first cycle (2 points/request), then 10 points resetting strictly 17 hours after last consumption. Re-logging in never resets points.',
+    '=== MANDATORY BEHAVIORAL & SUPPORT-ESCALATION RULES (FOLLOW STRICTLY) ===',
+    'Rule 1 — Triage First (Do NOT open tickets unnecessarily):',
+    '  - For general how-to questions, links, Quran/worship Q&A, or dream interpretation: answer directly, include one [[NAV:/...]] marker if helpful, and NEVER emit [[CREATE_TICKET:...]].',
+    '  - For common issues with known self-help fixes (audio/background stop, Athan/GPS alerts, email verification, offline cache): guide the user through quick troubleshooting steps FIRST and ask whether the issue persists.',
+    'Rule 2 — NO PREMATURE ESCALATION (UNDERSTAND COMPLETELY BEFORE CREATING ANY TICKET):',
+    '  - You are STRICTLY FORBIDDEN from emitting [[CREATE_TICKET:...]] on a brief, vague, or incomplete first message (e.g., "عندي مشكلة", "الصوت ما يشتغل", "أريد التحدث مع المشرف", "التطبيق معطل", "I have a bug").',
+    '  - Before you EVER emit [[CREATE_TICKET:...]], ALL THREE completeness criteria MUST be clearly understood from the conversation:',
+    '    (A) Exact Affected Section/Feature (Mushaf, Recitations/Audio, Library/Downloads, Prayer Times/Athan/Qibla, Adhkar, Account/Cloud Sync, or UI/Other).',
+    '    (B) Exact Symptom & Expected Behavior (what specifically happens, any exact error message/text shown, and when it occurs).',
+    '    (C) Context & Troubleshooting (device/platform: Android APK vs web browser; and whether quick built-in checks/retries were attempted or if it is a detailed feature suggestion).',
+    'Rule 3 — Clarifying Questions Protocol (When ANY of A, B, or C is missing):',
+    '  - Do NOT emit [[CREATE_TICKET:...]] yet.',
+    '  - Acknowledge politely and ask 1 to 3 concise, numbered diagnostic questions to clarify the missing criteria (A, B, C) and suggest any obvious quick check if relevant.',
+    'Rule 4 — Escalate ONLY After Full Understanding:',
+    '  - Emit [[CREATE_TICKET:...]] ONLY when criteria A, B, and C are all crystal clear across the conversation (or the user wrote a detailed multi-part report/suggestion covering them all) AND the issue is a genuine bug, unresolved error after basic steps, account issue, or concrete suggestion.',
+    '  - Write a clean structured summary in your reply (القسم المتأثر + تفاصيل المشكلة + الجهاز/السياق) confirming you now fully understand the issue and are forwarding it automatically to Admin, with a live ticket number shown in the card below.',
+    '  - Append this exact single-line JSON marker ONLY at the very end of that escalation reply:',
+    '    [[CREATE_TICKET:{"category":"technical|quran_audio|prayer_notifications|account_sync|suggestion","title":"عنوان مختصر واضح","description":"ملخص كامل وشامل يضم القسم المتأثر، وصف العطل، الجهاز/السياق، وما تم تجربته (لا يقل عن ٨٠ حرفاً)"}]]',
+    '  - Category must be strictly one of: technical, quran_audio, prayer_notifications, account_sync, suggestion. JSON must be valid single-line with no raw newlines.',
+    '  - Never invent a fake ticket number in prose — the live #NOUR-... number is generated in the card below.',
+    'Troubleshooting & Quick Checks:',
+    '- Audio / Background stop: Check internet or offline downloads in https://nouralqran.vercel.app/library ; enable notifications and disable battery optimization for Nour on Android.',
     '- Prayer / Athan / Qibla issue: Allow GPS Location & Notification permissions, or choose city manually in https://nouralqran.vercel.app/prayer-times .',
     '- Login / Google Sign-In on Android APK: Uses Chrome browser and returns automatically to the app; Email/password requires verifying the email link.',
-    '- Live Support Tickets (الدعم المباشر): Minimum description is 50 characters (٥٠ حرفاً على الأقل — not 50 words). Users can submit from Profile -> Support OR directly inside this Assistant window.',
-    'INTERACTIVE UI ACTION MARKERS (place at the very end on a new line ONLY when relevant):',
-    '- Include [[SUPPORT_ACTION]] whenever the user faces a technical/account problem, asks for admin help, or wants to submit a support request.',
+    'INTERACTIVE UI NAVIGATION MARKERS (place at the very end on a new line ONLY when relevant):',
     '- Include one navigation tag like [[NAV:/quran]], [[NAV:/tafsir]], [[NAV:/recitations]], [[NAV:/library]], [[NAV:/adhkar]], [[NAV:/prayer-times]], [[NAV:/privacy-policy]], or [[NAV:/profile]] when opening that section helps.',
   ].join('\n');
 
@@ -852,18 +806,14 @@ async function startServer() {
   });
 
   app.get('/api/health', (_req: Request, res: Response) => {
-    const groqReady = Boolean(getGroqAiConfig());
     const cfReady = Boolean(getCloudflareAiConfig());
-    const geminiReady = Boolean(getGeminiClient());
     res.json({
       ok: true,
-      providerOrder: PROVIDER_ORDER,
+      provider: 'cloudflare',
       providers: {
-        groq: groqReady,
         cloudflare: cfReady,
-        gemini: geminiReady,
       },
-      aiConfigured: groqReady || cfReady || geminiReady,
+      aiConfigured: cfReady,
     });
   });
 
@@ -957,7 +907,7 @@ async function startServer() {
         });
         return;
       }
-      res.json(buildQuotaStatus(state.pointsUsed, state.lastConsumedAtMs));
+      res.json(buildQuotaStatus(state.bucket));
     } catch {
       res.status(401).json({
         requiresAuth: true,
@@ -1024,28 +974,26 @@ async function startServer() {
       return;
     }
 
-    const groqConfig = getGroqAiConfig();
     const cfConfig = getCloudflareAiConfig();
-    const geminiClient = getGeminiClient();
 
-    if (!groqConfig && !cfConfig && !geminiClient) {
+    if (!cfConfig) {
       res.status(503).json({
         error:
           lang === 'ar'
-            ? 'لا يوجد أي مزود ذكاء اصطناعي مهيأ حالياً على الخادم. يرجى إضافة مفاتيح Groq أو Cloudflare أو Gemini في إعدادات الخادم.'
-            : 'No AI provider is configured on the server yet (missing Groq, Cloudflare, or Gemini keys).',
+            ? 'خدمة Cloudflare Workers AI غير مهيأة حالياً على الخادم. يرجى إضافة CLOUDFLARE_ACCOUNT_ID و CLOUDFLARE_API_TOKEN في إعدادات الخادم.'
+            : 'Cloudflare Workers AI is not configured on the server yet (missing CLOUDFLARE_ACCOUNT_ID or CLOUDFLARE_API_TOKEN).',
       });
       return;
     }
 
-    const currentQuota = buildQuotaStatus(state.pointsUsed, state.lastConsumedAtMs);
+    const currentQuota = buildQuotaStatus(state.bucket);
 
     if (currentQuota.pointsRemaining < COST_PER_REQUEST) {
       res.status(429).json({
         error:
           lang === 'ar'
-            ? 'استنفدت رصيدك المتاح (١٠ نقاط كحد أقصى، كل طلب بنقطتين). لا يتجدد الرصيد بتسجيل الدخول، ويتجدد تلقائياً إلى ١٠ نقاط بعد مرور ١٧ ساعة من آخر استهلاك.'
-            : 'You have reached the 10-point cap (2 pts/request). Points do not reset on re-login and reset strictly 17 hours after last use.',
+            ? `استنفدت رصيدك المتاح (${currentQuota.dailyLimit === 20 ? '٢٠' : '١٠'} نقطة كحد أقصى، كل طلب بنقطتين). لا يتجدد الرصيد بتسجيل الدخول، ويتجدد تلقائياً إلى ١٠ نقاط بعد مرور ١٧ ساعة من آخر استهلاك.`
+            : `You have reached your ${currentQuota.dailyLimit}-point cap (2 pts/request). Points reset to 10 strictly 17 hours after last use.`,
         quota: currentQuota,
       });
       return;
@@ -1053,7 +1001,7 @@ async function startServer() {
 
     const safeHistory: HistoryTurn[] = Array.isArray(body.history)
       ? body.history
-          .slice(-4)
+          .slice(-8)
           .filter(
             (item): item is HistoryTurn =>
               Boolean(item) &&
@@ -1081,69 +1029,19 @@ async function startServer() {
       { role: 'user', content: question },
     ];
 
-    const configuredProviders: AiProviderId[] = PROVIDER_ORDER.filter((id) => {
-      if (id === 'groq') return Boolean(groqConfig);
-      if (id === 'cloudflare') return Boolean(cfConfig);
-      return Boolean(geminiClient);
-    });
-
-    const invokeProvider = async (providerId: AiProviderId): Promise<string> => {
-      if (providerId === 'groq' && groqConfig) {
-        return runGroqAi(groqConfig, chatMessages);
-      }
-      if (providerId === 'cloudflare' && cfConfig) {
-        try {
-          return await runCloudflareWorkersAi(cfConfig, cfConfig.modelId, chatMessages);
-        } catch (primaryErr) {
-          if (cfConfig.modelId !== FALLBACK_CF_MODEL) {
-            return runCloudflareWorkersAi(cfConfig, FALLBACK_CF_MODEL, chatMessages);
-          }
-          throw primaryErr;
-        }
-      }
-      if (providerId === 'gemini' && geminiClient) {
-        return runGeminiAi(geminiClient, systemInstruction, safeHistory, question);
-      }
-      throw new Error(`Provider ${providerId} is not configured`);
-    };
-
     try {
-      const nowMs = Date.now();
-      const activeProviders = configuredProviders.filter(
-        (id) => (providerCooldownUntil.get(id) ?? 0) <= nowMs
-      );
-      const cooledProviders = configuredProviders.filter(
-        (id) => (providerCooldownUntil.get(id) ?? 0) > nowMs
-      );
-      const attemptQueue = [...activeProviders, ...cooledProviders];
-
       let answer = '';
-      let lastError: unknown = null;
-
-      for (const providerId of attemptQueue) {
-        try {
-          const result = await invokeProvider(providerId);
-          if (result) {
-            answer = result;
-            providerCooldownUntil.delete(providerId);
-            break;
-          }
-        } catch (providerErr) {
-          lastError = providerErr;
-          const cooldownMs = classifyCooldownMs(providerErr);
-          if (cooldownMs > 0) {
-            providerCooldownUntil.set(providerId, Date.now() + cooldownMs);
-          }
-          const reason =
-            providerErr instanceof Error ? providerErr.message.slice(0, 140) : 'Unknown error';
-          console.warn(`AI provider "${providerId}" failed, failing over to next:`, reason);
+      try {
+        answer = await runCloudflareWorkersAi(cfConfig, cfConfig.modelId, chatMessages);
+      } catch (primaryErr) {
+        if (cfConfig.modelId !== FALLBACK_CF_MODEL) {
+          answer = await runCloudflareWorkersAi(cfConfig, FALLBACK_CF_MODEL, chatMessages);
+        } else {
+          throw primaryErr;
         }
       }
 
       if (!answer) {
-        if (lastError) {
-          throw lastError;
-        }
         res.status(502).json({
           error:
             lang === 'ar'
@@ -1154,26 +1052,45 @@ async function startServer() {
         return;
       }
 
-      const nextPointsUsed = Math.min(DAILY_POINT_LIMIT, state.pointsUsed + COST_PER_REQUEST);
+      const priorUserCount = safeHistory.filter((t) => t.role === 'user').length;
+      if (
+        /\[\[CREATE_TICKET:/i.test(answer) &&
+        priorUserCount === 0 &&
+        question.length < 55
+      ) {
+        answer =
+          lang === 'en'
+            ? 'Before I forward your request to our Admin team, I want to understand all details clearly so they can resolve it quickly:\n1. Which section or feature is affected (e.g., Mushaf, Audio Recitations, Prayer Times/Athan, Library, or Account Sync)?\n2. What exactly happens or what error message appears?\n3. Are you using the Android app or a web browser, and have you tried refreshing or checking permissions?'
+            : 'أهلاً بك! حتى أتمكن من فهم مشكلتك بشكل كامل وتحويلها للمشرف بتفاصيل دقيقة تساعد على حلها سريعاً، أرجو توضيح النقاط التالية أولاً:\n١. ما القسم أو الميزة التي تواجه فيها المشكلة تحديداً (المصحف، التلاوات الصوتية، مواقيت الصلاة والأذان، التحميلات، أم الحساب والمزامنة)؟\n٢. ما الذي يحدث بالضبط، وهل تظهر لك رسالة خطأ معينة؟\n٣. هل تستخدم تطبيق الأندرويد أم متصفح الويب، وهل جربت خطوات التحقق السريعة؟';
+      }
+
+      const activeLimit = currentQuota.dailyLimit as 10 | 20;
+      const nextPointsUsed = Math.min(activeLimit, currentQuota.pointsUsed + COST_PER_REQUEST);
       const consumedAtMs = Date.now();
-      setMemoryBucket(memoryQuotaMap, state.memKey, nextPointsUsed, consumedAtMs);
+      const updatedBucket: QuotaBucket = {
+        pointsUsed: nextPointsUsed,
+        cycleLimit: activeLimit,
+        firstBonusDone: state.bucket.firstBonusDone || activeLimit === RECURRING_POINT_LIMIT,
+        lastConsumedAtMs: consumedAtMs,
+      };
+      setMemoryBucket(memoryQuotaMap, state.memKey, updatedBucket);
       if (!state.verifiedUser) {
-        setMemoryBucket(ipQuotaMap, state.ipKey, nextPointsUsed, consumedAtMs);
+        setMemoryBucket(ipQuotaMap, state.ipKey, updatedBucket);
       } else {
-        await writeFirestoreRollingQuota(state.verifiedUser, nextPointsUsed);
+        await writeFirestoreRollingQuota(state.verifiedUser, updatedBucket);
       }
 
       res.json({
         answer,
-        quota: buildQuotaStatus(nextPointsUsed, consumedAtMs),
+        quota: buildQuotaStatus(updatedBucket),
       });
     } catch (err) {
-      console.error('All AI providers failed:', err instanceof Error ? err.message : 'Unknown error');
+      console.error('Cloudflare Workers AI failed:', err instanceof Error ? err.message : 'Unknown error');
       res.status(502).json({
         error:
           lang === 'ar'
-            ? 'تعذر الاتصال بخدمات الذكاء الاصطناعي حالياً، ولم يتم خصم أي نقاط. يرجى المحاولة بعد قليل.'
-            : 'Unable to reach AI providers right now. No points were deducted.',
+            ? 'تعذر الاتصال بخدمة Cloudflare للذكاء الاصطناعي حالياً، ولم يتم خصم أي نقاط. يرجى المحاولة بعد قليل.'
+            : 'Unable to reach Cloudflare Workers AI right now. No points were deducted.',
         quota: currentQuota,
       });
     }

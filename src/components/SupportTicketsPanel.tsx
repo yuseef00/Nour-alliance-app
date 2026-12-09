@@ -1,23 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import {
-  AlertCircle,
-  ArrowLeft,
-  ArrowRight,
-  BellRing,
-  CheckCircle2,
-  Clock,
-  CloudCog,
-  Headphones,
-  LifeBuoy,
-  Lightbulb,
-  Loader2,
-  Lock,
-  MessageSquarePlus,
-  Send,
-  ShieldCheck,
-  Sparkles,
-  Wrench,
-} from 'lucide-react';
+import { CrystalSlotIcon } from './CrystalSymbolIcon';
 import {
   Language,
   SupportMessage,
@@ -87,20 +69,8 @@ export const TICKET_CATEGORIES: {
 export const TicketCategoryIcon: React.FC<{
   category: SupportTicketCategory;
   className?: string;
-}> = ({ category, className = 'w-4 h-4' }) => {
-  switch (category) {
-    case 'quran_audio':
-      return <Headphones className={className} />;
-    case 'prayer_notifications':
-      return <BellRing className={className} />;
-    case 'account_sync':
-      return <CloudCog className={className} />;
-    case 'suggestion':
-      return <Lightbulb className={className} />;
-    case 'technical':
-    default:
-      return <Wrench className={className} />;
-  }
+}> = ({ category, className = 'text-[17px]' }) => {
+  return <CrystalSlotIcon iconKey={category} className={className} />;
 };
 
 export function getTicketCategoryLabel(cat: SupportTicketCategory, lang: Language): string {
@@ -269,7 +239,7 @@ export const SupportTicketsPanel: React.FC<SupportTicketsPanelProps> = ({
 
     setSubmittingTicket(true);
     try {
-      const createdId = await createSupportTicket({
+      const { ticketId, ticketNumber } = await createSupportTicket({
         category,
         title,
         description,
@@ -278,12 +248,12 @@ export const SupportTicketsPanel: React.FC<SupportTicketsPanelProps> = ({
       setTitle('');
       setDescription('');
       setShowNewForm(false);
-      setSelectedTicketId(createdId);
+      setSelectedTicketId(ticketId);
       setFormNotice({
         type: 'ok',
         text: isAr
-          ? 'تم إرسال تذكرتك للمشرف بنجاح! سيصلك الرد هنا فور مراجعتها.'
-          : 'Your ticket was sent to support! Replies will appear here in real time.',
+          ? `تم إرسال تذكرتك رقم #${ticketNumber} للمشرف بنجاح! سيصلك الرد هنا فور مراجعتها.`
+          : `Ticket #${ticketNumber} sent to support! Replies will appear here in real time.`,
       });
     } catch (err) {
       setFormNotice({
@@ -324,7 +294,7 @@ export const SupportTicketsPanel: React.FC<SupportTicketsPanelProps> = ({
       <div className="crystal-card rounded-3xl border border-white/90 dark:border-white/12 overflow-hidden shadow-[0_20px_50px_-16px_rgba(108,21,48,0.16)]">
         <div className="bg-[#6C1530] dark:bg-[#8A2D46] text-white p-6 sm:p-8 text-center space-y-4">
           <div className="w-14 h-14 mx-auto rounded-full bg-white/15 border border-white/25 flex items-center justify-center shadow-lg">
-            <LifeBuoy className="w-7 h-7 text-[#FFA8B9]" />
+            <CrystalSlotIcon iconKey="support" className="text-[28px] text-[#FFA8B9]" />
           </div>
           <div className="space-y-2 max-w-md mx-auto">
             <h3 className="text-lg font-bold text-balance">
@@ -360,7 +330,7 @@ export const SupportTicketsPanel: React.FC<SupportTicketsPanelProps> = ({
       <div className="rounded-3xl bg-[#6C1530] dark:bg-[#8A2D46] text-white border border-white/20 p-5 sm:p-6 flex flex-wrap items-center justify-between gap-4 shadow-[0_18px_44px_-14px_rgba(108,21,48,0.45)]">
         <div className="flex items-start gap-3.5 min-w-0">
           <div className="w-12 h-12 rounded-full bg-white/15 border border-white/25 flex items-center justify-center shrink-0">
-            <LifeBuoy className="w-6 h-6 text-[#FFA8B9]" />
+            <CrystalSlotIcon iconKey="support" className="text-[24px] text-[#FFA8B9]" />
           </div>
           <div className="min-w-0 space-y-1">
             <h3 className="text-base sm:text-lg font-bold truncate">
@@ -392,7 +362,7 @@ export const SupportTicketsPanel: React.FC<SupportTicketsPanelProps> = ({
           }}
           className="min-h-[44px] px-5 rounded-full bg-white text-[#6C1530] text-xs font-bold flex items-center gap-2 hover:bg-[#F8DCDF] transition-colors shadow-sm whitespace-nowrap shrink-0"
         >
-          <MessageSquarePlus className="w-4 h-4" />
+          <CrystalSlotIcon iconName="add_comment" className="text-[17px]" />
           <span>
             {showNewForm
               ? isAr
@@ -415,9 +385,9 @@ export const SupportTicketsPanel: React.FC<SupportTicketsPanelProps> = ({
           }`}
         >
           {formNotice.type === 'ok' ? (
-            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <CrystalSlotIcon iconName="check_circle" filled className="text-[17px]" />
           ) : (
-            <AlertCircle className="w-4 h-4 shrink-0" />
+            <CrystalSlotIcon iconName="error" className="text-[17px]" />
           )}
           <span>{formNotice.text}</span>
         </div>
@@ -441,7 +411,7 @@ export const SupportTicketsPanel: React.FC<SupportTicketsPanelProps> = ({
               </p>
             </div>
             <span className="px-3 py-1 rounded-full bg-[#AEEEEB]/65 dark:bg-[#00504E]/55 text-[11px] font-bold text-[#2E6E6C] dark:text-[#93D2CF] flex items-center gap-1.5">
-              <Sparkles className="w-3.5 h-3.5" />
+              <CrystalSlotIcon iconKey="assistant" className="text-[15px]" />
               <span>{isAr ? 'مشمول مجاناً للحسابات' : 'Free for all accounts'}</span>
             </span>
           </div>
@@ -473,7 +443,7 @@ export const SupportTicketsPanel: React.FC<SupportTicketsPanelProps> = ({
                           : 'bg-[#F8DCDF]/80 dark:bg-[#8A2D46]/35 text-[#6C1530] dark:text-[#FFB2BF]'
                       }`}
                     >
-                      <TicketCategoryIcon category={c.id} className="w-4 h-4" />
+                      <TicketCategoryIcon category={c.id} className="text-[17px]" />
                     </span>
                     <div>
                       <p className="text-xs font-bold leading-snug">
@@ -599,7 +569,11 @@ export const SupportTicketsPanel: React.FC<SupportTicketsPanelProps> = ({
                 disabled={submittingTicket || charCount < 50 || title.trim().length < 3}
                 className="min-h-[44px] px-6 rounded-full bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29] text-xs sm:text-sm font-bold flex items-center gap-2 hover:brightness-105 disabled:opacity-45 shadow-sm transition-all"
               >
-                {submittingTicket ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+                {submittingTicket ? (
+                  <CrystalSlotIcon iconName="progress_activity" className="text-[17px] animate-spin" />
+                ) : (
+                  <CrystalSlotIcon iconName="send" className="text-[17px]" />
+                )}
                 <span>{isAr ? 'إرسال الطلب للإدارة' : 'Submit Support Request'}</span>
               </button>
             </div>
@@ -636,12 +610,19 @@ export const SupportTicketsPanel: React.FC<SupportTicketsPanelProps> = ({
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-[11px] font-semibold text-[#554245] dark:text-[#DBC0C3] flex items-center gap-1.5 truncate">
-                        <TicketCategoryIcon category={tkt.category} className="w-3.5 h-3.5 text-[#6C1530] dark:text-[#FFB2BF] shrink-0" />
+                        <TicketCategoryIcon category={tkt.category} className="text-[15px] text-[#6C1530] dark:text-[#FFB2BF]" />
                         <span className="truncate">{getTicketCategoryLabel(tkt.category, lang)}</span>
                       </span>
-                      <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border shrink-0 ${statusMeta.className}`}>
-                        {statusMeta.label}
-                      </span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {tkt.ticketNumber && (
+                          <span dir="ltr" className="px-2 py-0.5 rounded-full bg-white/80 dark:bg-[#141314] border border-[#DBC0C3]/45 dark:border-white/15 font-mono text-[10px] font-bold text-[#6C1530] dark:text-[#FFB2BF]">
+                            #{tkt.ticketNumber}
+                          </span>
+                        )}
+                        <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${statusMeta.className}`}>
+                          {statusMeta.label}
+                        </span>
+                      </div>
                     </div>
                     <p className="text-xs sm:text-sm font-bold truncate text-[#1C1B1C] dark:text-[#E6E1E2]">
                       {tkt.title}
@@ -661,11 +642,16 @@ export const SupportTicketsPanel: React.FC<SupportTicketsPanelProps> = ({
               <div className="px-4 sm:px-5 py-3.5 border-b border-[#DBC0C3]/35 dark:border-white/10 flex items-start justify-between gap-3 bg-[#F7F2F3]/85 dark:bg-[#201F20]/85">
                 <div className="flex items-start gap-3 min-w-0">
                   <div className="w-10 h-10 rounded-full bg-[#F8DCDF]/80 dark:bg-[#8A2D46]/35 text-[#6C1530] dark:text-[#FFB2BF] flex items-center justify-center shrink-0 mt-0.5">
-                    <TicketCategoryIcon category={selectedTicket.category} className="w-4 h-4" />
+                    <TicketCategoryIcon category={selectedTicket.category} className="text-[18px]" />
                   </div>
                   <div className="min-w-0 space-y-1">
                     <div className="flex items-center gap-2 flex-wrap">
                       <h4 className="text-sm font-bold truncate text-[#1C1B1C] dark:text-[#E6E1E2]">{selectedTicket.title}</h4>
+                      {selectedTicket.ticketNumber && (
+                        <span dir="ltr" className="px-2.5 py-0.5 rounded-full bg-white dark:bg-[#141314] border border-[#6C1530]/25 dark:border-[#FFB2BF]/30 font-mono text-[11px] font-bold text-[#6C1530] dark:text-[#FFB2BF]">
+                          #{selectedTicket.ticketNumber}
+                        </span>
+                      )}
                       <span
                         className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${
                           getTicketStatusMeta(selectedTicket.status, lang).className
@@ -677,7 +663,7 @@ export const SupportTicketsPanel: React.FC<SupportTicketsPanelProps> = ({
                     <p className="text-[11px] text-[#554245] dark:text-[#DBC0C3] flex items-center gap-1.5 tabular-nums">
                       <span>{getTicketCategoryLabel(selectedTicket.category, lang)}</span>
                       <span aria-hidden="true">·</span>
-                      <Clock className="w-3 h-3 inline shrink-0" />
+                      <CrystalSlotIcon iconName="schedule" className="text-[13px]" />
                       <span>{new Date(selectedTicket.createdAt).toLocaleDateString(isAr ? 'ar-SA' : 'en-US')}</span>
                     </p>
                   </div>
@@ -688,7 +674,7 @@ export const SupportTicketsPanel: React.FC<SupportTicketsPanelProps> = ({
                   className="lg:hidden w-9 h-9 rounded-full border border-[#DBC0C3]/60 dark:border-white/15 flex items-center justify-center shrink-0"
                   aria-label={isAr ? 'رجوع' : 'Back'}
                 >
-                  {isAr ? <ArrowRight className="w-4 h-4" /> : <ArrowLeft className="w-4 h-4" />}
+                  <CrystalSlotIcon iconName={isAr ? 'arrow_forward' : 'arrow_back'} className="text-[18px]" />
                 </button>
               </div>
 
@@ -709,7 +695,7 @@ export const SupportTicketsPanel: React.FC<SupportTicketsPanelProps> = ({
                       <div className="flex items-center gap-1.5 px-1 text-[10px] font-bold text-[#554245] dark:text-[#DBC0C3]">
                         {msg.senderRole === 'admin' && (
                           <span className="w-5 h-5 rounded-full bg-[#276866] dark:bg-[#93D2CF] text-white dark:text-[#003736] flex items-center justify-center shrink-0">
-                            <ShieldCheck className="w-3 h-3" />
+                            <CrystalSlotIcon iconName="verified_user" filled className="text-[13px]" />
                           </span>
                         )}
                         <span>
@@ -749,7 +735,7 @@ export const SupportTicketsPanel: React.FC<SupportTicketsPanelProps> = ({
 
               {selectedTicket.status === 'closed' ? (
                 <div className="p-3.5 bg-[#F7F2F3] dark:bg-[#201F20] border-t border-[#DBC0C3]/35 dark:border-white/10 text-xs text-[#554245] dark:text-[#DBC0C3] flex items-center justify-center gap-2 font-semibold">
-                  <Lock className="w-4 h-4 text-[#6C1530] dark:text-[#FFB2BF]" />
+                  <CrystalSlotIcon iconName="lock" className="text-[17px] text-[#6C1530] dark:text-[#FFB2BF]" />
                   <span>
                     {isAr
                       ? 'تم إغلاق هذه التذكرة من قبل المشرف. يمكنك فتح تذكرة جديدة لأي استفسار آخر.'
@@ -776,7 +762,11 @@ export const SupportTicketsPanel: React.FC<SupportTicketsPanelProps> = ({
                     aria-label={isAr ? 'إرسال' : 'Send'}
                     className="min-h-[44px] px-5 rounded-full bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29] text-xs font-bold flex items-center gap-1.5 hover:brightness-105 disabled:opacity-50 shrink-0 transition-all"
                   >
-                    {sendingReply ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+                    {sendingReply ? (
+                      <CrystalSlotIcon iconName="progress_activity" className="text-[17px] animate-spin" />
+                    ) : (
+                      <CrystalSlotIcon iconName="send" className="text-[17px]" />
+                    )}
                     <span>{isAr ? 'إرسال' : 'Send'}</span>
                   </button>
                 </form>

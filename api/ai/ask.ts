@@ -21,13 +21,14 @@ interface HistoryTurn {
   text: string;
 }
 
-const MAX_POINTS = 10;
+const FIRST_CYCLE_POINTS = 20;
+const RECURRING_POINTS = 10;
 const COST_PER_REQUEST = 2;
 const COOLDOWN_HOURS = 17;
 const COOLDOWN_MS = COOLDOWN_HOURS * 60 * 60 * 1000;
 const QUOTA_DOC_ID = 'current';
-const DEFAULT_CF_MODEL = '@cf/meta/llama-3.1-8b-instruct';
-const FALLBACK_CF_MODEL = '@cf/google/gemma-4-26b-a4b-it';
+const DEFAULT_CF_MODEL = '@cf/google/gemma-4-26b-a4b-it';
+const FALLBACK_CF_MODEL = '@cf/meta/llama-3.1-8b-instruct';
 const CF_ACCOUNT_ID_REGEX = /^[a-f0-9]{32}$/i;
 const CF_MODEL_REGEX = /^(?:@cf|@hf)\/[a-zA-Z0-9._-]+\/[a-zA-Z0-9._-]+$/;
 
@@ -133,15 +134,33 @@ function buildSystemInstruction(mode: AiMode, lang: AppLang): string {
     '- الأذكار والتسبيح (Morning/Evening Adhkar, Duas, electronic Tasbih counter): https://nouralqran.vercel.app/adhkar',
     '- مواقيت الصلاة والقبلة (GPS/City prayer times, Athan & Iqama alerts, Flip-to-Silence to mute Athan by flipping phone, Qibla compass): https://nouralqran.vercel.app/prayer-times',
     '- سياسة الخصوصية (Privacy Policy): https://nouralqran.vercel.app/privacy-policy',
-    '- الملف الشخصي والدعم المباشر (in the Profile tab / الملف الشخصي): Cloud sync, choose default reciter, language & theme, download Android APK file, and Live Support Tickets (تذاكر الدعم المباشر).',
-    'AI Points Policy: Every user starts with 10 points max (2 points per request). Points never reset on logout/re-login and never exceed 10; they reset back to 10 strictly 17 hours after last consumption.',
-    'Troubleshooting & Problem-Solving Playbook:',
+    '- الملف الشخصي (in the Profile tab / الملف الشخصي): Cloud sync, choose default reciter, language & theme, offline downloads, and Android APK installer.',
+    'AI Points Policy: New accounts receive 20 welcome points on their very first cycle (2 points per request), then 10 points resetting strictly 17 hours after last consumption. Points never reset on re-login.',
+    '=== MANDATORY BEHAVIORAL & SUPPORT-ESCALATION RULES (FOLLOW STRICTLY) ===',
+    'Rule 1 — Triage First (Do NOT open tickets unnecessarily):',
+    '  - For general how-to questions, links, Quran/worship Q&A, or dream interpretation: answer directly, include one [[NAV:/...]] marker if helpful, and NEVER emit [[CREATE_TICKET:...]].',
+    '  - For common issues with known self-help fixes (audio/background stop, Athan/GPS alerts, email verification, offline cache): guide the user through quick troubleshooting steps FIRST and ask whether the issue persists.',
+    'Rule 2 — NO PREMATURE ESCALATION (UNDERSTAND COMPLETELY BEFORE CREATING ANY TICKET):',
+    '  - You are STRICTLY FORBIDDEN from emitting [[CREATE_TICKET:...]] on a brief, vague, or incomplete first message (e.g., "عندي مشكلة", "الصوت ما يشتغل", "أريد التحدث مع المشرف", "التطبيق معطل", "I have a bug").',
+    '  - Before you EVER emit [[CREATE_TICKET:...]], ALL THREE completeness criteria MUST be clearly understood from the conversation:',
+    '    (A) Exact Affected Section/Feature (Mushaf, Recitations/Audio, Library/Downloads, Prayer Times/Athan/Qibla, Adhkar, Account/Cloud Sync, or UI/Other).',
+    '    (B) Exact Symptom & Expected Behavior (what specifically happens, any exact error message/text shown, and when it occurs).',
+    '    (C) Context & Troubleshooting (device/platform: Android APK vs web browser; and whether quick built-in checks/retries were attempted or if it is a detailed feature suggestion).',
+    'Rule 3 — Clarifying Questions Protocol (When ANY of A, B, or C is missing):',
+    '  - Do NOT emit [[CREATE_TICKET:...]] yet.',
+    '  - Acknowledge politely and ask 1 to 3 concise, numbered diagnostic questions to clarify the missing criteria (A, B, C) and suggest any obvious quick check if relevant.',
+    'Rule 4 — Escalate ONLY After Full Understanding:',
+    '  - Emit [[CREATE_TICKET:...]] ONLY when criteria A, B, and C are all crystal clear across the conversation (or the user wrote a detailed multi-part report/suggestion covering them all) AND the issue is a genuine bug, unresolved error after basic steps, account issue, or concrete suggestion.',
+    '  - Write a clean structured summary in your reply (القسم المتأثر + تفاصيل المشكلة + الجهاز/السياق) confirming you now fully understand the issue and are forwarding it automatically to Admin, with a live ticket number shown in the card below.',
+    '  - Append this exact single-line JSON marker ONLY at the very end of that escalation reply:',
+    '    [[CREATE_TICKET:{"category":"technical|quran_audio|prayer_notifications|account_sync|suggestion","title":"عنوان مختصر واضح","description":"ملخص كامل وشامل يضم القسم المتأثر، وصف العطل، الجهاز/السياق، وما تم تجربته (لا يقل عن ٨٠ حرفاً)"}]]',
+    '  - Category must be strictly one of: technical, quran_audio, prayer_notifications, account_sync, suggestion. JSON must be valid single-line with no raw newlines.',
+    '  - Never invent a fake ticket number in prose — the live #NOUR-... number is generated in the card below.',
+    'Troubleshooting & Quick Checks:',
     '- Audio / Background playback issue: Check internet or offline downloads at https://nouralqran.vercel.app/library ; allow media/notification permissions and disable battery optimization for Nour on Android.',
     '- Prayer times / Athan / Qibla issue: Allow GPS/Location & Notification permissions; recalibrate compass or select city manually at https://nouralqran.vercel.app/prayer-times .',
     '- Login / Google Sign-In on Android APK: Sign-in opens Chrome and returns automatically to Nour app. Email/password accounts must verify the email link first.',
-    '- Support Tickets (طلبات الدعم المباشر): Users can open a direct support ticket from Profile -> Live Support (الملف الشخصي -> الدعم المباشر) OR directly here in this Assistant modal! Minimum description is 50 characters (٥٠ حرفاً على الأقل — not 50 words).',
-    'INTERACTIVE UI ACTION MARKERS (include at the very end on a new line ONLY when relevant):',
-    '- Include [[SUPPORT_ACTION]] whenever the user reports a bug/problem, asks how to contact admin/support, or asks to submit a support ticket.',
+    'INTERACTIVE UI NAVIGATION MARKERS (include at the very end on a new line ONLY when relevant):',
     '- Include one navigation tag like [[NAV:/quran]], [[NAV:/tafsir]], [[NAV:/recitations]], [[NAV:/library]], [[NAV:/adhkar]], [[NAV:/prayer-times]], [[NAV:/privacy-policy]], or [[NAV:/profile]] if taking the user to that section solves their request.',
   ].join('\n');
 
@@ -198,7 +217,7 @@ async function runCloudflareAi(
         Authorization: `Bearer ${apiToken}`,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({ messages, max_tokens: 550 }),
+      body: JSON.stringify({ messages, max_tokens: 820, temperature: 0.3 }),
       signal: controller.signal,
     });
     const json = (await res.json().catch(() => ({}))) as {
@@ -224,9 +243,18 @@ async function runCloudflareAi(
 interface FirestoreQuotaDoc {
   fields?: {
     pointsUsed?: { integerValue?: string; doubleValue?: number };
+    cycleLimit?: { integerValue?: string; doubleValue?: number };
+    firstBonusDone?: { booleanValue?: boolean };
     updatedAt?: { timestampValue?: string };
   };
   updateTime?: string;
+}
+
+interface QuotaSnapshot {
+  pointsUsed: number;
+  cycleLimit: 10 | 20;
+  firstBonusDone: boolean;
+  updatedAtMs: number;
 }
 
 async function fetchQuotaSnapshot(
@@ -234,7 +262,7 @@ async function fetchQuotaSnapshot(
   uid: string,
   idToken: string,
   docId: string
-): Promise<{ pointsUsed: number; updatedAtMs: number } | null> {
+): Promise<QuotaSnapshot | null> {
   const docUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
     firebaseCfg.projectId
   )}/databases/${encodeURIComponent(
@@ -245,15 +273,27 @@ async function fetchQuotaSnapshot(
     const fsRes = await fetch(docUrl, { headers: { Authorization: `Bearer ${idToken}` } });
     if (!fsRes.ok) return null;
     const fsJson = (await fsRes.json()) as FirestoreQuotaDoc;
+    const rawLimit = Number(
+      fsJson.fields?.cycleLimit?.integerValue ?? fsJson.fields?.cycleLimit?.doubleValue
+    );
+    const hasBonusField = typeof fsJson.fields?.firstBonusDone?.booleanValue === 'boolean';
+    const firstBonusDone = hasBonusField
+      ? Boolean(fsJson.fields?.firstBonusDone?.booleanValue)
+      : rawLimit !== FIRST_CYCLE_POINTS;
+    const cycleLimit: 10 | 20 =
+      !firstBonusDone && rawLimit === FIRST_CYCLE_POINTS ? FIRST_CYCLE_POINTS : RECURRING_POINTS;
+
     const rawPts = fsJson.fields?.pointsUsed?.integerValue ?? fsJson.fields?.pointsUsed?.doubleValue;
     const numPts = Number(rawPts);
     const pointsUsed = Number.isFinite(numPts)
-      ? Math.max(0, Math.min(MAX_POINTS, Math.round(numPts)))
+      ? Math.max(0, Math.min(cycleLimit, Math.round(numPts)))
       : 0;
     const tsRaw = fsJson.fields?.updatedAt?.timestampValue || fsJson.updateTime || '';
     const updatedAtMs = tsRaw ? Date.parse(tsRaw) : 0;
     return {
       pointsUsed,
+      cycleLimit,
+      firstBonusDone,
       updatedAtMs: Number.isFinite(updatedAtMs) ? updatedAtMs : 0,
     };
   } catch {
@@ -265,12 +305,16 @@ async function commitQuotaPoints(
   firebaseCfg: FirebaseCfg,
   uid: string,
   idToken: string,
-  nextPointsUsed: number
+  nextPointsUsed: number,
+  cycleLimit: 10 | 20,
+  firstBonusDone: boolean
 ): Promise<boolean> {
   const commitUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
     firebaseCfg.projectId
   )}/databases/${encodeURIComponent(firebaseCfg.firestoreDatabaseId)}/documents:commit`;
   const docName = `projects/${firebaseCfg.projectId}/databases/${firebaseCfg.firestoreDatabaseId}/documents/users/${uid}/aiQuota/${QUOTA_DOC_ID}`;
+  const safeLimit: 10 | 20 = firstBonusDone ? RECURRING_POINTS : cycleLimit;
+  const safeUsed = Math.max(0, Math.min(safeLimit, Math.round(nextPointsUsed)));
 
   try {
     const res = await fetch(commitUrl, {
@@ -287,7 +331,9 @@ async function commitQuotaPoints(
               fields: {
                 uid: { stringValue: uid },
                 dateKey: { stringValue: QUOTA_DOC_ID },
-                pointsUsed: { integerValue: String(Math.max(0, Math.min(MAX_POINTS, nextPointsUsed))) },
+                pointsUsed: { integerValue: String(safeUsed) },
+                cycleLimit: { integerValue: String(safeLimit) },
+                firstBonusDone: { booleanValue: firstBonusDone },
               },
             },
             updateTransforms: [
@@ -443,26 +489,32 @@ export default async function handler(req: ReqLike, res: ServerResponse): Promis
     const currentSnap = await fetchQuotaSnapshot(firebaseCfg, u.localId, idToken, QUOTA_DOC_ID);
     const snap = currentSnap ?? (await fetchQuotaSnapshot(firebaseCfg, u.localId, idToken, todayDateKey));
 
+    let activeLimit: 10 | 20 = FIRST_CYCLE_POINTS;
+    let firstBonusDone = false;
     let effectivePointsUsed = 0;
     let activeResetAtIso = '';
 
-    if (snap && snap.pointsUsed > 0 && snap.updatedAtMs > 0) {
-      const elapsedMs = nowMs - snap.updatedAtMs;
-      if (elapsedMs < COOLDOWN_MS) {
-        effectivePointsUsed = Math.max(0, Math.min(MAX_POINTS, snap.pointsUsed));
-        activeResetAtIso = new Date(snap.updatedAtMs + COOLDOWN_MS).toISOString();
-      } else {
-        // After 17 hours from consumption, balance returns strictly to 10 (pointsUsed = 0)
+    if (snap) {
+      if (snap.updatedAtMs > 0 && nowMs - snap.updatedAtMs >= COOLDOWN_MS) {
+        activeLimit = RECURRING_POINTS;
+        firstBonusDone = true;
         effectivePointsUsed = 0;
+      } else {
+        firstBonusDone = snap.firstBonusDone || snap.cycleLimit === RECURRING_POINTS;
+        activeLimit = firstBonusDone ? RECURRING_POINTS : FIRST_CYCLE_POINTS;
+        if (snap.pointsUsed > 0 && snap.updatedAtMs > 0) {
+          effectivePointsUsed = Math.max(0, Math.min(activeLimit, snap.pointsUsed));
+          activeResetAtIso = new Date(snap.updatedAtMs + COOLDOWN_MS).toISOString();
+        }
       }
     }
 
     const currentQuota = {
-      dailyLimit: MAX_POINTS,
+      dailyLimit: activeLimit,
       costPerRequest: COST_PER_REQUEST,
       cooldownHours: COOLDOWN_HOURS,
       pointsUsed: effectivePointsUsed,
-      pointsRemaining: Math.max(0, MAX_POINTS - effectivePointsUsed),
+      pointsRemaining: Math.max(0, activeLimit - effectivePointsUsed),
       dateKey: QUOTA_DOC_ID,
       resetAtIso: activeResetAtIso,
     };
@@ -471,8 +523,8 @@ export default async function handler(req: ReqLike, res: ServerResponse): Promis
       sendJson(res, 429, {
         error:
           lang === 'ar'
-            ? 'استنفدت رصيدك المتاح (١٠ نقاط كحد أقصى، كل طلب بنقطتين). لا يتجدد الرصيد بتسجيل الدخول، ويتجدد تلقائياً إلى ١٠ نقاط بعد مرور ١٧ ساعة من آخر استهلاك.'
-            : 'You have reached the 10-point cap (2 pts/request). Points do not reset on re-login and reset strictly 17 hours after last use.',
+            ? `استنفدت رصيدك المتاح (${activeLimit === 20 ? '٢٠' : '١٠'} نقطة كحد أقصى، كل طلب بنقطتين). لا يتجدد الرصيد بتسجيل الدخول، ويتجدد تلقائياً إلى ١٠ نقاط بعد مرور ١٧ ساعة من آخر استهلاك.`
+            : `You have reached your ${activeLimit}-point cap (2 pts/request). Points reset to 10 strictly 17 hours after last use.`,
         quota: currentQuota,
       });
       return;
@@ -480,7 +532,7 @@ export default async function handler(req: ReqLike, res: ServerResponse): Promis
 
     const safeHistory: HistoryTurn[] = Array.isArray(body.history)
       ? body.history
-          .slice(-4)
+          .slice(-8)
           .filter(
             (item): item is HistoryTurn =>
               Boolean(item) &&
@@ -518,18 +570,33 @@ export default async function handler(req: ReqLike, res: ServerResponse): Promis
       return;
     }
 
-    const nextPointsUsed = Math.min(MAX_POINTS, effectivePointsUsed + COST_PER_REQUEST);
-    await commitQuotaPoints(firebaseCfg, u.localId, idToken, nextPointsUsed);
+    const priorUserCount = safeHistory.filter((t) => t.role === 'user').length;
+    if (/\[\[CREATE_TICKET:/i.test(answer) && priorUserCount === 0 && question.length < 55) {
+      answer =
+        lang === 'en'
+          ? 'Before I forward your request to our Admin team, I want to understand all details clearly so they can resolve it quickly:\n1. Which section or feature is affected (e.g., Mushaf, Audio Recitations, Prayer Times/Athan, Library, or Account Sync)?\n2. What exactly happens or what error message appears?\n3. Are you using the Android app or a web browser, and have you tried refreshing or checking permissions?'
+          : 'أهلاً بك! حتى أتمكن من فهم مشكلتك بشكل كامل وتحويلها للمشرف بتفاصيل دقيقة تساعد على حلها سريعاً، أرجو توضيح النقاط التالية أولاً:\n١. ما القسم أو الميزة التي تواجه فيها المشكلة تحديداً (المصحف، التلاوات الصوتية، مواقيت الصلاة والأذان، التحميلات، أم الحساب والمزامنة)؟\n٢. ما الذي يحدث بالضبط، وهل تظهر لك رسالة خطأ معينة؟\n٣. هل تستخدم تطبيق الأندرويد أم متصفح الويب، وهل جربت خطوات التحقق السريعة؟';
+    }
+
+    const nextPointsUsed = Math.min(activeLimit, effectivePointsUsed + COST_PER_REQUEST);
+    await commitQuotaPoints(
+      firebaseCfg,
+      u.localId,
+      idToken,
+      nextPointsUsed,
+      activeLimit,
+      firstBonusDone
+    );
     const nextResetAtIso = new Date(Date.now() + COOLDOWN_MS).toISOString();
 
     sendJson(res, 200, {
       answer,
       quota: {
-        dailyLimit: MAX_POINTS,
+        dailyLimit: activeLimit,
         costPerRequest: COST_PER_REQUEST,
         cooldownHours: COOLDOWN_HOURS,
         pointsUsed: nextPointsUsed,
-        pointsRemaining: Math.max(0, MAX_POINTS - nextPointsUsed),
+        pointsRemaining: Math.max(0, activeLimit - nextPointsUsed),
         dateKey: QUOTA_DOC_ID,
         resetAtIso: nextResetAtIso,
       },

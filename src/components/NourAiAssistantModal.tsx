@@ -1,32 +1,15 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlertCircle,
-  ArrowLeft,
-  ArrowRight,
-  BookHeart,
-  Check,
-  CheckCircle2,
-  Coins,
-  Copy,
-  ExternalLink,
-  LifeBuoy,
-  Loader2,
-  Lock,
-  MoonStar,
-  Send,
-  Sparkles,
-  Trash2,
-  Type,
-  UserPlus,
-  X,
-} from 'lucide-react';
-import {
   AiAssistantMode,
   AiConfig,
   AiFontFamily,
   AiFontScale,
   AiQuotaStatus,
+  CustomIconRecord,
   Language,
+  NavIconsConfig,
+  SupportMessage,
+  SupportTicket,
   SupportTicketCategory,
 } from '../types/nour';
 import {
@@ -38,42 +21,77 @@ import {
 import {
   AI_FONT_FAMILY_OPTIONS,
   AI_FONT_SCALE_OPTIONS,
+  auth,
   createSupportTicket,
   DEFAULT_AI_CONFIG,
   getAiFontClass,
   getAiTextSizeClass,
   mapFirebaseAuthError,
+  resolveAppIconSlot,
+  sendSupportMessage,
   signInGoogle,
+  subscribeToTicketMessages,
+  subscribeToUserSupportTickets,
 } from '../services/firebase';
 import { formatNumber } from '../i18n/translations';
 import { GoogleBrandIcon } from './GoogleBrandIcon';
-import { TICKET_CATEGORIES, TicketCategoryIcon } from './SupportTicketsPanel';
+import { CrystalSlotIcon } from './CrystalSymbolIcon';
+import {
+  getTicketCategoryLabel,
+  getTicketStatusMeta,
+  TICKET_CATEGORIES,
+  TicketCategoryIcon,
+} from './SupportTicketsPanel';
 import assistantEmblemUrl from '../assets/images/crystal_assistant_icon_1796505104077.jpg';
 import crystalBackdropUrl from '../assets/images/crystal_player_backdrop_1796480054499.jpg';
+
+export type NourAssistantTab = AiAssistantMode | 'support';
 
 interface NourAiAssistantModalProps {
   open: boolean;
   lang: Language;
   isGuest: boolean;
+  userUid?: string;
   userName?: string;
+  emailVerified?: boolean;
   aiConfig?: AiConfig;
+  navIcons?: NavIconsConfig;
+  customIcons?: CustomIconRecord[];
+  initialTab?: NourAssistantTab;
+  initialTabNonce?: number;
   onClose: () => void;
   onOpenAuth?: (mode: 'login' | 'signup') => void;
   onNavigateRoute?: (path: string) => void;
-  onOpenSupportTab?: () => void;
+}
+
+interface AutoTicketPayload {
+  category: SupportTicketCategory;
+  title: string;
+  description: string;
+}
+
+interface ChatAutoTicketState {
+  status: 'creating' | 'created' | 'failed';
+  ticketId?: string;
+  ticketNumber?: string;
+  title: string;
+  category: SupportTicketCategory;
+  error?: string;
 }
 
 interface ChatMessage extends AiChatTurn {
   id: string;
   mode: AiAssistantMode;
+  createdAtIso: string;
+  autoTicket?: ChatAutoTicketState;
 }
 
 const DEFAULT_QUOTA: AiQuotaStatus = {
-  dailyLimit: 10,
+  dailyLimit: 20,
   costPerRequest: 2,
   cooldownHours: 17,
   pointsUsed: 0,
-  pointsRemaining: 10,
+  pointsRemaining: 20,
   dateKey: 'current',
   resetAtIso: '',
 };
@@ -90,11 +108,13 @@ const NAV_ROUTE_LABELS: Record<string, { ar: string; en: string }> = {
   '/profile': { ar: 'فتح الملف الشخصي', en: 'Open Profile' },
 };
 
-const MODE_OPTIONS: {
+const AI_MODE_OPTIONS: {
   id: AiAssistantMode;
+  iconKey: string;
+  shortLabelAr: string;
+  shortLabelEn: string;
   labelAr: string;
   labelEn: string;
-  Icon: typeof Sparkles;
   hintAr: string;
   hintEn: string;
   promptsAr: string[];
@@ -102,25 +122,29 @@ const MODE_OPTIONS: {
 }[] = [
   {
     id: 'general',
+    iconKey: 'assistant',
+    shortLabelAr: 'دليل نور',
+    shortLabelEn: 'Nour Guide',
     labelAr: 'دليل نور والحلول',
-    labelEn: 'Nour & Support',
-    Icon: Sparkles,
+    labelEn: 'Nour & Solutions',
     hintAr: 'دليل تطبيق نور، روابط الموقع، حل المشكلات التقنية، وتنظيم الختمة والعبادة.',
-    hintEn: 'Full Nour guide, website links, troubleshooting, support requests & worship companion.',
+    hintEn: 'Full Nour guide, website links, troubleshooting & worship companion.',
     promptsAr: [
       'أعطني جميع روابط أقسام موقع نور وماذا يقدم كل قسم',
-      'أواجه مشكلة في الصوت أو مواقيت الصلاة وأريد الحل أو تقديم طلب دعم',
+      'أواجه مشكلة في الصوت أو مواقيت الصلاة وأريد الحل',
     ],
     promptsEn: [
       'Share all Nour website section links and what each section offers',
-      'I have a problem with audio or prayer times and need help or support',
+      'I have a problem with audio or prayer times and need help',
     ],
   },
   {
     id: 'dream',
+    iconKey: 'dream',
+    shortLabelAr: 'الأحلام',
+    shortLabelEn: 'Dreams',
     labelAr: 'تفسير الأحلام',
     labelEn: 'Dream Guide',
-    Icon: MoonStar,
     hintAr: 'تعبير رؤى متزن وفق آداب الرؤيا في السنة (التفسير ظني واسترشادي).',
     hintEn: 'Balanced dream guidance inspired by prophetic etiquette (advisory only).',
     promptsAr: [
@@ -134,9 +158,11 @@ const MODE_OPTIONS: {
   },
   {
     id: 'religious',
+    iconKey: 'religious',
+    shortLabelAr: 'أسئلة دينية',
+    shortLabelEn: 'Religious',
     labelAr: 'أسئلة دينية',
     labelEn: 'Religious Q&A',
-    Icon: BookHeart,
     hintAr: 'إجابات دينية مبسطة وموثوقة، مع التنبيه لمراجعة أهل العلم في الفتاوى الخاصة.',
     hintEn: 'Clear Islamic Q&A guidance (consult a local scholar for personal fatwas).',
     promptsAr: [
@@ -150,13 +176,38 @@ const MODE_OPTIONS: {
   },
 ];
 
+const SUPPORT_STARTER_SNIPPETS: Record<SupportTicketCategory, { ar: string; en: string }> = {
+  technical: {
+    ar: 'عند فتح القسم يظهر لي بطء أو خطأ غير متوقع على جهازي، وهذه خطوات تكرار المشكلة: ',
+    en: 'When opening this screen on my device an unexpected error happens. Steps to reproduce: ',
+  },
+  quran_audio: {
+    ar: 'أثناء الاستماع للتلاوة الصوتية للقارئ تتوقف السورة عند الخروج من الشاشة على جهازي: ',
+    en: 'While listening to audio recitation, playback pauses when leaving the screen on my device: ',
+  },
+  prayer_notifications: {
+    ar: 'تنبيه الصلاة والأذان في مدينتي لم يعمل في الموعد المحدد، وإعدادات جهازي هي: ',
+    en: 'Prayer alert in my city did not trigger on time. My device settings are: ',
+  },
+  account_sync: {
+    ar: 'أواجه صعوبة في مزامنة تقدم الختمة أو تسجيل الدخول عبر حسابي بالبريد الإلكتروني: ',
+    en: 'I am having trouble syncing my Khatma progress or signing in with my account: ',
+  },
+  suggestion: {
+    ar: 'أقترح إضافة هذه الميزة المفيدة في تطبيق نور لتسهيل القراءة والعبادة اليومية: ',
+    en: 'I suggest adding this helpful feature to Nour to improve daily reading and worship: ',
+  },
+};
+
 function formatCooldownRemaining(resetAtIso: string, nowMs: number, lang: Language): string {
   if (!resetAtIso) {
-    return lang === 'ar' ? 'الحد الأقصى ١٠ نقاط' : 'Max cap: 10 pts';
+    return lang === 'ar'
+      ? 'رصيد البداية ٢٠ • ثم ١٠ كل ١٧ ساعة'
+      : '20 welcome pts • then 10 / 17h';
   }
   const targetMs = Date.parse(resetAtIso);
   if (!Number.isFinite(targetMs) || targetMs <= nowMs) {
-    return lang === 'ar' ? 'يتجدد بعد ١٧ ساعة من الاستهلاك' : 'Resets 17h after use';
+    return lang === 'ar' ? 'يتجدد لـ ١٠ نقاط بعد ١٧ ساعة' : 'Resets to 10 pts after 17h';
   }
   const diffMinutes = Math.max(1, Math.ceil((targetMs - nowMs) / 60000));
   const hours = Math.floor(diffMinutes / 60);
@@ -169,15 +220,78 @@ function formatCooldownRemaining(resetAtIso: string, nowMs: number, lang: Langua
   return hours > 0 ? `Resets in ${hours}h ${mins}m` : `Resets in ${mins}m`;
 }
 
+function formatMessageTime(iso: string, lang: Language): string {
+  try {
+    return new Date(iso).toLocaleTimeString(lang === 'ar' ? 'ar-SA' : 'en-US', {
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  } catch {
+    return '';
+  }
+}
+
+function deriveTicketTitle(text: string, category: SupportTicketCategory, lang: Language): string {
+  const cleaned = text.replace(/\s+/g, ' ').trim();
+  if (cleaned.length >= 6) {
+    const words = cleaned.split(' ').slice(0, 7).join(' ');
+    return words.length > 72 ? `${words.slice(0, 69)}...` : words;
+  }
+  const catLabel = getTicketCategoryLabel(category, lang);
+  return lang === 'ar' ? `طلب دعم: ${catLabel}` : `Support: ${catLabel}`;
+}
+
+const VALID_SUPPORT_CATEGORIES = new Set<SupportTicketCategory>([
+  'technical',
+  'quran_audio',
+  'prayer_notifications',
+  'account_sync',
+  'suggestion',
+]);
+
+function normalizeTicketCategory(raw: unknown): SupportTicketCategory {
+  if (typeof raw === 'string') {
+    const cleaned = raw.trim().toLowerCase() as SupportTicketCategory;
+    if (VALID_SUPPORT_CATEGORIES.has(cleaned)) return cleaned;
+  }
+  return 'technical';
+}
+
 function parseAssistantMessage(rawText: string): {
   cleanText: string;
   showSupportAction: boolean;
   navPaths: string[];
+  autoTicket: AutoTicketPayload | null;
 } {
   let showSupportAction = false;
   const navSet = new Set<string>();
+  let autoTicket: AutoTicketPayload | null = null;
 
   const cleanText = rawText
+    .replace(/\[\[CREATE_TICKET:(\{[\s\S]*?\})\]\]/gi, (_m, jsonRaw: string) => {
+      try {
+        const parsed = JSON.parse(jsonRaw) as {
+          category?: unknown;
+          title?: unknown;
+          description?: unknown;
+        };
+        const category = normalizeTicketCategory(parsed?.category);
+        const title =
+          typeof parsed?.title === 'string' && parsed.title.trim().length >= 3
+            ? parsed.title.trim().slice(0, 160)
+            : 'طلب دعم عبر المساعد الذكي';
+        const description =
+          typeof parsed?.description === 'string' ? parsed.description.trim().slice(0, 4500) : '';
+        if (title || description) {
+          autoTicket = { category, title, description };
+        }
+      } catch {
+        // Fallback: surface manual support button if JSON malformed
+        showSupportAction = true;
+      }
+      return '';
+    })
+    .replace(/\[\[CREATE_TICKET:[\s\S]*$/gi, '')
     .replace(/\[\[SUPPORT_ACTION\]\]/gi, () => {
       showSupportAction = true;
       return '';
@@ -194,43 +308,61 @@ function parseAssistantMessage(rawText: string): {
     cleanText,
     showSupportAction,
     navPaths: Array.from(navSet),
+    autoTicket,
   };
 }
 
 const AssistantAvatar: React.FC<{
   size?: 'sm' | 'md' | 'lg';
   isSupport?: boolean;
+  showOnlineDot?: boolean;
   altText: string;
-}> = ({ size = 'md', isSupport = false, altText }) => {
+  customSrc?: string;
+  hideEmblem?: boolean;
+}> = ({
+  size = 'md',
+  isSupport = false,
+  showOnlineDot = false,
+  altText,
+  customSrc,
+  hideEmblem = false,
+}) => {
   const [imgFailed, setImgFailed] = useState(false);
   const sizeClass =
     size === 'lg' ? 'w-16 h-16 rounded-2xl' : size === 'sm' ? 'w-8 h-8 rounded-xl' : 'w-11 h-11 rounded-2xl';
-  const iconClass = size === 'lg' ? 'w-7 h-7' : size === 'sm' ? 'w-4 h-4' : 'w-5 h-5';
-
-  if (isSupport) {
-    return (
-      <div
-        className={`${sizeClass} bg-white/15 border border-white/30 flex items-center justify-center shrink-0 shadow-xs`}
-      >
-        <LifeBuoy className={`${iconClass} text-[#AEEEEB]`} />
-      </div>
-    );
-  }
+  const iconTextClass = size === 'lg' ? 'text-[28px]' : size === 'sm' ? 'text-[17px]' : 'text-[22px]';
+  const effectiveSrc = customSrc || assistantEmblemUrl;
 
   return (
-    <div
-      className={`${sizeClass} bg-[#6C1530] border border-[#FFA8B9]/65 flex items-center justify-center shrink-0 overflow-hidden shadow-xs`}
-    >
-      {!imgFailed ? (
-        <img
-          src={assistantEmblemUrl}
-          alt={altText}
-          referrerPolicy="no-referrer"
-          onError={() => setImgFailed(true)}
-          className="w-full h-full object-cover"
-        />
+    <div className="relative shrink-0">
+      {isSupport ? (
+        <div
+          className={`${sizeClass} bg-white/15 border border-white/30 flex items-center justify-center shadow-xs backdrop-blur-md`}
+        >
+          <CrystalSlotIcon iconKey="support" className={`${iconTextClass} text-[#AEEEEB]`} />
+        </div>
       ) : (
-        <Sparkles className={`${iconClass} text-[#FFA8B9]`} />
+        <div
+          className={`${sizeClass} bg-[#6C1530] border border-[#FFA8B9]/65 flex items-center justify-center overflow-hidden shadow-xs`}
+        >
+          {!hideEmblem && !imgFailed && effectiveSrc ? (
+            <img
+              src={effectiveSrc}
+              alt={altText}
+              referrerPolicy="no-referrer"
+              onError={() => setImgFailed(true)}
+              className="w-full h-full object-cover"
+            />
+          ) : (
+            <CrystalSlotIcon iconKey="assistant" filled className={`${iconTextClass} text-[#FFA8B9]`} />
+          )}
+        </div>
+      )}
+      {showOnlineDot && (
+        <span
+          aria-hidden="true"
+          className="absolute -bottom-0.5 -end-0.5 w-3.5 h-3.5 rounded-full bg-[#83D38F] border-2 border-[#6C1530] shadow-xs"
+        />
       )}
     </div>
   );
@@ -240,15 +372,19 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
   open,
   lang,
   isGuest,
+  userUid,
   userName,
+  emailVerified = true,
   aiConfig = DEFAULT_AI_CONFIG,
+  navIcons,
+  customIcons,
+  initialTab,
+  initialTabNonce,
   onClose,
   onOpenAuth,
   onNavigateRoute,
-  onOpenSupportTab,
 }) => {
-  const [viewMode, setViewMode] = useState<'chat' | 'support'>('chat');
-  const [mode, setMode] = useState<AiAssistantMode>('general');
+  const [activeTab, setActiveTab] = useState<NourAssistantTab>(initialTab || 'general');
   const [quota, setQuota] = useState<AiQuotaStatus>(DEFAULT_QUOTA);
   const [loadingQuota, setLoadingQuota] = useState(false);
   const [nowTickMs, setNowTickMs] = useState(() => Date.now());
@@ -261,20 +397,54 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
   const [fontBarOpen, setFontBarOpen] = useState(false);
   const [fontFamilyOverride, setFontFamilyOverride] = useState<AiFontFamily | null>(null);
   const [fontScaleOverride, setFontScaleOverride] = useState<AiFontScale | null>(null);
-  const listEndRef = useRef<HTMLDivElement | null>(null);
+  const chatEndRef = useRef<HTMLDivElement | null>(null);
+  const ticketEndRef = useRef<HTMLDivElement | null>(null);
 
-  // Inline Quick Support Ticket Form (0 AI point cost)
+  // Integrated Live Support State (0 AI points)
+  const [tickets, setTickets] = useState<SupportTicket[]>([]);
+  const [selectedTicketId, setSelectedTicketId] = useState<string | null>(null);
+  const [ticketMessages, setTicketMessages] = useState<SupportMessage[]>([]);
+  const [showNewTicketCard, setShowNewTicketCard] = useState(false);
   const [supportCategory, setSupportCategory] = useState<SupportTicketCategory>('technical');
   const [supportTitle, setSupportTitle] = useState('');
   const [supportDescription, setSupportDescription] = useState('');
+  const [supportComposerText, setSupportComposerText] = useState('');
   const [submittingSupport, setSubmittingSupport] = useState(false);
+  const [sendingTicketReply, setSendingTicketReply] = useState(false);
   const [supportFeedback, setSupportFeedback] = useState<{
     type: 'ok' | 'err';
     text: string;
   } | null>(null);
 
+  const effectiveUid = userUid || auth.currentUser?.uid || '';
+  const isVerifiedUser =
+    !isGuest && Boolean(effectiveUid) && effectiveUid !== 'guest' && emailVerified !== false;
+
   const supportCharCount = useMemo(() => supportDescription.trim().length, [supportDescription]);
   const supportCharsLeft = Math.max(0, 50 - supportCharCount);
+
+  const answeredTickets = useMemo(
+    () => tickets.filter((t) => t.status === 'answered' || t.lastSenderRole === 'admin'),
+    [tickets]
+  );
+
+  const selectedTicket = useMemo(
+    () => tickets.find((t) => t.id === selectedTicketId) || null,
+    [tickets, selectedTicketId]
+  );
+
+  const lastUserQuestion = useMemo(() => {
+    for (let idx = messages.length - 1; idx >= 0; idx--) {
+      if (messages[idx].role === 'user') return messages[idx].text;
+    }
+    return '';
+  }, [messages]);
+
+  useEffect(() => {
+    if (open && initialTab) {
+      setActiveTab(initialTab);
+    }
+  }, [open, initialTab, initialTabNonce]);
 
   useEffect(() => {
     if (!open || isGuest) return;
@@ -308,31 +478,81 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
   }, [open, onClose]);
 
   useEffect(() => {
-    if (viewMode === 'chat') {
-      listEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    if (!open || !isVerifiedUser || !effectiveUid) {
+      setTickets([]);
+      return;
     }
-  }, [messages, sending, viewMode]);
+    const unsub = subscribeToUserSupportTickets(effectiveUid, (list) => {
+      setTickets(list);
+      setSelectedTicketId((prev) => {
+        if (prev && list.some((t) => t.id === prev)) return prev;
+        const latestAnswered = list.find((t) => t.lastSenderRole === 'admin' || t.status === 'answered');
+        return latestAnswered?.id || list[0]?.id || null;
+      });
+    });
+    return unsub;
+  }, [open, isVerifiedUser, effectiveUid]);
+
+  useEffect(() => {
+    if (!open || !isVerifiedUser || !selectedTicket?.id) {
+      setTicketMessages([]);
+      return;
+    }
+    const unsub = subscribeToTicketMessages(selectedTicket.id, (msgs) => {
+      setTicketMessages(msgs);
+    });
+    return unsub;
+  }, [open, isVerifiedUser, selectedTicket?.id]);
+
+  useEffect(() => {
+    if (activeTab !== 'support') {
+      chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    }
+  }, [messages, sending, activeTab]);
+
+  useEffect(() => {
+    if (activeTab === 'support' && !showNewTicketCard && selectedTicket) {
+      ticketEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    }
+  }, [ticketMessages.length, activeTab, showNewTicketCard, selectedTicket?.id]);
 
   if (!open) return null;
 
   const isAr = lang === 'ar';
-  const activeModeMeta = MODE_OPTIONS.find((m) => m.id === mode) || MODE_OPTIONS[0];
+  const assistantSlot = resolveAppIconSlot(navIcons, customIcons, 'assistant', assistantEmblemUrl);
+  const currentAiMode: AiAssistantMode = activeTab === 'support' ? 'general' : activeTab;
+  const activeModeMeta = AI_MODE_OPTIONS.find((m) => m.id === currentAiMode) || AI_MODE_OPTIONS[0];
   const hasEnoughPoints = quota.pointsRemaining >= quota.costPerRequest;
   const cooldownLabel = formatCooldownRemaining(quota.resetAtIso, nowTickMs, lang);
-  const cleanUserName = userName && userName !== 'ضيف نور' && userName !== 'Nour Guest' ? userName.trim() : '';
+  const cleanUserName =
+    userName && userName !== 'ضيف نور' && userName !== 'Nour Guest' ? userName.trim() : '';
   const effectiveFontFamily = fontFamilyOverride ?? aiConfig?.fontFamily ?? DEFAULT_AI_CONFIG.fontFamily;
   const effectiveFontScale = fontScaleOverride ?? aiConfig?.fontScale ?? DEFAULT_AI_CONFIG.fontScale;
   const aiFontClass = getAiFontClass(effectiveFontFamily);
   const aiTextSizeClass = getAiTextSizeClass(effectiveFontScale);
 
-  const handleSubmit = async (overrideQuestion?: string) => {
+  const switchToSupportComposer = (prefillFromAi = false) => {
+    setSupportFeedback(null);
+    setActiveTab('support');
+    if (prefillFromAi && lastUserQuestion && !supportDescription.trim()) {
+      setSupportDescription(lastUserQuestion);
+      if (!supportTitle.trim()) {
+        setSupportTitle(deriveTicketTitle(lastUserQuestion, supportCategory, lang));
+      }
+      setShowNewTicketCard(true);
+    } else if (tickets.length === 0 || prefillFromAi) {
+      setShowNewTicketCard(true);
+    }
+  };
+
+  const handleSubmitAi = async (overrideQuestion?: string) => {
     const q = (overrideQuestion ?? input).trim();
     if (!q || sending) return;
     if (!hasEnoughPoints) {
       setErrorMsg(
         isAr
-          ? 'نفد رصيدك (١٠ نقاط كحد أقصى). لا يتجدد الرصيد بتسجيل الدخول، ويتجدد تلقائياً إلى ١٠ نقاط بعد مرور ١٧ ساعة من آخر استهلاك.'
-          : 'Your 10-point balance is exhausted. Points never reset on re-login and reset strictly 17 hours after last consumption.'
+          ? `نفد رصيدك (${quota.dailyLimit === 20 ? '٢٠' : '١٠'} نقاط). لا يتجدد الرصيد بتسجيل الدخول، ويتجدد تلقائياً إلى ١٠ نقاط بعد مرور ١٧ ساعة من آخر استهلاك.`
+          : `Your ${quota.dailyLimit}-point balance is exhausted. Points reset to 10 strictly 17 hours after last consumption.`
       );
       return;
     }
@@ -342,34 +562,104 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
       id: `u_${Date.now()}`,
       role: 'user',
       text: q,
-      mode,
+      mode: currentAiMode,
+      createdAtIso: new Date().toISOString(),
     };
+    const priorHistory = messages.slice(-8).map((m) => ({
+      role: m.role,
+      text: parseAssistantMessage(m.text).cleanText || m.text,
+    }));
     setMessages((prev) => [...prev, userMsg]);
     if (!overrideQuestion) setInput('');
     setSending(true);
 
     try {
-      const history: AiChatTurn[] = messages.slice(-4).map((m) => ({
-        role: m.role,
-        text: m.text,
-      }));
       const res = await askNourAssistant({
         question: q,
-        mode,
+        mode: currentAiMode,
         lang,
-        history,
+        history: priorHistory,
       });
       setQuota(normalizeQuotaStatus(res.quota));
       setNowTickMs(Date.now());
+
+      const parsed = parseAssistantMessage(res.answer);
+      const assistantMsgId = `a_${Date.now()}`;
+      const pendingTicket = parsed.autoTicket;
+
       setMessages((prev) => [
         ...prev,
         {
-          id: `a_${Date.now()}`,
+          id: assistantMsgId,
           role: 'assistant',
           text: res.answer,
-          mode,
+          mode: currentAiMode,
+          createdAtIso: new Date().toISOString(),
+          autoTicket:
+            pendingTicket && isVerifiedUser
+              ? {
+                  status: 'creating',
+                  title: pendingTicket.title,
+                  category: pendingTicket.category,
+                }
+              : undefined,
         },
       ]);
+
+      if (pendingTicket && isVerifiedUser) {
+        const recentUserNotes = [...priorHistory.filter((m) => m.role === 'user').map((m) => m.text), q]
+          .filter(Boolean)
+          .slice(-3)
+          .join(' | ');
+        const combinedDescription =
+          pendingTicket.description.length >= 60
+            ? pendingTicket.description
+            : `${pendingTicket.description ? `${pendingTicket.description} — ` : ''}${recentUserNotes}`.trim();
+
+        void createSupportTicket({
+          category: pendingTicket.category,
+          title: pendingTicket.title,
+          description: combinedDescription,
+          userName,
+          autoEscalated: true,
+        })
+          .then(({ ticketId, ticketNumber }) => {
+            setSelectedTicketId(ticketId);
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === assistantMsgId
+                  ? {
+                      ...m,
+                      autoTicket: {
+                        status: 'created',
+                        ticketId,
+                        ticketNumber,
+                        title: pendingTicket.title,
+                        category: pendingTicket.category,
+                      },
+                    }
+                  : m
+              )
+            );
+          })
+          .catch((err: unknown) => {
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === assistantMsgId
+                  ? {
+                      ...m,
+                      autoTicket: {
+                        status: 'failed',
+                        title: pendingTicket.title,
+                        category: pendingTicket.category,
+                        error: err instanceof Error ? err.message : 'Unable to submit ticket',
+                      },
+                    }
+                  : m
+              )
+            );
+          });
+      }
     } catch (err) {
       const typed = err as Error & { quota?: AiQuotaStatus };
       if (typed.quota) setQuota(normalizeQuotaStatus(typed.quota));
@@ -379,6 +669,89 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
       );
     } finally {
       setSending(false);
+    }
+  };
+
+  const handleCreateSupportTicket = async (
+    overrideDescription?: string,
+    overrideTitle?: string
+  ) => {
+    setSupportFeedback(null);
+    const desc = (overrideDescription ?? supportDescription).trim();
+    const rawTitle = (overrideTitle ?? supportTitle).trim();
+    const finalTitle =
+      rawTitle.length >= 3 ? rawTitle : deriveTicketTitle(desc, supportCategory, lang);
+
+    if (desc.length < 50) {
+      const left = Math.max(0, 50 - desc.length);
+      if (overrideDescription && !supportDescription.trim()) {
+        setSupportDescription(overrideDescription);
+      }
+      setShowNewTicketCard(true);
+      setSupportFeedback({
+        type: 'err',
+        text: isAr
+          ? `يرجى كتابة ٥٠ حرفاً على الأقل في وصف الطلب ليتم فتح التذكرة وإرسالها للمشرف (المتبقي: ${formatNumber(
+              left,
+              lang
+            )} حرف).`
+          : `Please enter at least 50 characters so your ticket can be sent to admin (${left} chars left).`,
+      });
+      return;
+    }
+
+    setSubmittingSupport(true);
+    try {
+      const { ticketId, ticketNumber } = await createSupportTicket({
+        category: supportCategory,
+        title: finalTitle,
+        description: desc,
+        userName,
+      });
+      setSupportTitle('');
+      setSupportDescription('');
+      setSupportComposerText('');
+      setSelectedTicketId(ticketId);
+      setShowNewTicketCard(false);
+      setSupportFeedback({
+        type: 'ok',
+        text: isAr
+          ? `تم إرسال تذكرتك رقم #${ticketNumber} للمشرف بنجاح! سيظهر رد المشرف هنا مباشرة فور إضافته.`
+          : `Ticket #${ticketNumber} sent! Admin replies will appear right here in real time.`,
+      });
+    } catch (err) {
+      setSupportFeedback({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Unable to submit support ticket',
+      });
+    } finally {
+      setSubmittingSupport(false);
+    }
+  };
+
+  const handleSendTicketFollowUp = async (textInput: string) => {
+    if (!selectedTicket || selectedTicket.status === 'closed' || sendingTicketReply) return;
+    const text = textInput.trim();
+    if (!text) return;
+
+    setSupportFeedback(null);
+    setSendingTicketReply(true);
+    try {
+      await sendSupportMessage({
+        ticketId: selectedTicket.id,
+        ticketOwnerUid: selectedTicket.uid,
+        senderRole: 'user',
+        senderName: cleanUserName || (isAr ? 'مستخدم نور' : 'Nour User'),
+        text,
+      });
+      setSupportComposerText('');
+    } catch (err) {
+      setSupportFeedback({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Failed to send reply',
+      });
+    } finally {
+      setSendingTicketReply(false);
     }
   };
 
@@ -429,52 +802,16 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
     }
   };
 
-  const handleSubmitSupportFromAssistant = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSupportFeedback(null);
-    if (supportTitle.trim().length < 3) {
-      setSupportFeedback({
-        type: 'err',
-        text: isAr
-          ? 'يرجى كتابة عنوان واضح للطلب (٣ أحرف على الأقل).'
-          : 'Please enter a clear title (at least 3 characters).',
-      });
+  const handleResetView = () => {
+    if (activeTab === 'support') {
+      setSupportFeedback(null);
+      if (tickets.length > 0 && showNewTicketCard) {
+        setShowNewTicketCard(false);
+      }
       return;
     }
-    if (supportCharCount < 50) {
-      setSupportFeedback({
-        type: 'err',
-        text: isAr
-          ? `وصف المشكلة يجب ألا يقل عن ٥٠ حرفاً (المتبقي: ${formatNumber(supportCharsLeft, lang)} حرف).`
-          : `Description must be at least 50 characters (${supportCharsLeft} left).`,
-      });
-      return;
-    }
-
-    setSubmittingSupport(true);
-    try {
-      await createSupportTicket({
-        category: supportCategory,
-        title: supportTitle,
-        description: supportDescription,
-        userName,
-      });
-      setSupportTitle('');
-      setSupportDescription('');
-      setSupportFeedback({
-        type: 'ok',
-        text: isAr
-          ? 'تم إرسال طلب الدعم المباشر للمشرف بنجاح! يمكنك متابعة الردود مباشرة من قسم الدعم.'
-          : 'Support ticket submitted successfully! You can follow admin replies in Direct Support.',
-      });
-    } catch (err) {
-      setSupportFeedback({
-        type: 'err',
-        text: err instanceof Error ? err.message : 'Unable to submit support ticket',
-      });
-    } finally {
-      setSubmittingSupport(false);
-    }
+    setMessages([]);
+    setErrorMsg(null);
   };
 
   const renderInlineTokens = (line: string, keyPrefix: string): React.ReactNode[] => {
@@ -504,7 +841,7 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
             className="inline-flex items-center gap-1 underline decoration-[#276866]/55 dark:decoration-[#93D2CF]/55 underline-offset-2 font-bold text-[#276866] dark:text-[#93D2CF] hover:opacity-80 mx-0.5 break-all text-start"
           >
             <span>{token}</span>
-            <ExternalLink className="w-3.5 h-3.5 shrink-0 inline" />
+            <CrystalSlotIcon iconName="open_in_new" className="text-[14px] inline" />
           </button>
         );
       } else if (token.startsWith('﴿') && token.endsWith('﴾')) {
@@ -558,15 +895,13 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
     let i = 0;
 
     while (i < lines.length) {
-      const rawLine = lines[i];
-      const trimmed = rawLine.trim();
+      const trimmed = lines[i].trim();
 
       if (!trimmed) {
         i++;
         continue;
       }
 
-      // Markdown heading (#, ##, ###)
       const headingMatch = trimmed.match(/^#{1,3}\s+(.+)$/);
       if (headingMatch) {
         blocks.push(
@@ -581,7 +916,6 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
         continue;
       }
 
-      // Bullet list (-, *, •, ▪)
       if (/^(?:[-*•▪])\s+/.test(trimmed)) {
         const items: string[] = [];
         const startIdx = i;
@@ -604,7 +938,6 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
         continue;
       }
 
-      // Numbered list (1., ١., 1))
       if (/^(?:[\d٠-٩]+)[.)]\s+/.test(trimmed)) {
         const items: string[] = [];
         const startIdx = i;
@@ -627,7 +960,6 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
         continue;
       }
 
-      // Blockquote (> ...)
       if (/^>\s+/.test(trimmed)) {
         const quoteLines: string[] = [];
         const startIdx = i;
@@ -650,7 +982,6 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
         continue;
       }
 
-      // Consecutive normal text lines grouped into a paragraph
       const paraLines: string[] = [];
       const startIdx = i;
       while (
@@ -679,6 +1010,11 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
     return <div className="space-y-2.5">{blocks}</div>;
   };
 
+  const showSupportComposer =
+    activeTab === 'support' &&
+    isVerifiedUser &&
+    (showNewTicketCard || tickets.length === 0 || (selectedTicket && selectedTicket.status !== 'closed'));
+
   return (
     <div
       className="fixed inset-0 z-50 bg-[#1C1B1C]/55 backdrop-blur-md flex items-end sm:items-center justify-center sm:p-4"
@@ -688,7 +1024,7 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
       aria-label={isAr ? 'رفيق نور الذكي' : 'Nour Smart Companion'}
     >
       <div
-        className="relative w-full max-w-3xl h-[92dvh] sm:h-[85dvh] max-h-[820px] rounded-t-[28px] sm:rounded-3xl bg-[#FDF8F9]/96 dark:bg-[#141314]/96 border border-white/85 dark:border-white/12 shadow-[0_24px_60px_rgba(108,21,48,0.25)] flex flex-col overflow-hidden"
+        className="relative w-full max-w-3xl h-[93dvh] sm:h-[87dvh] max-h-[840px] rounded-t-[28px] sm:rounded-3xl bg-[#FDF8F9]/96 dark:bg-[#141314]/96 border border-white/85 dark:border-white/12 shadow-[0_24px_60px_rgba(108,21,48,0.28)] flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         <img
@@ -698,108 +1034,94 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
           className="absolute inset-0 w-full h-full object-cover opacity-15 dark:opacity-10 pointer-events-none"
         />
 
-        {/* Crystal Plum Rose Header */}
-        <div className="relative z-10 bg-[#6C1530] dark:bg-[#8A2D46] text-white px-4 sm:px-6 py-3.5 sm:py-4 border-b border-white/15 flex items-center justify-between gap-3 shrink-0 overflow-hidden">
+        {/* Crystal Plum Gradient Header ("رفيق نور الذكي — بلور") */}
+        <div className="relative z-10 bg-gradient-to-l from-[#6C1530] via-[#7A1D38] to-[#8A2D46] dark:from-[#620C29] dark:via-[#781B36] dark:to-[#8A2D46] text-white px-4 sm:px-6 py-3.5 sm:py-4 border-b border-white/15 flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-3.5 min-w-0">
             <AssistantAvatar
               size="md"
-              isSupport={viewMode === 'support'}
-              altText={isAr ? 'شعار مساعد نور' : 'Nour Assistant Emblem'}
+              isSupport={activeTab === 'support'}
+              showOnlineDot
+              customSrc={assistantSlot.src}
+              hideEmblem={assistantSlot.hidden}
+              altText={isAr ? 'شعار رفيق نور الذكي' : 'Nour Smart Companion Emblem'}
             />
             <div className="min-w-0 space-y-0.5">
-              <h2 className="text-sm sm:text-base font-bold text-white truncate">
-                {viewMode === 'support'
-                  ? isAr
-                    ? 'تقديم طلب دعم مباشر للمشرف'
-                    : 'Submit Direct Support Ticket'
-                  : isAr
-                  ? 'رفيق نور الذكي'
-                  : 'Nour Smart Companion'}
-              </h2>
+              <div className="flex items-center gap-2">
+                <h2 className="text-sm sm:text-base font-bold text-white truncate">
+                  {isAr ? 'رفيق نور الذكي' : 'Nour Smart Companion'}
+                </h2>
+                {activeTab === 'support' && (
+                  <span className="px-2 py-0.5 rounded-full bg-[#AEEEEB] text-[#003736] text-[10px] font-extrabold shrink-0">
+                    {isAr ? 'دعم مباشر' : 'Live Support'}
+                  </span>
+                )}
+              </div>
               <p className="text-[11px] sm:text-xs text-[#FFA8B9] truncate">
-                {viewMode === 'support'
+                {activeTab === 'support'
                   ? isAr
-                    ? 'مجاناً بدون خصم نقاط · حد أدنى ٥٠ حرفاً للوصف'
-                    : 'Free (0 AI points) · minimum 50 characters'
+                    ? 'متصل الآن • تقديم الطلبات ومتابعة رد المشرف مجاناً'
+                    : 'Online • Submit tickets & receive live admin replies free'
                   : isAr
-                  ? 'مساعدك الذكي في نور · دليل · رؤى · أسئلة دينية'
-                  : 'App Guide · Troubleshooting · Dreams · Islamic Q&A'}
+                  ? 'متصل الآن • دليل التطبيق والرؤى والأسئلة الدينية'
+                  : 'Online now • App guide, Dreams & Islamic Q&A'}
               </p>
             </div>
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
-            {!isGuest && viewMode === 'chat' && (
+            {!isGuest && (
               <button
                 type="button"
                 onClick={() => setFontBarOpen((prev) => !prev)}
                 aria-expanded={fontBarOpen}
                 aria-label={isAr ? 'تنسيق وحجم خط المحادثة' : 'Typography & font size'}
                 title={isAr ? 'تنسيق وحجم الخط' : 'Font & Size'}
-                className={`w-10 h-10 rounded-full border flex items-center justify-center transition-colors ${
+                className={`w-9 h-9 sm:w-10 sm:h-10 rounded-full border flex items-center justify-center transition-colors ${
                   fontBarOpen
                     ? 'bg-[#AEEEEB] dark:bg-[#00504E] text-[#2E6E6C] dark:text-[#93D2CF] border-transparent'
                     : 'bg-white/12 hover:bg-white/22 text-white border-white/20'
                 }`}
               >
-                <Type className="w-4 h-4" />
+                <CrystalSlotIcon iconName="text_fields" className="text-[18px]" />
               </button>
             )}
-            {!isGuest && (
+
+            {((activeTab !== 'support' && messages.length > 0) ||
+              (activeTab === 'support' && showNewTicketCard && tickets.length > 0)) && (
               <button
                 type="button"
-                onClick={() => {
-                  setSupportFeedback(null);
-                  setViewMode((prev) => (prev === 'chat' ? 'support' : 'chat'));
-                }}
-                title={
-                  viewMode === 'chat'
+                onClick={handleResetView}
+                aria-label={
+                  activeTab === 'support'
                     ? isAr
-                      ? 'تقديم طلب دعم مباشر'
-                      : 'Submit Support Ticket'
+                      ? 'العودة لتذاكري'
+                      : 'Back to my tickets'
                     : isAr
-                    ? 'العودة للمحادثة'
-                    : 'Back to Chat'
+                    ? 'محادثة جديدة'
+                    : 'New conversation'
                 }
-                className="min-h-[40px] px-3 rounded-full bg-white/15 hover:bg-white/25 border border-white/25 flex items-center gap-1.5 text-[11px] sm:text-xs font-bold text-white whitespace-nowrap transition-colors"
+                title={
+                  activeTab === 'support'
+                    ? isAr
+                      ? 'تذاكري'
+                      : 'My Tickets'
+                    : isAr
+                    ? 'محادثة جديدة'
+                    : 'New Chat'
+                }
+                className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-white/12 border border-white/20 hover:bg-white/22 flex items-center justify-center text-white transition-colors"
               >
-                {viewMode === 'chat' ? (
-                  <>
-                    <LifeBuoy className="w-3.5 h-3.5 text-[#AEEEEB] shrink-0" />
-                    <span className="hidden sm:inline">{isAr ? 'طلب دعم' : 'Support'}</span>
-                  </>
-                ) : (
-                  <>
-                    {isAr ? (
-                      <ArrowRight className="w-3.5 h-3.5 text-[#AEEEEB] shrink-0" />
-                    ) : (
-                      <ArrowLeft className="w-3.5 h-3.5 text-[#AEEEEB] shrink-0" />
-                    )}
-                    <span>{isAr ? 'المحادثة' : 'Chat'}</span>
-                  </>
-                )}
+                <CrystalSlotIcon iconName="restart_alt" className="text-[18px]" />
               </button>
             )}
-            {viewMode === 'chat' && messages.length > 0 && (
-              <button
-                type="button"
-                onClick={() => {
-                  setMessages([]);
-                  setErrorMsg(null);
-                }}
-                aria-label={isAr ? 'مسح المحادثة' : 'Clear chat'}
-                className="w-10 h-10 rounded-full bg-white/12 hover:bg-white/22 flex items-center justify-center text-white transition-colors"
-              >
-                <Trash2 className="w-4 h-4" />
-              </button>
-            )}
+
             <button
               type="button"
               onClick={onClose}
               aria-label={isAr ? 'إغلاق' : 'Close'}
-              className="w-10 h-10 rounded-full bg-white/12 border border-white/20 hover:bg-white/25 flex items-center justify-center text-white transition-colors"
+              className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-white/12 border border-white/20 hover:bg-white/25 flex items-center justify-center text-white transition-colors"
             >
-              <X className="w-4 h-4" />
+              <CrystalSlotIcon iconName="close" className="text-[18px]" />
             </button>
           </div>
         </div>
@@ -809,29 +1131,31 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
             <div className="relative">
               <AssistantAvatar
                 size="lg"
+                customSrc={assistantSlot.src}
+                hideEmblem={assistantSlot.hidden}
                 altText={isAr ? 'شعار مساعد نور' : 'Nour Assistant'}
               />
               <span className="w-7 h-7 rounded-full bg-white dark:bg-[#1C1B1C] border border-[#DBC0C3] dark:border-white/20 flex items-center justify-center absolute -bottom-1 -end-1 shadow-sm">
-                <Lock className="w-3.5 h-3.5 text-[#6C1530] dark:text-[#FFB2BF]" />
+                <CrystalSlotIcon iconName="lock" className="text-[15px] text-[#6C1530] dark:text-[#FFB2BF]" />
               </span>
             </div>
 
             <div className="space-y-2 max-w-md">
               <h3 className="text-lg font-bold text-[#1C1B1C] dark:text-[#E6E1E2] text-balance">
                 {isAr
-                  ? 'رفيق نور الذكي متاح لأصحاب الحسابات'
-                  : 'Nour Companion Requires an Account'}
+                  ? 'رفيق نور الذكي والدعم المباشر لأصحاب الحسابات'
+                  : 'Nour Companion & Direct Support Require an Account'}
               </h3>
               <p className="text-xs sm:text-sm text-[#554245] dark:text-[#DBC0C3] leading-relaxed">
                 {isAr
-                  ? 'أنشئ حساباً مجانياً في ثوانٍ أو سجّل الدخول عبر Google للاستفادة من دليل نور الذكي والحصول على ١٠ نقاط تتجدد كل ١٧ ساعة.'
-                  : 'Create a free account or sign in with Google to unlock Nour Companion with 10 points renewing every 17 hours.'}
+                  ? 'أنشئ حساباً مجانياً في ثوانٍ أو سجّل الدخول عبر Google للاستفادة من دليل نور الذكي (٢٠ نقطة لأول مرة ثم ١٠ نقاط تتجدد كل ١٧ ساعة) وفتح تذاكر الدعم تلقائياً عبر المحادثة.'
+                  : 'Create a free account or sign in with Google to unlock Nour Companion (20 pts first cycle, then 10 pts / 17h) and chat with AI to open support tickets.'}
               </p>
             </div>
 
             {errorMsg && (
               <div className="w-full max-w-sm rounded-2xl border border-[#BA1A1A]/35 bg-[#FFDAD6]/60 dark:bg-[#93000A]/30 px-3.5 py-2.5 text-xs text-[#93000A] dark:text-[#FFB4AB] flex items-start gap-2 text-start">
-                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <CrystalSlotIcon iconName="error" className="text-[17px] mt-0.5" />
                 <span>{errorMsg}</span>
               </div>
             )}
@@ -843,7 +1167,7 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
                   onClick={() => onOpenAuth('signup')}
                   className="w-full min-h-[46px] px-5 rounded-full bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29] text-xs sm:text-sm font-bold flex items-center justify-center gap-2 hover:brightness-105 shadow-sm transition-all"
                 >
-                  <UserPlus className="w-4 h-4" />
+                  <CrystalSlotIcon iconName="person_add" className="text-[18px]" />
                   <span>{isAr ? 'إنشاء حساب جديد' : 'Create Free Account'}</span>
                 </button>
               )}
@@ -855,7 +1179,7 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
                 className="w-full min-h-[46px] px-5 rounded-full border border-[#DBC0C3]/65 dark:border-white/15 bg-white/90 dark:bg-[#201F20] text-[#1C1B1C] dark:text-[#E6E1E2] text-xs sm:text-sm font-bold flex items-center justify-center gap-2.5 hover:border-[#6C1530] dark:hover:border-[#FFB2BF] disabled:opacity-60 transition-colors"
               >
                 {googleBusy ? (
-                  <Loader2 className="w-4 h-4 animate-spin text-[#6C1530] dark:text-[#FFB2BF]" />
+                  <CrystalSlotIcon iconName="progress_activity" className="text-[17px] animate-spin text-[#6C1530] dark:text-[#FFB2BF]" />
                 ) : (
                   <GoogleBrandIcon className="w-4 h-4" />
                 )}
@@ -881,258 +1205,161 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
               )}
             </div>
           </div>
-        ) : viewMode === 'support' ? (
-          <div className="relative z-10 flex-1 overflow-y-auto p-4 sm:p-6 space-y-4">
-            <div className="rounded-3xl bg-[#6C1530] dark:bg-[#8A2D46] text-white border border-white/15 p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3 shadow-[0_14px_34px_rgba(108,21,48,0.2)]">
-              <div className="flex items-start gap-3 min-w-0">
-                <div className="w-10 h-10 rounded-full bg-white/15 border border-white/25 flex items-center justify-center shrink-0">
-                  <LifeBuoy className="w-5 h-5 text-[#AEEEEB]" />
+        ) : (
+          <>
+            {/* Points Pill + Progress + 4-Way Segmented Crystal Tabs */}
+            <div className="relative z-10 px-4 sm:px-6 pt-3 pb-2.5 bg-white/78 dark:bg-[#1C1B1C]/82 backdrop-blur-xl border-b border-[#DBC0C3]/40 dark:border-white/10 space-y-2.5 shrink-0">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="flex items-center gap-2 font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">
+                  {activeTab === 'support' ? (
+                    <>
+                      <CrystalSlotIcon iconName="verified_user" filled className="text-[17px] text-[#276866] dark:text-[#93D2CF]" />
+                      <span>
+                        {isAr
+                          ? 'تذاكر الدعم المباشر • مجاناً (٠ نقاط)'
+                          : 'Direct Support Tickets • Free (0 AI pts)'}
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <CrystalSlotIcon iconName="toll" className="text-[17px] text-[#6C1530] dark:text-[#FFB2BF]" />
+                      <span className="tabular-nums">
+                        {loadingQuota
+                          ? isAr
+                            ? 'جاري التحقق من الرصيد...'
+                            : 'Checking points...'
+                          : isAr
+                          ? `الرصيد: ${formatNumber(quota.pointsRemaining, lang)} / ${formatNumber(
+                              quota.dailyLimit,
+                              lang
+                            )} نقاط • ${formatNumber(quota.costPerRequest, lang)} للسؤال`
+                          : `Balance: ${quota.pointsRemaining}/${quota.dailyLimit} pts • ${quota.costPerRequest}/query`}
+                      </span>
+                    </>
+                  )}
                 </div>
-                <div className="space-y-0.5 min-w-0">
-                  <p className="text-sm font-bold">
-                    {isAr ? 'رفع تذكرة دعم مباشر للإدارة' : 'Direct Support Request'}
-                  </p>
-                  <p className="text-[11px] text-[#FFA8B9]">
-                    {isAr
-                      ? 'خدمة مجانية بالكامل — أرسل مشكلتك أو اقتراحك بوصف ٥٠ حرفاً على الأقل.'
-                      : 'Completely free — describe your issue or idea (50+ characters) for direct reply.'}
-                  </p>
-                </div>
-              </div>
-              {onOpenSupportTab && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    onClose();
-                    onOpenSupportTab();
-                  }}
-                  className="shrink-0 min-h-[38px] px-4 rounded-full bg-[#AEEEEB] dark:bg-[#00504E] text-[#2E6E6C] dark:text-[#93D2CF] text-xs font-bold hover:brightness-95 transition-all whitespace-nowrap"
-                >
-                  {isAr ? 'سجل التذاكر' : 'My Tickets'}
-                </button>
-              )}
-            </div>
 
-            {supportFeedback && (
-              <div
-                className={`rounded-2xl px-4 py-3 text-xs font-semibold border flex items-start gap-2 ${
-                  supportFeedback.type === 'ok'
-                    ? 'bg-[#AEEEEB]/65 dark:bg-[#00504E]/55 border-[#276866]/30 text-[#2E6E6C] dark:text-[#93D2CF]'
-                    : 'bg-[#FFDAD6]/65 dark:bg-[#93000A]/30 border-[#BA1A1A]/30 text-[#93000A] dark:text-[#FFB4AB]'
-                }`}
-              >
-                {supportFeedback.type === 'ok' ? (
-                  <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
-                ) : (
-                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                )}
-                <div className="space-y-2">
-                  <p>{supportFeedback.text}</p>
-                  {supportFeedback.type === 'ok' && onOpenSupportTab && (
+                <div className="flex flex-wrap items-center gap-2">
+                  {answeredTickets.length > 0 && activeTab !== 'support' && (
                     <button
                       type="button"
                       onClick={() => {
-                        onClose();
-                        onOpenSupportTab();
+                        setSelectedTicketId(answeredTickets[0].id);
+                        setShowNewTicketCard(false);
+                        setActiveTab('support');
                       }}
-                      className="min-h-[38px] px-4 rounded-full bg-[#276866] dark:bg-[#93D2CF] text-white dark:text-[#003736] text-xs font-bold"
+                      className="px-2.5 py-0.5 rounded-full bg-[#276866] dark:bg-[#93D2CF] text-white dark:text-[#003736] text-[11px] font-bold flex items-center gap-1 hover:brightness-105 transition-all"
                     >
-                      {isAr ? 'فتح صفحة الدعم المباشر الآن' : 'Open Direct Support Now'}
+                      <CrystalSlotIcon iconName="verified_user" filled className="text-[13px]" />
+                      <span>
+                        {isAr
+                          ? `رد المشرف (${formatNumber(answeredTickets.length, lang)})`
+                          : `Admin Reply (${answeredTickets.length})`}
+                      </span>
+                    </button>
+                  )}
+
+                  {activeTab !== 'support' && (
+                    <>
+                      <progress
+                        value={quota.pointsRemaining}
+                        max={Math.max(1, quota.dailyLimit)}
+                        aria-label={isAr ? 'رصيد النقاط المتبقي' : 'Remaining points'}
+                        className={`w-16 sm:w-24 h-2 rounded-full overflow-hidden ${
+                          hasEnoughPoints
+                            ? 'crystal-download-progress'
+                            : 'appearance-none [&::-webkit-progress-bar]:bg-[#FFDAD6] [&::-webkit-progress-value]:bg-[#BA1A1A] [&::-moz-progress-bar]:bg-[#BA1A1A]'
+                        }`}
+                      />
+                      <span className="px-2.5 py-0.5 rounded-full bg-[#AEEEEB] dark:bg-[#00504E] text-[#2E6E6C] dark:text-[#93D2CF] text-[11px] font-bold">
+                        {cooldownLabel}
+                      </span>
+                    </>
+                  )}
+
+                  {activeTab === 'support' && tickets.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSupportFeedback(null);
+                        setShowNewTicketCard((prev) => !prev);
+                      }}
+                      className="px-3 py-1 rounded-full bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29] text-[11px] font-bold flex items-center gap-1.5 hover:brightness-105 transition-all"
+                    >
+                      <CrystalSlotIcon iconName="add_comment" className="text-[15px]" />
+                      <span>
+                        {showNewTicketCard
+                          ? isAr
+                            ? `عرض التذاكر (${formatNumber(tickets.length, lang)})`
+                            : `My Tickets (${tickets.length})`
+                          : isAr
+                          ? 'تذكرة جديدة (مجاناً)'
+                          : 'New Ticket (Free)'}
+                      </span>
                     </button>
                   )}
                 </div>
               </div>
-            )}
 
-            <form onSubmit={handleSubmitSupportFromAssistant} className="space-y-4">
-              <div className="space-y-2">
-                <p className="text-xs font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">
-                  {isAr ? '١. موضوع الطلب *' : '1. Request Topic *'}
-                </p>
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                  {TICKET_CATEGORIES.map((c) => {
-                    const selected = supportCategory === c.id;
-                    return (
-                      <button
-                        key={c.id}
-                        type="button"
-                        onClick={() => setSupportCategory(c.id)}
-                        aria-pressed={selected}
-                        className={`min-h-[68px] rounded-2xl p-2.5 border text-start flex flex-col justify-between gap-1.5 transition-all ${
-                          selected
-                            ? 'bg-[#6C1530] dark:bg-[#FFB2BF] border-[#6C1530] dark:border-[#FFB2BF] text-white dark:text-[#620C29] shadow-xs'
-                            : 'bg-white/86 dark:bg-[#1C1B1C]/88 border-[#DBC0C3]/50 dark:border-white/12 text-[#1C1B1C] dark:text-[#E6E1E2] hover:border-[#6C1530]/45'
-                        }`}
-                      >
-                        <TicketCategoryIcon
-                          category={c.id}
-                          className={`w-4 h-4 ${
-                            selected ? 'text-[#AEEEEB] dark:text-[#620C29]' : 'text-[#6C1530] dark:text-[#FFB2BF]'
-                          }`}
-                        />
-                        <span className="text-xs font-bold leading-tight">
-                          {isAr ? c.labelAr : c.labelEn}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <label className="block space-y-1.5 text-xs">
-                <span className="font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">
-                  {isAr ? '٢. عنوان الطلب *' : '2. Ticket Title *'}
-                </span>
-                <input
-                  type="text"
-                  required
-                  minLength={3}
-                  maxLength={160}
-                  value={supportTitle}
-                  onChange={(e) => setSupportTitle(e.target.value)}
-                  placeholder={
-                    isAr
-                      ? 'مثال: عدم ظهور تنبيه أذان الفجر أو توقف التلاوة'
-                      : 'e.g., Fajr Athan alert not firing or audio pauses'
-                  }
-                  className="w-full min-h-[46px] px-4 rounded-2xl bg-white/90 dark:bg-[#201F20] border border-[#DBC0C3]/55 dark:border-white/12 text-xs sm:text-sm text-[#1C1B1C] dark:text-[#E6E1E2] focus:outline-none focus:border-[#6C1530] dark:focus:border-[#FFB2BF]"
-                />
-              </label>
-
-              <div className="space-y-2 text-xs">
-                <div className="flex items-center justify-between gap-2">
-                  <label htmlFor="modal-support-desc" className="font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">
-                    {isAr
-                      ? '٣. وصف المشكلة (٥٠ حرفاً على الأقل) *'
-                      : '3. Description (minimum 50 characters) *'}
-                  </label>
-                  <span
-                    className={`font-bold tabular-nums ${
-                      supportCharCount >= 50
-                        ? 'text-[#276866] dark:text-[#93D2CF]'
-                        : 'text-[#6C1530] dark:text-[#FFB2BF]'
-                    }`}
-                  >
-                    {isAr
-                      ? `${formatNumber(supportCharCount, lang)} / ٥٠ حرف${
-                          supportCharCount >= 50
-                            ? ' · جاهز'
-                            : ` (متبقي ${formatNumber(supportCharsLeft, lang)})`
-                        }`
-                      : `${supportCharCount} / 50 chars${
-                          supportCharCount >= 50 ? ' · Ready' : ` (${supportCharsLeft} left)`
-                        }`}
-                  </span>
-                </div>
-                <progress
-                  value={Math.min(50, supportCharCount)}
-                  max={50}
-                  aria-hidden="true"
-                  className="crystal-download-progress w-full h-1.5 rounded-full overflow-hidden block"
-                />
-                <textarea
-                  id="modal-support-desc"
-                  rows={5}
-                  required
-                  maxLength={5000}
-                  value={supportDescription}
-                  onChange={(e) => setSupportDescription(e.target.value)}
-                  placeholder={
-                    isAr
-                      ? 'اكتب تفاصيل المشكلة أو الاقتراح بوضوح (٥٠ حرفاً على الأقل)...'
-                      : 'Describe the issue or suggestion clearly (at least 50 characters)...'
-                  }
-                  className="w-full p-4 rounded-2xl bg-white/90 dark:bg-[#201F20] border border-[#DBC0C3]/55 dark:border-white/12 text-xs sm:text-sm text-[#1C1B1C] dark:text-[#E6E1E2] leading-relaxed focus:outline-none focus:border-[#6C1530] dark:focus:border-[#FFB2BF]"
-                />
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() => setViewMode('chat')}
-                  className="min-h-[44px] px-4 rounded-full border border-[#DBC0C3]/60 dark:border-white/15 bg-white/85 dark:bg-[#201F20] text-[#1C1B1C] dark:text-[#E6E1E2] text-xs font-bold hover:bg-[#F7F2F3] dark:hover:bg-white/10 transition-colors"
-                >
-                  {isAr ? 'العودة للمساعد' : 'Back to Chat'}
-                </button>
-                <button
-                  type="submit"
-                  disabled={submittingSupport || supportCharCount < 50 || supportTitle.trim().length < 3}
-                  className="min-h-[44px] px-6 rounded-full bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29] text-xs sm:text-sm font-bold flex items-center gap-2 hover:brightness-105 disabled:opacity-50 shadow-sm transition-all"
-                >
-                  {submittingSupport ? (
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                  ) : (
-                    <Send className="w-4 h-4" />
-                  )}
-                  <span>{isAr ? 'إرسال طلب الدعم' : 'Submit Ticket'}</span>
-                </button>
-              </div>
-            </form>
-          </div>
-        ) : (
-          <>
-            {/* Compact Crystal Points & Domain Pill Bar */}
-            <div className="relative z-10 px-4 sm:px-6 pt-3 pb-2.5 bg-white/75 dark:bg-[#1C1B1C]/80 backdrop-blur-xl border-b border-[#DBC0C3]/40 dark:border-white/10 space-y-2.5 shrink-0">
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                <div className="flex items-center gap-2 font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">
-                  <Coins className="w-4 h-4 text-[#6C1530] dark:text-[#FFB2BF] shrink-0" />
-                  <span className="tabular-nums">
-                    {loadingQuota
-                      ? isAr
-                        ? 'جاري التحقق من الرصيد...'
-                        : 'Checking points...'
-                      : isAr
-                      ? `الرصيد: ${formatNumber(quota.pointsRemaining, lang)} / ${formatNumber(
-                          quota.dailyLimit,
-                          lang
-                        )} نقطة · ${formatNumber(quota.costPerRequest, lang)} نقاط للسؤال`
-                      : `Balance: ${quota.pointsRemaining}/${quota.dailyLimit} pts · ${quota.costPerRequest} pts/query`}
-                  </span>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <progress
-                    value={quota.pointsRemaining}
-                    max={Math.max(1, quota.dailyLimit)}
-                    aria-label={isAr ? 'رصيد النقاط المتبقي' : 'Remaining points'}
-                    className={`w-20 sm:w-24 h-2 rounded-full overflow-hidden ${
-                      hasEnoughPoints
-                        ? 'crystal-download-progress'
-                        : 'appearance-none [&::-webkit-progress-bar]:bg-[#FFDAD6] [&::-webkit-progress-value]:bg-[#BA1A1A] [&::-moz-progress-bar]:bg-[#BA1A1A]'
-                    }`}
-                  />
-                  <span className="px-2.5 py-0.5 rounded-full bg-[#AEEEEB] dark:bg-[#00504E] text-[#2E6E6C] dark:text-[#93D2CF] text-[11px] font-bold">
-                    {cooldownLabel}
-                  </span>
-                </div>
-              </div>
-
-              {/* 3 Domain Selector Pill Tabs */}
-              <div className="grid grid-cols-3 gap-1.5 p-1 rounded-full bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/40 dark:border-white/10">
-                {MODE_OPTIONS.map((item) => {
-                  const Icon = item.Icon;
-                  const active = mode === item.id;
+              {/* 4-Way Segmented Crystal Tabs: دليل نور · الأحلام · أسئلة دينية · الدعم */}
+              <div
+                role="tablist"
+                aria-label={isAr ? 'أقسام رفيق نور' : 'Nour Companion Tabs'}
+                className="grid grid-cols-4 gap-1 p-1 rounded-full bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/40 dark:border-white/10"
+              >
+                {AI_MODE_OPTIONS.map((item) => {
+                  const active = activeTab === item.id;
                   return (
                     <button
                       key={item.id}
                       type="button"
-                      onClick={() => setMode(item.id)}
-                      className={`min-h-[38px] px-2.5 rounded-full text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1.5 transition-all whitespace-nowrap ${
+                      role="tab"
+                      aria-selected={active}
+                      onClick={() => setActiveTab(item.id)}
+                      className={`min-h-[38px] px-2 rounded-full text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1.5 transition-all whitespace-nowrap ${
                         active
                           ? 'bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29] shadow-xs'
                           : 'text-[#554245] dark:text-[#DBC0C3] hover:text-[#1C1B1C] dark:hover:text-[#E6E1E2]'
                       }`}
                     >
-                      <Icon className="w-3.5 h-3.5 shrink-0" />
-                      <span className="truncate">{isAr ? item.labelAr : item.labelEn}</span>
+                      <CrystalSlotIcon iconKey={item.iconKey} filled={active} className="text-[16px]" />
+                      <span className="truncate">{isAr ? item.shortLabelAr : item.shortLabelEn}</span>
                     </button>
                   );
                 })}
+
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === 'support'}
+                  onClick={() => setActiveTab('support')}
+                  className={`relative min-h-[38px] px-2 rounded-full text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1.5 transition-all whitespace-nowrap ${
+                    activeTab === 'support'
+                      ? 'bg-[#276866] dark:bg-[#93D2CF] text-white dark:text-[#003736] shadow-xs'
+                      : 'text-[#276866] dark:text-[#93D2CF] hover:bg-[#AEEEEB]/40 dark:hover:bg-[#00504E]/35'
+                  }`}
+                >
+                  <CrystalSlotIcon iconKey="support" filled={activeTab === 'support'} className="text-[16px]" />
+                  <span className="truncate">{isAr ? 'الدعم' : 'Support'}</span>
+                  {answeredTickets.length > 0 && (
+                    <span
+                      className={`px-1.5 py-0.2 rounded-full text-[10px] font-extrabold tabular-nums leading-tight ${
+                        activeTab === 'support'
+                          ? 'bg-white/25 text-white dark:bg-[#003736]/20 dark:text-[#003736]'
+                          : 'bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29]'
+                      }`}
+                    >
+                      {formatNumber(answeredTickets.length, lang)}
+                    </span>
+                  )}
+                </button>
               </div>
 
-              <p className="text-[11px] text-[#554245] dark:text-[#DBC0C3] px-1">
-                {isAr ? activeModeMeta.hintAr : activeModeMeta.hintEn}
-              </p>
+              {activeTab !== 'support' && (
+                <p className="text-[11px] text-[#554245] dark:text-[#DBC0C3] px-1">
+                  {isAr ? activeModeMeta.hintAr : activeModeMeta.hintEn}
+                </p>
+              )}
 
               {fontBarOpen && (
                 <div className="rounded-2xl bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/50 dark:border-white/12 p-2.5 space-y-2">
@@ -1199,239 +1426,949 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
               )}
             </div>
 
-            {/* Conversation Canvas */}
-            <div className="relative z-10 flex-1 overflow-y-auto px-4 sm:px-6 py-4 space-y-4">
-              {messages.length === 0 && (
-                <div className="space-y-5 py-2">
-                  {/* Crystal Sanctuary Intro Card */}
-                  <div className="rounded-3xl crystal-card border border-white/90 dark:border-white/12 p-5 flex flex-col sm:flex-row items-center sm:items-start gap-4 text-center sm:text-start shadow-[0_16px_40px_-10px_rgba(108,21,48,0.1)]">
-                    <AssistantAvatar
-                      size="lg"
-                      altText={isAr ? 'شعار رفيق نور' : 'Nour Companion Emblem'}
-                    />
-                      <div className={`space-y-1.5 min-w-0 ${aiFontClass}`}>
-                      <h3 className="text-base sm:text-lg font-bold text-[#6C1530] dark:text-[#FFB2BF]">
-                        {isAr
-                          ? cleanUserName
-                            ? `مرحباً ${cleanUserName} في رفيق نور`
-                            : 'مرحباً بك في رفيق نور الذكي'
-                          : cleanUserName
-                          ? `Welcome ${cleanUserName} to Nour Companion`
-                          : 'Welcome to Nour Smart Companion'}
-                      </h3>
-                      <p className={`text-[#554245] dark:text-[#DBC0C3] ${aiTextSizeClass}`}>
-                        {isAr
-                          ? 'اسألني عن أقسام التطبيق والروابط، حل مشاكل الصوت والمواقيت، أو اختر تبويب تعبير الرؤى والأسئلة الدينية. الإجابات استرشادية ولا تغني عن أهل العلم.'
-                          : 'Ask about Nour sections, links, audio/prayer troubleshooting, or switch tabs for Dream guidance and Islamic Q&A (advisory only).'}
-                      </p>
+            {activeTab === 'support' ? (
+              /* Integrated Direct Support View (Free 0-point Tickets & Live Admin Replies) */
+              <div
+                id="ticket-feed"
+                className="relative z-10 flex-1 overflow-y-auto px-4 sm:px-6 py-4 space-y-4"
+              >
+                {!isVerifiedUser ? (
+                  <div className="rounded-3xl crystal-card border border-[#6C1530]/25 dark:border-[#FFB2BF]/30 p-5 sm:p-6 text-center space-y-3.5 my-4">
+                    <div className="w-12 h-12 mx-auto rounded-full bg-[#F8DCDF] dark:bg-[#8A2D46]/40 text-[#6C1530] dark:text-[#FFB2BF] flex items-center justify-center">
+                      <CrystalSlotIcon iconName="lock" className="text-[20px]" />
                     </div>
-                  </div>
-
-                  {/* Quick Prompt Cards */}
-                  <div className="space-y-2.5">
-                    <p className="text-xs font-bold text-[#554245] dark:text-[#DBC0C3] px-1">
-                      {isAr ? 'ابدأ بسؤال سريع:' : 'Try a quick prompt:'}
+                    <h3 className="text-base font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">
+                      {isAr ? 'يرجى تأكيد بريدك الإلكتروني' : 'Email Verification Required'}
+                    </h3>
+                    <p className="text-xs sm:text-sm text-[#554245] dark:text-[#DBC0C3] max-w-md mx-auto leading-relaxed">
+                      {isAr
+                        ? 'لحماية خصوصية تذاكر الدعم وردود الإدارة، يرجى تأكيد بريدك الإلكتروني أولاً من صفحة التأكيد أو الملف الشخصي.'
+                        : 'To keep your support tickets and admin replies private, please verify your email first.'}
                     </p>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                      {(isAr ? activeModeMeta.promptsAr : activeModeMeta.promptsEn).map((sample) => (
-                        <button
-                          key={sample}
-                          type="button"
-                          disabled={sending || !hasEnoughPoints}
-                          onClick={() => void handleSubmit(sample)}
-                          className={`group text-start rounded-2xl crystal-card border border-white/90 dark:border-white/12 hover:border-[#6C1530]/45 dark:hover:border-[#FFB2BF]/45 px-4 py-3 text-[13px] font-medium leading-relaxed transition-all disabled:opacity-50 flex items-start justify-between gap-2.5 shadow-[0_8px_24px_rgba(108,21,48,0.06)] ${aiFontClass}`}
-                        >
-                          <span className="text-[#1C1B1C] dark:text-[#E6E1E2]">{sample}</span>
-                          {isAr ? (
-                            <ArrowLeft className="w-4 h-4 text-[#276866] dark:text-[#93D2CF] shrink-0 mt-0.5 transition-transform group-hover:-translate-x-0.5" />
-                          ) : (
-                            <ArrowRight className="w-4 h-4 text-[#276866] dark:text-[#93D2CF] shrink-0 mt-0.5 transition-transform group-hover:translate-x-0.5" />
-                          )}
-                        </button>
-                      ))}
-                    </div>
-
-                    {mode === 'general' && (
+                    {onNavigateRoute && (
                       <button
                         type="button"
-                        onClick={() => setViewMode('support')}
-                        className="w-full text-start rounded-2xl bg-[#AEEEEB]/80 dark:bg-[#00504E]/80 border border-[#276866]/20 dark:border-[#93D2CF]/20 hover:brightness-95 px-4 py-3 text-xs font-bold text-[#2E6E6C] dark:text-[#93D2CF] flex items-center justify-between gap-2 transition-all"
+                        onClick={() => handleRouteClick('/verify-email')}
+                        className="min-h-[42px] px-5 rounded-full bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29] text-xs font-bold hover:brightness-105 transition-all"
                       >
-                        <span className="flex items-center gap-2.5">
-                          <LifeBuoy className="w-4 h-4 shrink-0" />
-                          <span>
-                            {isAr
-                              ? 'تقديم طلب دعم مباشر للإدارة فوراً (بدون نقاط)'
-                              : 'Submit a Direct Support Ticket Now (Free)'}
-                          </span>
-                        </span>
-                        <span className="text-[11px] opacity-85 whitespace-nowrap">
-                          {isAr ? '٥٠ حرفاً+' : '50+ chars'}
-                        </span>
+                        {isAr ? 'فتح صفحة تأكيد البريد' : 'Open Email Verification'}
                       </button>
                     )}
                   </div>
-                </div>
-              )}
-
-              {messages.map((msg) => {
-                if (msg.role === 'user') {
-                  return (
-                    <div key={msg.id} className="flex justify-end">
-                      <div className={`max-w-[85%] rounded-2xl rounded-ee-sm px-4 py-3 whitespace-pre-wrap bg-[#6C1530] dark:bg-[#8A2D46] text-white shadow-sm ${aiFontClass} ${aiTextSizeClass}`}>
-                        {msg.text}
+                ) : (
+                  <>
+                    {supportFeedback && (
+                      <div
+                        role="status"
+                        className={`rounded-2xl px-4 py-3 text-xs font-semibold border flex items-start gap-2.5 ${
+                          supportFeedback.type === 'ok'
+                            ? 'bg-[#AEEEEB]/65 dark:bg-[#00504E]/55 border-[#276866]/30 text-[#2E6E6C] dark:text-[#93D2CF]'
+                            : 'bg-[#FFDAD6]/65 dark:bg-[#93000A]/30 border-[#BA1A1A]/30 text-[#93000A] dark:text-[#FFB4AB]'
+                        }`}
+                      >
+                        {supportFeedback.type === 'ok' ? (
+                          <CrystalSlotIcon iconName="check_circle" filled className="text-[17px] mt-0.5" />
+                        ) : (
+                          <CrystalSlotIcon iconName="error" className="text-[17px] mt-0.5" />
+                        )}
+                        <span>{supportFeedback.text}</span>
                       </div>
-                    </div>
-                  );
-                }
+                    )}
 
-                const parsed = parseAssistantMessage(msg.text);
-                const isCopied = copiedId === msg.id;
-
-                return (
-                  <div key={msg.id} className="flex items-start gap-2.5">
-                    <AssistantAvatar
-                      size="sm"
-                      altText={isAr ? 'مساعد نور' : 'Nour Assistant'}
-                    />
-                    <div className="flex-1 min-w-0 flex flex-col items-start gap-2">
-                      <div className={`max-w-[95%] rounded-2xl rounded-ss-sm px-4 sm:px-5 py-3.5 sm:py-4 bg-white/92 dark:bg-[#1C1B1C]/92 backdrop-blur-xl border border-white/95 dark:border-white/12 text-[#1C1B1C] dark:text-[#E6E1E2] shadow-[0_10px_28px_rgba(108,21,48,0.08)] ${aiFontClass} ${aiTextSizeClass}`}>
-                        <div>{renderFormattedAiMessage(parsed.cleanText)}</div>
-
-                        <div className="mt-3 pt-2 border-t border-[#DBC0C3]/35 dark:border-white/10 flex items-center justify-between gap-2">
-                          <span className="text-[10px] font-medium text-[#554245] dark:text-[#DBC0C3]">
-                            {isAr ? 'رفيق نور' : 'Nour Companion'}
+                    {/* User Ticket Switcher Pills when multiple tickets exist */}
+                    {tickets.length > 0 && !showNewTicketCard && (
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between px-1">
+                          <span className="text-[11px] font-bold text-[#554245] dark:text-[#DBC0C3]">
+                            {isAr
+                              ? `تذاكر الدعم المباشر (${formatNumber(tickets.length, lang)})`
+                              : `Your Support Tickets (${tickets.length})`}
                           </span>
-                          <button
-                            type="button"
-                            onClick={() => void handleCopyMessage(msg.id, parsed.cleanText)}
-                            className="inline-flex items-center gap-1 text-[11px] font-bold text-[#6C1530] dark:text-[#FFB2BF] hover:opacity-80 transition-opacity"
-                          >
-                            {isCopied ? (
-                              <>
-                                <Check className="w-3.5 h-3.5" />
-                                <span>{isAr ? 'تم النسخ' : 'Copied'}</span>
-                              </>
-                            ) : (
-                              <>
-                                <Copy className="w-3.5 h-3.5" />
-                                <span>{isAr ? 'نسخ' : 'Copy'}</span>
-                              </>
-                            )}
-                          </button>
+                          <span className="text-[11px] font-semibold text-[#276866] dark:text-[#93D2CF]">
+                            {isAr ? 'ردود المشرف تظهر فوراً هنا' : 'Admin replies appear here live'}
+                          </span>
                         </div>
-                      </div>
-
-                      {(parsed.showSupportAction || parsed.navPaths.length > 0) && (
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          {parsed.showSupportAction && (
-                            <button
-                              type="button"
-                              onClick={() => setViewMode('support')}
-                              className="min-h-[38px] px-3.5 rounded-full bg-[#276866] dark:bg-[#93D2CF] text-white dark:text-[#003736] text-xs font-bold flex items-center gap-1.5 hover:brightness-105 shadow-xs whitespace-nowrap"
-                            >
-                              <LifeBuoy className="w-3.5 h-3.5" />
-                              <span>{isAr ? 'تقديم طلب دعم الآن' : 'Submit Support Request'}</span>
-                            </button>
-                          )}
-                          {parsed.navPaths.map((navPath) => {
-                            const labelMeta = NAV_ROUTE_LABELS[navPath];
-                            const label = labelMeta
-                              ? isAr
-                                ? labelMeta.ar
-                                : labelMeta.en
-                              : navPath;
+                        <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
+                          {tickets.map((tkt) => {
+                            const statusMeta = getTicketStatusMeta(tkt.status, lang);
+                            const selected = tkt.id === selectedTicket?.id;
+                            const hasAdminReply = tkt.lastSenderRole === 'admin' || tkt.status === 'answered';
                             return (
                               <button
-                                key={navPath}
+                                key={tkt.id}
                                 type="button"
-                                onClick={() => handleRouteClick(navPath)}
-                                className="min-h-[38px] px-3.5 rounded-full border border-[#276866]/20 dark:border-[#93D2CF]/20 bg-[#AEEEEB]/75 dark:bg-[#00504E]/80 text-[#2E6E6C] dark:text-[#93D2CF] text-xs font-bold flex items-center gap-1.5 hover:brightness-95 whitespace-nowrap"
+                                onClick={() => {
+                                  setSelectedTicketId(tkt.id);
+                                  setSupportFeedback(null);
+                                }}
+                                className={`shrink-0 max-w-[235px] rounded-2xl px-3.5 py-2 border text-start transition-all flex items-center gap-2.5 ${
+                                  selected
+                                    ? 'bg-[#6C1530] dark:bg-[#FFB2BF] border-[#6C1530] dark:border-[#FFB2BF] text-white dark:text-[#620C29] shadow-xs'
+                                    : 'bg-white/86 dark:bg-[#1C1B1C]/90 border-[#DBC0C3]/50 dark:border-white/12 text-[#1C1B1C] dark:text-[#E6E1E2] hover:border-[#6C1530]/45'
+                                }`}
                               >
-                                <ExternalLink className="w-3 h-3 shrink-0" />
-                                <span>{label}</span>
+                                <TicketCategoryIcon
+                                  category={tkt.category}
+                                  className={`text-[17px] ${
+                                    selected
+                                      ? 'text-[#AEEEEB] dark:text-[#620C29]'
+                                      : 'text-[#6C1530] dark:text-[#FFB2BF]'
+                                  }`}
+                                />
+                                <div className="min-w-0 flex-1">
+                                  <p className="text-xs font-bold truncate">{tkt.title}</p>
+                                  <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
+                                    {tkt.ticketNumber && (
+                                      <span
+                                        dir="ltr"
+                                        className={`font-mono text-[10px] font-extrabold ${
+                                          selected
+                                            ? 'text-[#AEEEEB] dark:text-[#620C29]'
+                                            : 'text-[#6C1530] dark:text-[#FFB2BF]'
+                                        }`}
+                                      >
+                                        #{tkt.ticketNumber}
+                                      </span>
+                                    )}
+                                    <span
+                                      className={`text-[10px] font-bold ${
+                                        selected
+                                          ? 'text-[#FFA8B9] dark:text-[#620C29]/80'
+                                          : 'text-[#554245] dark:text-[#DBC0C3]'
+                                      }`}
+                                    >
+                                      {statusMeta.label}
+                                    </span>
+                                    {hasAdminReply && (
+                                      <span
+                                        aria-label={isAr ? 'يوجد رد من المشرف' : 'Has admin reply'}
+                                        className="w-2 h-2 rounded-full bg-[#83D38F] shrink-0"
+                                      />
+                                    )}
+                                  </div>
+                                </div>
                               </button>
                             );
                           })}
                         </div>
-                      )}
+                      </div>
+                    )}
+
+                    {/* New Support Ticket Card */}
+                    {(showNewTicketCard || tickets.length === 0) && (
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          void handleCreateSupportTicket();
+                        }}
+                        className="rounded-3xl crystal-card border border-white/95 dark:border-white/12 p-4 sm:p-5 space-y-4 shadow-[0_14px_34px_rgba(108,21,48,0.1)]"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#DBC0C3]/35 dark:border-white/10">
+                          <div className="flex items-center gap-2.5">
+                            <span className="w-9 h-9 rounded-2xl bg-[#AEEEEB]/75 dark:bg-[#00504E]/65 text-[#276866] dark:text-[#93D2CF] flex items-center justify-center shrink-0">
+                              <CrystalSlotIcon iconKey="support" className="text-[18px]" />
+                            </span>
+                            <div>
+                              <h3 className="text-sm font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">
+                                {isAr ? 'فتح تذكرة دعم جديدة' : 'Open New Support Ticket'}
+                              </h3>
+                              <p className="text-[11px] text-[#554245] dark:text-[#DBC0C3]">
+                                {isAr
+                                  ? 'تصل مباشرة إلى لوحة المشرف ويصلك الرد في هذه النافذة مجاناً'
+                                  : 'Sent straight to Admin — replies appear directly in this window free'}
+                              </p>
+                            </div>
+                          </div>
+                          <span className="px-3 py-1 rounded-full bg-[#AEEEEB]/70 dark:bg-[#00504E]/60 text-[#2E6E6C] dark:text-[#93D2CF] text-[11px] font-bold">
+                            {isAr ? 'مجاناً • ٠ نقاط' : 'Free • 0 pts'}
+                          </span>
+                        </div>
+
+                        {/* Topic Pills */}
+                        <div className="space-y-2">
+                          <p className="text-xs font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">
+                            {isAr ? '١. اختر موضوع الطلب' : '1. Choose Topic'}
+                          </p>
+                          <div className="flex flex-wrap gap-1.5">
+                            {TICKET_CATEGORIES.map((c) => {
+                              const selected = supportCategory === c.id;
+                              return (
+                                <button
+                                  key={c.id}
+                                  type="button"
+                                  onClick={() => setSupportCategory(c.id)}
+                                  aria-pressed={selected}
+                                  className={`min-h-[38px] px-3.5 rounded-full border text-xs font-bold inline-flex items-center gap-1.5 transition-all ${
+                                    selected
+                                      ? 'bg-[#6C1530] dark:bg-[#FFB2BF] border-[#6C1530] dark:border-[#FFB2BF] text-white dark:text-[#620C29] shadow-xs'
+                                      : 'bg-white/90 dark:bg-[#201F20] border-[#DBC0C3]/55 dark:border-white/12 text-[#554245] dark:text-[#DBC0C3] hover:border-[#6C1530]/45'
+                                  }`}
+                                >
+                                  <TicketCategoryIcon category={c.id} className="text-[15px]" />
+                                  <span>{isAr ? c.labelAr : c.labelEn}</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        {/* Title Input */}
+                        <label className="block space-y-1.5 text-xs">
+                          <span className="font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">
+                            {isAr ? '٢. عنوان الطلب' : '2. Ticket Subject'}
+                          </span>
+                          <input
+                            type="text"
+                            maxLength={160}
+                            value={supportTitle}
+                            onChange={(e) => setSupportTitle(e.target.value)}
+                            placeholder={
+                              isAr
+                                ? 'مثال: عدم عمل تنبيه الفجر أو استفسار عن حسابي (يُنشأ تلقائياً إن تُرك فارغاً)'
+                                : 'e.g., Fajr alert not triggering (auto-filled if left blank)'
+                            }
+                            className="w-full min-h-[44px] px-4 rounded-2xl bg-white/90 dark:bg-[#201F20] border border-[#DBC0C3]/55 dark:border-white/12 text-xs sm:text-sm text-[#1C1B1C] dark:text-[#E6E1E2] focus:outline-none focus:border-[#6C1530] dark:focus:border-[#FFB2BF]"
+                          />
+                        </label>
+
+                        {/* Description + Completeness Bar */}
+                        <div className="space-y-2 text-xs">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <label
+                              htmlFor="modal-support-desc"
+                              className="font-bold text-[#1C1B1C] dark:text-[#E6E1E2]"
+                            >
+                              {isAr
+                                ? '٣. تفاصيل الطلب (٥٠ حرفاً على الأقل) *'
+                                : '3. Details (50+ characters) *'}
+                            </label>
+                            <span
+                              className={`font-bold tabular-nums ${
+                                supportCharCount >= 50
+                                  ? 'text-[#276866] dark:text-[#93D2CF]'
+                                  : 'text-[#6C1530] dark:text-[#FFB2BF]'
+                              }`}
+                            >
+                              {isAr
+                                ? `${formatNumber(supportCharCount, lang)} / ٥٠ حرف${
+                                    supportCharCount >= 50
+                                      ? ' · جاهز'
+                                      : ` (متبقي ${formatNumber(supportCharsLeft, lang)})`
+                                  }`
+                                : `${supportCharCount} / 50 chars${
+                                    supportCharCount >= 50 ? ' · Ready' : ` (${supportCharsLeft} left)`
+                                  }`}
+                            </span>
+                          </div>
+
+                          <progress
+                            value={Math.min(50, supportCharCount)}
+                            max={50}
+                            aria-hidden="true"
+                            className="crystal-download-progress w-full h-1.5 rounded-full overflow-hidden block"
+                          />
+
+                          {!supportDescription.trim() && (
+                            <div className="flex flex-wrap items-center gap-3 pt-0.5">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setSupportDescription(
+                                    isAr
+                                      ? SUPPORT_STARTER_SNIPPETS[supportCategory].ar
+                                      : SUPPORT_STARTER_SNIPPETS[supportCategory].en
+                                  )
+                                }
+                                className="text-[11px] font-bold text-[#276866] dark:text-[#93D2CF] underline hover:opacity-80"
+                              >
+                                {isAr ? 'إدراج صياغة مساعدة' : 'Insert starter template'}
+                              </button>
+                              {lastUserQuestion && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setSupportDescription(lastUserQuestion);
+                                    if (!supportTitle.trim()) {
+                                      setSupportTitle(
+                                        deriveTicketTitle(lastUserQuestion, supportCategory, lang)
+                                      );
+                                    }
+                                  }}
+                                  className="text-[11px] font-bold text-[#6C1530] dark:text-[#FFB2BF] underline hover:opacity-80"
+                                >
+                                  {isAr
+                                    ? 'نسخ آخر رسالة من المحادثة'
+                                    : 'Use my last chat question'}
+                                </button>
+                              )}
+                            </div>
+                          )}
+
+                          <textarea
+                            id="modal-support-desc"
+                            rows={4}
+                            maxLength={5000}
+                            value={supportDescription}
+                            onChange={(e) => setSupportDescription(e.target.value)}
+                            placeholder={
+                              isAr
+                                ? 'اشرح تفاصيل المشكلة أو الاقتراح بوضوح ليتواصل معك المشرف هنا (٥٠ حرفاً على الأقل)...'
+                                : 'Describe your issue or suggestion clearly for our admin team (50+ characters)...'
+                            }
+                            className={`w-full p-3.5 rounded-2xl bg-white/90 dark:bg-[#201F20] border border-[#DBC0C3]/55 dark:border-white/12 text-xs sm:text-sm text-[#1C1B1C] dark:text-[#E6E1E2] leading-relaxed focus:outline-none focus:border-[#6C1530] dark:focus:border-[#FFB2BF] ${aiFontClass}`}
+                          />
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+                          {tickets.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => setShowNewTicketCard(false)}
+                              className="min-h-[42px] px-4 rounded-full border border-[#DBC0C3]/65 dark:border-white/15 bg-white/85 dark:bg-[#201F20] text-[#1C1B1C] dark:text-[#E6E1E2] text-xs font-bold hover:bg-[#F7F2F3] dark:hover:bg-white/10 transition-colors"
+                            >
+                              {isAr ? 'إلغاء' : 'Cancel'}
+                            </button>
+                          )}
+                          <button
+                            type="submit"
+                            disabled={submittingSupport || supportCharCount < 50}
+                            className="min-h-[42px] px-5 rounded-full bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29] text-xs sm:text-sm font-bold flex items-center gap-2 hover:brightness-105 disabled:opacity-50 shadow-sm transition-all"
+                          >
+                            {submittingSupport ? (
+                              <CrystalSlotIcon iconName="progress_activity" className="text-[17px] animate-spin" />
+                            ) : (
+                              <CrystalSlotIcon iconName="send" className="text-[17px]" />
+                            )}
+                            <span>
+                              {isAr ? 'إرسال الطلب للإدارة (مجاناً)' : 'Submit Ticket (Free)'}
+                            </span>
+                          </button>
+                        </div>
+                      </form>
+                    )}
+
+                    {/* Selected Ticket Live Thread + Highlighted Admin Replies */}
+                    {!showNewTicketCard && selectedTicket && (
+                      <div className="space-y-4">
+                        <div className="rounded-3xl crystal-card border border-white/95 dark:border-white/12 p-4 flex flex-wrap items-center justify-between gap-3">
+                          <div className="flex items-start gap-3 min-w-0">
+                            <span className="w-10 h-10 rounded-2xl bg-[#F8DCDF]/80 dark:bg-[#8A2D46]/40 text-[#6C1530] dark:text-[#FFB2BF] flex items-center justify-center shrink-0">
+                              <TicketCategoryIcon category={selectedTicket.category} className="text-[18px]" />
+                            </span>
+                            <div className="min-w-0 space-y-1 flex-1">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <h3 className="text-sm font-bold text-[#1C1B1C] dark:text-[#E6E1E2] truncate">
+                                  {selectedTicket.title}
+                                </h3>
+                                {selectedTicket.ticketNumber && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      void handleCopyMessage(
+                                        `tktnum_${selectedTicket.id}`,
+                                        selectedTicket.ticketNumber || ''
+                                      )
+                                    }
+                                    className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#F8DCDF]/85 dark:bg-[#8A2D46]/45 border border-[#6C1530]/25 dark:border-[#FFB2BF]/30 font-mono text-[11px] font-extrabold text-[#6C1530] dark:text-[#FFB2BF] hover:opacity-85"
+                                    title={isAr ? 'نسخ رقم التذكرة' : 'Copy ticket number'}
+                                  >
+                                    <span dir="ltr">#{selectedTicket.ticketNumber}</span>
+                                    {copiedId === `tktnum_${selectedTicket.id}` ? (
+                                      <CrystalSlotIcon iconName="check" className="text-[14px]" />
+                                    ) : (
+                                      <CrystalSlotIcon iconName="content_copy" className="text-[14px]" />
+                                    )}
+                                  </button>
+                                )}
+                                <span
+                                  className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${
+                                    getTicketStatusMeta(selectedTicket.status, lang).className
+                                  }`}
+                                >
+                                  {getTicketStatusMeta(selectedTicket.status, lang).label}
+                                </span>
+                              </div>
+                              <p className="text-[11px] text-[#554245] dark:text-[#DBC0C3] flex items-center gap-1.5 tabular-nums">
+                                <span>{getTicketCategoryLabel(selectedTicket.category, lang)}</span>
+                                <span aria-hidden="true">·</span>
+                                <CrystalSlotIcon iconName="schedule" className="text-[14px]" />
+                                <span>
+                                  {new Date(selectedTicket.createdAt).toLocaleDateString(
+                                    isAr ? 'ar-SA' : 'en-US'
+                                  )}
+                                </span>
+                              </p>
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Two-Way Messages Thread */}
+                        <div className="space-y-3.5">
+                          {(ticketMessages.length > 0
+                            ? ticketMessages
+                            : [
+                                {
+                                  id: `${selectedTicket.id}_initial`,
+                                  ticketId: selectedTicket.id,
+                                  ticketOwnerUid: selectedTicket.uid,
+                                  senderUid: selectedTicket.uid,
+                                  senderName: selectedTicket.userName,
+                                  senderRole: 'user' as const,
+                                  text: selectedTicket.description,
+                                  createdAt: selectedTicket.createdAt,
+                                },
+                              ]
+                          ).map((msg) => {
+                            const isMine = msg.senderRole === 'user';
+                            const timeLabel = formatMessageTime(msg.createdAt, lang);
+                            const isCopied = copiedId === msg.id;
+
+                            if (isMine) {
+                              return (
+                                <div key={msg.id} className="flex flex-col items-end gap-1">
+                                  <div
+                                    className={`max-w-[85%] rounded-2xl rounded-ee-sm px-4 py-3 whitespace-pre-wrap bg-gradient-to-br from-[#6C1530] to-[#8A2D46] text-white shadow-sm ${aiFontClass} ${aiTextSizeClass}`}
+                                  >
+                                    {msg.text}
+                                  </div>
+                                  <span className="text-[10px] font-semibold text-[#554245] dark:text-[#DBC0C3] px-1 tabular-nums">
+                                    {cleanUserName || msg.senderName}
+                                    {timeLabel ? ` · ${timeLabel}` : ''}
+                                  </span>
+                                </div>
+                              );
+                            }
+
+                            return (
+                              <div key={msg.id} className="flex items-start gap-2.5">
+                                <div className="w-8 h-8 rounded-xl bg-[#276866] dark:bg-[#93D2CF] text-white dark:text-[#003736] flex items-center justify-center shrink-0 shadow-xs">
+                                  <CrystalSlotIcon iconName="verified_user" filled className="text-[17px]" />
+                                </div>
+                                <div className="flex-1 min-w-0 flex flex-col items-start gap-1">
+                                  <div
+                                    className={`w-full max-w-[95%] rounded-2xl rounded-ss-sm px-4 sm:px-5 py-3.5 bg-gradient-to-br from-[#AEEEEB]/55 via-white/95 to-white/92 dark:from-[#00504E]/55 dark:via-[#1C1B1C]/95 dark:to-[#1C1B1C]/92 backdrop-blur-xl border border-[#276866]/25 dark:border-[#93D2CF]/30 text-[#1C1B1C] dark:text-[#E6E1E2] shadow-[0_10px_28px_rgba(39,104,102,0.12)] ${aiFontClass} ${aiTextSizeClass}`}
+                                  >
+                                    <div className="flex flex-wrap items-center justify-between gap-2 pb-2 mb-2 border-b border-[#276866]/15 dark:border-[#93D2CF]/20">
+                                      <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold text-[#276866] dark:text-[#93D2CF]">
+                                        <CrystalSlotIcon iconName="verified_user" filled className="text-[15px]" />
+                                        <span>
+                                          {isAr
+                                            ? `رد المشرف • ${msg.senderName || 'إدارة نور'}`
+                                            : `Admin Reply • ${msg.senderName || 'Nour Admin'}`}
+                                        </span>
+                                      </span>
+                                      {timeLabel && (
+                                        <span className="text-[10px] font-semibold text-[#554245] dark:text-[#DBC0C3] tabular-nums">
+                                          {timeLabel}
+                                        </span>
+                                      )}
+                                    </div>
+
+                                    <p className="whitespace-pre-wrap leading-relaxed">{msg.text}</p>
+
+                                    <div className="mt-2.5 pt-2 border-t border-[#276866]/12 dark:border-white/10 flex items-center justify-end">
+                                      <button
+                                        type="button"
+                                        onClick={() => void handleCopyMessage(msg.id, msg.text)}
+                                        className="inline-flex items-center gap-1 text-[11px] font-bold text-[#276866] dark:text-[#93D2CF] hover:opacity-80 transition-opacity"
+                                      >
+                                        {isCopied ? (
+                                          <>
+                                            <CrystalSlotIcon iconName="check" className="text-[15px]" />
+                                            <span>{isAr ? 'تم النسخ' : 'Copied'}</span>
+                                          </>
+                                        ) : (
+                                          <>
+                                            <CrystalSlotIcon iconName="content_copy" className="text-[15px]" />
+                                            <span>{isAr ? 'نسخ الرد' : 'Copy'}</span>
+                                          </>
+                                        )}
+                                      </button>
+                                    </div>
+                                  </div>
+                                </div>
+                              </div>
+                            );
+                          })}
+
+                          {selectedTicket.status === 'open' &&
+                            !ticketMessages.some((m) => m.senderRole === 'admin') && (
+                              <div className="rounded-2xl bg-[#F7F2F3]/90 dark:bg-[#201F20]/90 border border-[#DBC0C3]/40 dark:border-white/10 px-4 py-3 text-xs text-[#554245] dark:text-[#DBC0C3] flex items-center gap-2.5">
+                                <CrystalSlotIcon iconName="schedule" className="text-[17px] text-[#6C1530] dark:text-[#FFB2BF]" />
+                                <span>
+                                  {isAr
+                                    ? 'تذكرتك مفتوحة الآن لدى الإدارة — سيظهر رد المشرف هنا فور كتابته.'
+                                    : 'Your ticket is open — the admin reply will appear right here as soon as posted.'}
+                                </span>
+                              </div>
+                            )}
+
+                          {selectedTicket.status === 'closed' && (
+                            <div className="rounded-2xl bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/45 dark:border-white/12 px-4 py-3 text-xs text-[#554245] dark:text-[#DBC0C3] flex flex-wrap items-center justify-between gap-2 font-semibold">
+                              <span className="flex items-center gap-2">
+                                <CrystalSlotIcon iconName="lock" className="text-[17px] text-[#6C1530] dark:text-[#FFB2BF]" />
+                                <span>
+                                  {isAr
+                                    ? 'تم إغلاق هذه التذكرة من قبل المشرف.'
+                                    : 'This ticket was closed by an admin.'}
+                                </span>
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => setShowNewTicketCard(true)}
+                                className="min-h-[34px] px-3.5 rounded-full bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29] text-xs font-bold"
+                              >
+                                {isAr ? 'فتح تذكرة جديدة' : 'Open New Ticket'}
+                              </button>
+                            </div>
+                          )}
+
+                          <div ref={ticketEndRef} />
+                        </div>
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+            ) : (
+              /* AI Conversation Feed (دليل نور · الأحلام · أسئلة دينية) */
+              <div
+                id="chat-feed"
+                className="relative z-10 flex-1 overflow-y-auto px-4 sm:px-6 py-4 space-y-4"
+              >
+                {messages.length === 0 && (
+                  <div className="space-y-5 py-1">
+                    {/* Crystal Sanctuary Intro Card */}
+                    <div className="rounded-3xl crystal-card border border-white/95 dark:border-white/12 p-5 flex flex-col sm:flex-row items-center sm:items-start gap-4 text-center sm:text-start shadow-[0_16px_40px_-10px_rgba(108,21,48,0.1)]">
+                      <AssistantAvatar
+                        size="lg"
+                        customSrc={assistantSlot.src}
+                        hideEmblem={assistantSlot.hidden}
+                        altText={isAr ? 'شعار رفيق نور' : 'Nour Companion Emblem'}
+                      />
+                      <div className={`space-y-1.5 min-w-0 ${aiFontClass}`}>
+                        <h3 className="text-base sm:text-lg font-bold text-[#6C1530] dark:text-[#FFB2BF]">
+                          {isAr
+                            ? cleanUserName
+                              ? `مرحباً ${cleanUserName} في رفيق نور`
+                              : 'مرحباً بك في رفيق نور الذكي'
+                            : cleanUserName
+                            ? `Welcome ${cleanUserName} to Nour Companion`
+                            : 'Welcome to Nour Smart Companion'}
+                        </h3>
+                        <p className={`text-[#554245] dark:text-[#DBC0C3] ${aiTextSizeClass}`}>
+                          {isAr
+                            ? 'تحدث معي عن أي مشكلة في التطبيق وسأفهمها وأحوّلها تلقائياً للمشرف مع رقم تذكرة لمتابعة الرد، أو اسألني عن الأقسام والأحلام والأسئلة الدينية.'
+                            : 'Tell me any app issue and I will automatically forward it to Admin with a ticket number, or ask about Nour sections, Dreams & Islamic Q&A.'}
+                        </p>
+                      </div>
+                    </div>
+
+                    {/* Quick Prompt Cards */}
+                    <div className="space-y-2.5">
+                      <p className="text-xs font-bold text-[#554245] dark:text-[#DBC0C3] px-1">
+                        {isAr ? 'ابدأ بسؤال أو اشرح مشكلتك مباشرة:' : 'Try a quick prompt or describe your issue:'}
+                      </p>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        {(isAr ? activeModeMeta.promptsAr : activeModeMeta.promptsEn).map((sample) => (
+                          <button
+                            key={sample}
+                            type="button"
+                            disabled={sending || !hasEnoughPoints}
+                            onClick={() => void handleSubmitAi(sample)}
+                            className={`group text-start rounded-2xl crystal-card border border-white/95 dark:border-white/12 hover:border-[#6C1530]/45 dark:hover:border-[#FFB2BF]/45 px-4 py-3 text-[13px] font-medium leading-relaxed transition-all disabled:opacity-50 flex items-start justify-between gap-2.5 shadow-[0_8px_24px_rgba(108,21,48,0.06)] ${aiFontClass}`}
+                          >
+                            <span className="text-[#1C1B1C] dark:text-[#E6E1E2]">{sample}</span>
+                            <CrystalSlotIcon
+                              iconName={isAr ? 'arrow_back' : 'arrow_forward'}
+                              className={`text-[17px] text-[#276866] dark:text-[#93D2CF] mt-0.5 transition-transform ${
+                                isAr ? 'group-hover:-translate-x-0.5' : 'group-hover:translate-x-0.5'
+                              }`}
+                            />
+                          </button>
+                        ))}
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSupportFeedback(null);
+                          setShowNewTicketCard(tickets.length === 0);
+                          setActiveTab('support');
+                        }}
+                        className="w-full text-start rounded-2xl bg-[#AEEEEB]/80 dark:bg-[#00504E]/80 border border-[#276866]/20 dark:border-[#93D2CF]/20 hover:brightness-95 px-4 py-3 text-xs font-bold text-[#2E6E6C] dark:text-[#93D2CF] flex items-center justify-between gap-2 transition-all"
+                      >
+                        <span className="flex items-center gap-2.5">
+                          <CrystalSlotIcon iconKey="support" className="text-[18px]" />
+                          <span>
+                            {answeredTickets.length > 0
+                              ? isAr
+                                ? `عرض رد المشرف وتذاكر الدعم المباشر (${formatNumber(
+                                    answeredTickets.length,
+                                    lang
+                                  )} رد جديد)`
+                                : `View Admin Reply & Support Tickets (${answeredTickets.length} answered)`
+                              : isAr
+                              ? 'متابعة التذاكر وردود المشرف في تبويب الدعم'
+                              : 'View Your Tickets & Admin Replies in Support Tab'}
+                          </span>
+                        </span>
+                        <span className="text-[11px] opacity-85 whitespace-nowrap">
+                          {tickets.length > 0
+                            ? `${formatNumber(tickets.length, lang)} ${isAr ? 'تذكرة' : 'tickets'}`
+                            : isAr
+                            ? '٠ نقاط'
+                            : '0 pts'}
+                        </span>
+                      </button>
                     </div>
                   </div>
-                );
-              })}
+                )}
 
-              {sending && (
-                <div className="flex items-start gap-2.5">
-                  <AssistantAvatar
-                    size="sm"
-                    altText={isAr ? 'مساعد نور' : 'Nour Assistant'}
-                  />
-                  <div className="rounded-2xl rounded-ss-sm px-4 py-3 bg-white/88 dark:bg-[#1C1B1C]/90 backdrop-blur-xl border border-white/90 dark:border-white/12 text-xs flex items-center gap-2.5 text-[#6C1530] dark:text-[#FFB2BF] shadow-xs">
-                    <Loader2 className="w-4 h-4 animate-spin shrink-0" />
-                    <span className="font-semibold">
-                      {isAr ? 'يصيغ رفيق نور الإجابة...' : 'Nour Companion is composing a reply...'}
-                    </span>
-                  </div>
-                </div>
-              )}
-
-              {errorMsg && (
-                <div className="rounded-2xl border border-[#BA1A1A]/35 bg-[#FFDAD6]/65 dark:bg-[#93000A]/30 px-3.5 py-2.5 text-xs text-[#93000A] dark:text-[#FFB4AB] flex items-start gap-2">
-                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                  <span>{errorMsg}</span>
-                </div>
-              )}
-
-              <div ref={listEndRef} />
-            </div>
-
-            {/* Crystal Floating Pill Composer Bar */}
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                void handleSubmit();
-              }}
-              className="relative z-10 p-3 sm:p-4 bg-white/82 dark:bg-[#1C1B1C]/86 backdrop-blur-2xl border-t border-[#DBC0C3]/40 dark:border-white/10 shrink-0"
-            >
-              <div className="flex items-end gap-2 bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/55 dark:border-white/12 rounded-[26px] p-1.5 ps-3">
-                <textarea
-                  rows={1}
-                  maxLength={1200}
-                  value={input}
-                  onChange={(e) => setInput(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-                      e.preventDefault();
-                      void handleSubmit();
-                    }
-                  }}
-                  disabled={sending || !hasEnoughPoints}
-                  placeholder={
-                    hasEnoughPoints
-                      ? isAr
-                        ? 'اكتب سؤالك هنا (Enter للإرسال، Shift+Enter لسطر جديد)...'
-                        : 'Ask Nour Companion (Enter to send, Shift+Enter for newline)...'
-                      : isAr
-                      ? `نفد الرصيد — ${cooldownLabel} (١٠ نقاط كحد أقصى)`
-                      : `Points exhausted — ${cooldownLabel} (10 pts max)`
+                {messages.map((msg) => {
+                  const timeLabel = formatMessageTime(msg.createdAtIso, lang);
+                  if (msg.role === 'user') {
+                    return (
+                      <div key={msg.id} className="flex flex-col items-end gap-1">
+                        <div
+                          className={`max-w-[85%] rounded-2xl rounded-ee-sm px-4 py-3 whitespace-pre-wrap bg-gradient-to-br from-[#6C1530] to-[#8A2D46] text-white shadow-sm ${aiFontClass} ${aiTextSizeClass}`}
+                        >
+                          {msg.text}
+                        </div>
+                        {timeLabel && (
+                          <span className="text-[10px] font-semibold text-[#554245] dark:text-[#DBC0C3] px-1 tabular-nums">
+                            {timeLabel}
+                          </span>
+                        )}
+                      </div>
+                    );
                   }
-                  className={`flex-1 py-2 bg-transparent text-xs sm:text-sm text-[#1C1B1C] dark:text-[#E6E1E2] placeholder:text-[#887275] focus:outline-none resize-none disabled:opacity-60 min-h-[40px] max-h-28 ${aiFontClass}`}
-                />
-                <button
-                  type="submit"
-                  disabled={sending || !hasEnoughPoints || input.trim().length < 2}
-                  aria-label={isAr ? 'إرسال' : 'Send'}
-                  className="min-h-[42px] px-4 sm:px-5 rounded-full bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29] text-xs font-bold flex items-center gap-1.5 hover:brightness-105 disabled:opacity-50 shrink-0 shadow-xs whitespace-nowrap transition-all"
-                >
-                  {sending ? (
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                  ) : (
-                    <Send className="w-4 h-4" />
-                  )}
-                  <span>{isAr ? 'إرسال (-٢)' : 'Send (-2)'}</span>
-                </button>
+
+                  const parsed = parseAssistantMessage(msg.text);
+                  const isCopied = copiedId === msg.id;
+                  const msgModeMeta = AI_MODE_OPTIONS.find((m) => m.id === msg.mode) || AI_MODE_OPTIONS[0];
+
+                  return (
+                    <div key={msg.id} className="flex items-start gap-2.5">
+                      <AssistantAvatar
+                        size="sm"
+                        customSrc={assistantSlot.src}
+                        hideEmblem={assistantSlot.hidden}
+                        altText={isAr ? 'مساعد نور' : 'Nour Assistant'}
+                      />
+                      <div className="flex-1 min-w-0 flex flex-col items-start gap-2">
+                        <div
+                          className={`max-w-[95%] rounded-2xl rounded-ss-sm px-4 sm:px-5 py-3.5 sm:py-4 bg-white/92 dark:bg-[#1C1B1C]/92 backdrop-blur-xl border border-white/95 dark:border-white/12 text-[#1C1B1C] dark:text-[#E6E1E2] shadow-[0_10px_28px_rgba(108,21,48,0.08)] ${aiFontClass} ${aiTextSizeClass}`}
+                        >
+                          <div>{renderFormattedAiMessage(parsed.cleanText)}</div>
+
+                          <div className="mt-3 pt-2 border-t border-[#DBC0C3]/35 dark:border-white/10 flex items-center justify-between gap-2">
+                            <span className="text-[10px] font-semibold text-[#554245] dark:text-[#DBC0C3] flex items-center gap-1.5">
+                              <span>
+                                {isAr
+                                  ? `رفيق نور • ${msgModeMeta.shortLabelAr}`
+                                  : `Nour • ${msgModeMeta.shortLabelEn}`}
+                              </span>
+                              {timeLabel && (
+                                <>
+                                  <span aria-hidden="true">·</span>
+                                  <span className="tabular-nums opacity-80">{timeLabel}</span>
+                                </>
+                              )}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => void handleCopyMessage(msg.id, parsed.cleanText)}
+                              className="inline-flex items-center gap-1 text-[11px] font-bold text-[#6C1530] dark:text-[#FFB2BF] hover:opacity-80 transition-opacity"
+                            >
+                              {isCopied ? (
+                                <>
+                                  <CrystalSlotIcon iconName="check" className="text-[15px]" />
+                                  <span>{isAr ? 'تم النسخ' : 'Copied'}</span>
+                                </>
+                              ) : (
+                                <>
+                                  <CrystalSlotIcon iconName="content_copy" className="text-[15px]" />
+                                  <span>{isAr ? 'نسخ' : 'Copy'}</span>
+                                </>
+                              )}
+                            </button>
+                          </div>
+                        </div>
+
+                        {msg.autoTicket && (
+                          <div className="w-full max-w-[95%] rounded-2xl border border-[#276866]/30 dark:border-[#93D2CF]/35 bg-gradient-to-br from-[#AEEEEB]/55 via-white/95 to-white/90 dark:from-[#00504E]/60 dark:via-[#1C1B1C]/95 dark:to-[#1C1B1C]/92 p-3.5 sm:p-4 shadow-sm space-y-2.5">
+                            {msg.autoTicket.status === 'creating' && (
+                              <div className="flex items-center gap-2 text-xs font-bold text-[#276866] dark:text-[#93D2CF]">
+                                <CrystalSlotIcon iconName="progress_activity" className="text-[17px] animate-spin" />
+                                <span>
+                                  {isAr
+                                    ? 'جاري تحويل طلب الدعم تلقائياً إلى المشرف وإصدار رقم التذكرة...'
+                                    : 'Automatically forwarding ticket to Admin & generating ticket number...'}
+                                </span>
+                              </div>
+                            )}
+
+                            {msg.autoTicket.status === 'created' && (
+                              <>
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#276866] dark:text-[#93D2CF]">
+                                    <CrystalSlotIcon iconName="check_circle" filled className="text-[17px]" />
+                                    <span>
+                                      {isAr
+                                        ? 'تم تحويل المشكلة للمشرف تلقائياً'
+                                        : 'Automatically Escalated to Admin'}
+                                    </span>
+                                  </span>
+                                  {msg.autoTicket.ticketNumber && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        void handleCopyMessage(
+                                          `autotkt_${msg.id}`,
+                                          msg.autoTicket?.ticketNumber || ''
+                                        )
+                                      }
+                                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29] font-mono text-xs font-extrabold shadow-xs hover:brightness-105"
+                                    >
+                                      <span dir="ltr">#{msg.autoTicket.ticketNumber}</span>
+                                      {copiedId === `autotkt_${msg.id}` ? (
+                                        <CrystalSlotIcon iconName="check" className="text-[15px]" />
+                                      ) : (
+                                        <CrystalSlotIcon iconName="content_copy" className="text-[15px]" />
+                                      )}
+                                    </button>
+                                  )}
+                                </div>
+
+                                <div className="text-xs text-[#1C1B1C] dark:text-[#E6E1E2] space-y-0.5">
+                                  <p className="font-bold truncate">{msg.autoTicket.title}</p>
+                                  <p className="text-[11px] text-[#554245] dark:text-[#DBC0C3]">
+                                    {getTicketCategoryLabel(msg.autoTicket.category, lang)} ·{' '}
+                                    {isAr
+                                      ? 'مرتبطة مباشرة بلوحة المشرف وبانتظار الرد'
+                                      : 'Linked live with Admin Desk • Open'}
+                                  </p>
+                                </div>
+
+                                {msg.autoTicket.ticketId && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setSupportFeedback(null);
+                                      setShowNewTicketCard(false);
+                                      setSelectedTicketId(msg.autoTicket?.ticketId || null);
+                                      setActiveTab('support');
+                                    }}
+                                    className="min-h-[38px] px-4 rounded-full bg-[#276866] dark:bg-[#93D2CF] text-white dark:text-[#003736] text-xs font-bold inline-flex items-center gap-1.5 hover:brightness-105 transition-all"
+                                  >
+                                    <CrystalSlotIcon iconName="verified_user" filled className="text-[15px]" />
+                                    <span>
+                                      {isAr
+                                        ? 'فتح التذكرة ومتابعة رد المشرف'
+                                        : 'Open Ticket & View Admin Reply'}
+                                    </span>
+                                  </button>
+                                )}
+                              </>
+                            )}
+
+                            {msg.autoTicket.status === 'failed' && (
+                              <div className="space-y-2">
+                                <p className="text-xs font-semibold text-[#93000A] dark:text-[#FFB4AB]">
+                                  {msg.autoTicket.error ||
+                                    (isAr
+                                      ? 'تعذر التحويل التلقائي الآن — يمكنك إرسالها يدوياً مجاناً.'
+                                      : 'Auto-escalation failed — please submit manually.')}
+                                </p>
+                                <button
+                                  type="button"
+                                  onClick={() => switchToSupportComposer(true)}
+                                  className="min-h-[36px] px-3.5 rounded-full bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29] text-xs font-bold inline-flex items-center gap-1.5"
+                                >
+                                  <CrystalSlotIcon iconKey="support" className="text-[15px]" />
+                                  <span>{isAr ? 'فتح تبويب الدعم يدوياً' : 'Open Support Tab'}</span>
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        )}
+
+                        {(parsed.showSupportAction || parsed.navPaths.length > 0) && (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {parsed.showSupportAction && !msg.autoTicket && (
+                              <button
+                                type="button"
+                                onClick={() => switchToSupportComposer(true)}
+                                className="min-h-[38px] px-3.5 rounded-full bg-[#276866] dark:bg-[#93D2CF] text-white dark:text-[#003736] text-xs font-bold flex items-center gap-1.5 hover:brightness-105 shadow-xs whitespace-nowrap"
+                              >
+                                <CrystalSlotIcon iconKey="support" className="text-[15px]" />
+                                <span>
+                                  {isAr
+                                    ? 'متابعة طلب الدعم (مجاناً)'
+                                    : 'Continue Support Ticket (Free)'}
+                                </span>
+                              </button>
+                            )}
+                            {parsed.navPaths.map((navPath) => {
+                              const labelMeta = NAV_ROUTE_LABELS[navPath];
+                              const label = labelMeta
+                                ? isAr
+                                  ? labelMeta.ar
+                                  : labelMeta.en
+                                : navPath;
+                              return (
+                                <button
+                                  key={navPath}
+                                  type="button"
+                                  onClick={() => handleRouteClick(navPath)}
+                                  className="min-h-[38px] px-3.5 rounded-full border border-[#276866]/20 dark:border-[#93D2CF]/20 bg-[#AEEEEB]/75 dark:bg-[#00504E]/80 text-[#2E6E6C] dark:text-[#93D2CF] text-xs font-bold flex items-center gap-1.5 hover:brightness-95 whitespace-nowrap"
+                                >
+                                  <CrystalSlotIcon iconName="open_in_new" className="text-[14px]" />
+                                  <span>{label}</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+
+                {sending && (
+                  <div className="flex items-start gap-2.5">
+                    <AssistantAvatar
+                      size="sm"
+                      customSrc={assistantSlot.src}
+                      hideEmblem={assistantSlot.hidden}
+                      altText={isAr ? 'مساعد نور' : 'Nour Assistant'}
+                    />
+                    <div className="rounded-2xl rounded-ss-sm px-4 py-3 bg-white/88 dark:bg-[#1C1B1C]/90 backdrop-blur-xl border border-white/90 dark:border-white/12 text-xs flex items-center gap-2.5 text-[#6C1530] dark:text-[#FFB2BF] shadow-xs">
+                      <CrystalSlotIcon iconName="progress_activity" className="text-[17px] animate-spin" />
+                      <span className="font-semibold">
+                        {isAr ? 'يصيغ رفيق نور الإجابة...' : 'Nour Companion is composing a reply...'}
+                      </span>
+                    </div>
+                  </div>
+                )}
+
+                {errorMsg && (
+                  <div className="rounded-2xl border border-[#BA1A1A]/35 bg-[#FFDAD6]/65 dark:bg-[#93000A]/30 px-3.5 py-2.5 text-xs text-[#93000A] dark:text-[#FFB4AB] flex items-start gap-2">
+                    <CrystalSlotIcon iconName="error" className="text-[17px] mt-0.5" />
+                    <span>{errorMsg}</span>
+                  </div>
+                )}
+
+                <div ref={chatEndRef} />
               </div>
-            </form>
+            )}
+
+            {/* Unified Crystal Floating Pill Bottom Composer */}
+            {(activeTab !== 'support' || showSupportComposer) && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (activeTab === 'support') {
+                    if (selectedTicket && !showNewTicketCard) {
+                      void handleSendTicketFollowUp(supportComposerText);
+                    } else {
+                      void handleCreateSupportTicket(supportComposerText || supportDescription);
+                    }
+                  } else {
+                    void handleSubmitAi();
+                  }
+                }}
+                className="relative z-10 p-3 sm:p-4 bg-white/84 dark:bg-[#1C1B1C]/88 backdrop-blur-2xl border-t border-[#DBC0C3]/40 dark:border-white/10 shrink-0"
+              >
+                <div className="flex items-end gap-2 bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/55 dark:border-white/12 rounded-[26px] p-1.5 ps-3">
+                  <textarea
+                    rows={1}
+                    maxLength={activeTab === 'support' ? 3000 : 1200}
+                    value={activeTab === 'support' ? supportComposerText : input}
+                    onChange={(e) => {
+                      if (activeTab === 'support') {
+                        setSupportComposerText(e.target.value);
+                      } else {
+                        setInput(e.target.value);
+                      }
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                        e.preventDefault();
+                        if (activeTab === 'support') {
+                          if (selectedTicket && !showNewTicketCard) {
+                            void handleSendTicketFollowUp(supportComposerText);
+                          } else {
+                            void handleCreateSupportTicket(
+                              supportComposerText || supportDescription
+                            );
+                          }
+                        } else {
+                          void handleSubmitAi();
+                        }
+                      }
+                    }}
+                    disabled={
+                      activeTab === 'support'
+                        ? submittingSupport || sendingTicketReply
+                        : sending || !hasEnoughPoints
+                    }
+                    placeholder={
+                      activeTab === 'support'
+                        ? selectedTicket && !showNewTicketCard
+                          ? isAr
+                            ? 'أضف رداً أو متابعة للتذكرة...'
+                            : 'Add a reply or follow-up to this ticket...'
+                          : isAr
+                          ? 'اكتب مشكلتك أو طلبك مباشرة (٥٠ حرفاً فأكثر)...'
+                          : 'Describe your issue or request (50+ chars)...'
+                        : hasEnoughPoints
+                        ? isAr
+                          ? 'اكتب سؤالك هنا (Enter للإرسال، Shift+Enter لسطر جديد)...'
+                          : 'Ask Nour Companion (Enter to send, Shift+Enter for newline)...'
+                        : isAr
+                        ? `نفد الرصيد — ${cooldownLabel} (يتجدد لـ ١٠ نقاط)`
+                        : `Points exhausted — ${cooldownLabel} (resets to 10 pts)`
+                    }
+                    className={`flex-1 py-2 bg-transparent text-xs sm:text-sm text-[#1C1B1C] dark:text-[#E6E1E2] placeholder:text-[#887275] focus:outline-none resize-none disabled:opacity-60 min-h-[40px] max-h-28 ${aiFontClass}`}
+                  />
+                  <button
+                    type="submit"
+                    disabled={
+                      activeTab === 'support'
+                        ? submittingSupport ||
+                          sendingTicketReply ||
+                          (selectedTicket && !showNewTicketCard
+                            ? !supportComposerText.trim()
+                            : !supportComposerText.trim() && supportCharCount < 50)
+                        : sending || !hasEnoughPoints || input.trim().length < 2
+                    }
+                    aria-label={isAr ? 'إرسال' : 'Send'}
+                    className={`min-h-[42px] px-4 sm:px-5 rounded-full text-xs font-bold flex items-center gap-1.5 hover:brightness-105 disabled:opacity-50 shrink-0 shadow-xs whitespace-nowrap transition-all ${
+                      activeTab === 'support'
+                        ? 'bg-[#276866] dark:bg-[#93D2CF] text-white dark:text-[#003736]'
+                        : 'bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29]'
+                    }`}
+                  >
+                    {sending || submittingSupport || sendingTicketReply ? (
+                      <CrystalSlotIcon iconName="progress_activity" className="text-[17px] animate-spin" />
+                    ) : (
+                      <CrystalSlotIcon iconName="send" className="text-[17px]" />
+                    )}
+                    <span>
+                      {activeTab === 'support'
+                        ? isAr
+                          ? 'إرسال (مجاناً)'
+                          : 'Send (Free)'
+                        : isAr
+                        ? 'إرسال (-٢)'
+                        : 'Send (-2)'}
+                    </span>
+                  </button>
+                </div>
+              </form>
+            )}
           </>
         )}
       </div>

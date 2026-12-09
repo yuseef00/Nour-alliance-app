@@ -386,6 +386,7 @@ export type SupportTicketStatus = 'open' | 'answered' | 'closed';
 
 export interface SupportTicket {
   id: string;
+  ticketNumber?: string;
   uid: string;
   userName: string;
   userEmail: string;

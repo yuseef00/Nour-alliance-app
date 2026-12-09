@@ -564,7 +564,7 @@
     },
     "AiQuota": {
       "title": "AiQuota",
-      "description": "Rolling 17-hour AI assistant usage points ledger per user (max 10 points, 2 points/request, resets 17 hours after consumption).",
+      "description": "Rolling 17-hour AI assistant usage points ledger per user (20 points for first-ever cycle, then resets to 10 points 17 hours after consumption; 2 points/request).",
       "type": "object",
       "properties": {
         "uid": {
@@ -580,6 +580,13 @@
         "pointsUsed": {
           "type": "number"
         },
+        "cycleLimit": {
+          "type": "number",
+          "enum": [10, 20]
+        },
+        "firstBonusDone": {
+          "type": "boolean"
+        },
         "updatedAt": {
           "type": "string",
           "format": "date-time"
@@ -589,13 +596,19 @@
     },
     "SupportTicket": {
       "title": "SupportTicket",
-      "description": "Direct two-way user support ticket with mandatory category, title, and >= 50-character description.",
+      "description": "Direct two-way user support ticket with readable ticketNumber, category, title, and >= 50-character description.",
       "type": "object",
       "properties": {
         "id": {
           "type": "string",
           "maxLength": 128,
           "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ticketNumber": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 20,
+          "pattern": "^NOUR-[0-9A-Z]{4,10}$"
         },
         "uid": {
           "type": "string",

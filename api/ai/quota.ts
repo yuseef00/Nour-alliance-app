@@ -12,7 +12,8 @@ interface FirebaseCfg {
   firestoreDatabaseId: string;
 }
 
-const MAX_POINTS = 10;
+const FIRST_CYCLE_POINTS = 20;
+const RECURRING_POINTS = 10;
 const COST_PER_REQUEST = 2;
 const COOLDOWN_HOURS = 17;
 const COOLDOWN_MS = COOLDOWN_HOURS * 60 * 60 * 1000;
@@ -89,9 +90,18 @@ function resolveLang(req: ReqLike): 'ar' | 'en' {
 interface FirestoreQuotaDoc {
   fields?: {
     pointsUsed?: { integerValue?: string; doubleValue?: number };
+    cycleLimit?: { integerValue?: string; doubleValue?: number };
+    firstBonusDone?: { booleanValue?: boolean };
     updatedAt?: { timestampValue?: string };
   };
   updateTime?: string;
+}
+
+interface QuotaSnapshot {
+  pointsUsed: number;
+  cycleLimit: 10 | 20;
+  firstBonusDone: boolean;
+  updatedAtMs: number;
 }
 
 async function fetchQuotaSnapshot(
@@ -99,7 +109,7 @@ async function fetchQuotaSnapshot(
   uid: string,
   idToken: string,
   docId: string
-): Promise<{ pointsUsed: number; updatedAtMs: number } | null> {
+): Promise<QuotaSnapshot | null> {
   const docUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
     firebaseCfg.projectId
   )}/databases/${encodeURIComponent(
@@ -112,15 +122,27 @@ async function fetchQuotaSnapshot(
     });
     if (!fsRes.ok) return null;
     const fsJson = (await fsRes.json()) as FirestoreQuotaDoc;
+    const rawLimit = Number(
+      fsJson.fields?.cycleLimit?.integerValue ?? fsJson.fields?.cycleLimit?.doubleValue
+    );
+    const hasBonusField = typeof fsJson.fields?.firstBonusDone?.booleanValue === 'boolean';
+    const firstBonusDone = hasBonusField
+      ? Boolean(fsJson.fields?.firstBonusDone?.booleanValue)
+      : rawLimit !== FIRST_CYCLE_POINTS;
+    const cycleLimit: 10 | 20 =
+      !firstBonusDone && rawLimit === FIRST_CYCLE_POINTS ? FIRST_CYCLE_POINTS : RECURRING_POINTS;
+
     const rawPts = fsJson.fields?.pointsUsed?.integerValue ?? fsJson.fields?.pointsUsed?.doubleValue;
     const numPts = Number(rawPts);
     const pointsUsed = Number.isFinite(numPts)
-      ? Math.max(0, Math.min(MAX_POINTS, Math.round(numPts)))
+      ? Math.max(0, Math.min(cycleLimit, Math.round(numPts)))
       : 0;
     const tsRaw = fsJson.fields?.updatedAt?.timestampValue || fsJson.updateTime || '';
     const updatedAtMs = tsRaw ? Date.parse(tsRaw) : 0;
     return {
       pointsUsed,
+      cycleLimit,
+      firstBonusDone,
       updatedAtMs: Number.isFinite(updatedAtMs) ? updatedAtMs : 0,
     };
   } catch {
@@ -207,6 +229,7 @@ export default async function handler(req: ReqLike, res: ServerResponse): Promis
     }
 
     const todayDateKey = new Date().toISOString().slice(0, 10);
+    let activeLimit: 10 | 20 = FIRST_CYCLE_POINTS;
     let effectivePointsUsed = 0;
     let resetAtIso = '';
     const nowMs = Date.now();
@@ -215,25 +238,30 @@ export default async function handler(req: ReqLike, res: ServerResponse): Promis
       const currentSnap = await fetchQuotaSnapshot(firebaseCfg, u.localId, idToken, QUOTA_DOC_ID);
       const snap = currentSnap ?? (await fetchQuotaSnapshot(firebaseCfg, u.localId, idToken, todayDateKey));
 
-      if (snap && snap.pointsUsed > 0 && snap.updatedAtMs > 0) {
-        const elapsedMs = nowMs - snap.updatedAtMs;
-        if (elapsedMs < COOLDOWN_MS) {
-          effectivePointsUsed = Math.max(0, Math.min(MAX_POINTS, snap.pointsUsed));
-          resetAtIso = new Date(snap.updatedAtMs + COOLDOWN_MS).toISOString();
-        } else {
-          // Cooldown elapsed (>= 17h): returns strictly to 10 points max (never adds extra)
+      if (snap) {
+        if (snap.updatedAtMs > 0 && nowMs - snap.updatedAtMs >= COOLDOWN_MS) {
+          activeLimit = RECURRING_POINTS;
           effectivePointsUsed = 0;
           resetAtIso = '';
+        } else {
+          activeLimit =
+            snap.firstBonusDone || snap.cycleLimit === RECURRING_POINTS
+              ? RECURRING_POINTS
+              : FIRST_CYCLE_POINTS;
+          if (snap.pointsUsed > 0 && snap.updatedAtMs > 0) {
+            effectivePointsUsed = Math.max(0, Math.min(activeLimit, snap.pointsUsed));
+            resetAtIso = new Date(snap.updatedAtMs + COOLDOWN_MS).toISOString();
+          }
         }
       }
     }
 
     sendJson(res, 200, {
-      dailyLimit: MAX_POINTS,
+      dailyLimit: activeLimit,
       costPerRequest: COST_PER_REQUEST,
       cooldownHours: COOLDOWN_HOURS,
       pointsUsed: effectivePointsUsed,
-      pointsRemaining: Math.max(0, MAX_POINTS - effectivePointsUsed),
+      pointsRemaining: Math.max(0, activeLimit - effectivePointsUsed),
       dateKey: QUOTA_DOC_ID,
       resetAtIso,
     });

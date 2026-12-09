@@ -2569,16 +2569,27 @@ export async function recordSiteVisit(lang: Language): Promise<void> {
 export async function fetchAdminAnalytics(): Promise<{
   visits: VisitRecord[];
   totalRegisteredUsers: number;
+  canViewUsersCount: boolean;
 }> {
   if (!auth.currentUser || !auth.currentUser.emailVerified) {
     throw new Error('Admin verification required');
   }
   const visitsPath = 'visits';
+  const isRoot = auth.currentUser.email === ROOT_ADMIN_EMAIL;
   try {
-    const [visitsSnap, usersSnap] = await Promise.all([
-      getDocs(query(collection(db, 'visits'), orderBy('createdAt', 'desc'), limit(500))),
-      getDocs(query(collection(db, 'users'), limit(500))),
-    ]);
+    const visitsSnap = await getDocs(
+      query(collection(db, 'visits'), orderBy('createdAt', 'desc'), limit(500))
+    );
+
+    let totalRegisteredUsers = 0;
+    if (isRoot) {
+      try {
+        const usersSnap = await getDocs(query(collection(db, 'users'), limit(500)));
+        totalRegisteredUsers = usersSnap.size;
+      } catch {
+        totalRegisteredUsers = 0;
+      }
+    }
 
     const visits: VisitRecord[] = visitsSnap.docs.map((d) => {
       const data = d.data();
@@ -2607,7 +2618,8 @@ export async function fetchAdminAnalytics(): Promise<{
 
     return {
       visits,
-      totalRegisteredUsers: usersSnap.size,
+      totalRegisteredUsers,
+      canViewUsersCount: isRoot,
     };
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, visitsPath);
@@ -2852,13 +2864,22 @@ export async function getCurrentFirebaseIdToken(forceRefresh = false): Promise<s
   }
 }
 
+function generateSupportTicketNumber(): string {
+  const timeTail = Date.now().toString().slice(-4);
+  const randTail = String(Math.floor(10 + Math.random() * 90));
+  return `NOUR-${timeTail}${randTail}`;
+}
+
 function mapSupportTicketDoc(id: string, d: Record<string, unknown>): SupportTicket {
   const createdAt =
     d.createdAt instanceof Timestamp ? d.createdAt.toDate().toISOString() : new Date().toISOString();
   const updatedAt =
     d.updatedAt instanceof Timestamp ? d.updatedAt.toDate().toISOString() : createdAt;
+  const fallbackNumber = `NOUR-${id.replace(/[^a-zA-Z0-9]/g, '').slice(-6).toUpperCase() || '100001'}`;
+  const rawTicketNumber = typeof d.ticketNumber === 'string' ? d.ticketNumber.trim() : '';
   return {
     id,
+    ticketNumber: rawTicketNumber || fallbackNumber,
     uid: String(d.uid || ''),
     userName: String(d.userName || 'مستخدم نور'),
     userEmail: String(d.userEmail || ''),
@@ -2880,14 +2901,21 @@ export async function createSupportTicket(input: {
   title: string;
   description: string;
   userName?: string;
-}): Promise<string> {
+  autoEscalated?: boolean;
+}): Promise<{ ticketId: string; ticketNumber: string }> {
   const user = auth.currentUser;
   if (!user || !user.emailVerified) {
     throw new Error('Verified authentication is required to open a support ticket.');
   }
   assertValidId(user.uid);
-  const cleanTitle = input.title.trim().slice(0, 160);
-  const cleanDesc = input.description.trim().slice(0, 5000);
+  const rawTitle = input.title.trim();
+  const cleanTitle = (rawTitle.length >= 3 ? rawTitle : 'طلب دعم عبر المساعد الذكي').slice(0, 160);
+  let cleanDesc = input.description.trim().slice(0, 5000);
+  if (input.autoEscalated && cleanDesc.length < 50) {
+    cleanDesc = `${cleanDesc} — تم فهم المشكلة وتحويلها تلقائياً من محادثة رفيق نور للمشرف للمتابعة والرد المباشر.`
+      .trim()
+      .slice(0, 5000);
+  }
   const words = Math.max(1, countWords(cleanDesc));
 
   if (cleanTitle.length < 3) {
@@ -2899,12 +2927,14 @@ export async function createSupportTicket(input: {
 
   const ticketId = `tkt_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
   assertValidId(ticketId);
+  const ticketNumber = generateSupportTicketNumber();
   const ticketPath = `supportTickets/${ticketId}`;
   const senderName = (input.userName || user.displayName || 'مستخدم نور').trim().slice(0, 80);
 
   try {
     await setDoc(doc(db, 'supportTickets', ticketId), {
       id: ticketId,
+      ticketNumber,
       uid: user.uid,
       userName: senderName || 'مستخدم نور',
       userEmail: (user.email || '').slice(0, 160),
@@ -2932,7 +2962,7 @@ export async function createSupportTicket(input: {
       createdAt: serverTimestamp(),
     });
 
-    return ticketId;
+    return { ticketId, ticketNumber };
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, ticketPath);
   }

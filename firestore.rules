@@ -364,10 +364,16 @@ service cloud.firestore {
 
     function isValidAiQuota(data, uid, dateKey) {
       return data.keys().hasAll(['uid', 'dateKey', 'pointsUsed', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'dateKey', 'pointsUsed', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'dateKey', 'pointsUsed', 'cycleLimit', 'firstBonusDone', 'updatedAt'])
         && data.uid is string && data.uid == uid && isValidId(data.uid)
         && data.dateKey is string && data.dateKey == dateKey && dateKey.matches('^([0-9]{4}-[0-9]{2}-[0-9]{2}|current)$')
-        && data.pointsUsed is int && data.pointsUsed >= 0 && data.pointsUsed <= 10
+        && data.pointsUsed is int && data.pointsUsed >= 0 && data.pointsUsed <= 20
+        && (!data.keys().hasAny(['cycleLimit']) || (data.cycleLimit is int && data.cycleLimit in [10, 20]))
+        && (!data.keys().hasAny(['firstBonusDone']) || data.firstBonusDone is bool)
+        && (
+          (data.keys().hasAny(['cycleLimit']) && data.pointsUsed <= data.cycleLimit)
+          || (!data.keys().hasAny(['cycleLimit']) && data.pointsUsed <= 10)
+        )
         && data.updatedAt is timestamp;
     }
 
@@ -378,11 +384,12 @@ service cloud.firestore {
           'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'id', 'uid', 'userName', 'userEmail', 'category', 'title',
+          'id', 'ticketNumber', 'uid', 'userName', 'userEmail', 'category', 'title',
           'description', 'wordCount', 'status', 'lastMessagePreview', 'lastSenderRole',
           'closedBy', 'createdAt', 'updatedAt'
         ])
         && data.id is string && data.id == ticketId && isValidId(data.id)
+        && (!data.keys().hasAny(['ticketNumber']) || (data.ticketNumber is string && data.ticketNumber.size() >= 6 && data.ticketNumber.size() <= 20 && data.ticketNumber.matches('^NOUR-[0-9A-Z]{4,10}$')))
         && data.uid is string && isValidId(data.uid)
         && data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 80
         && data.userEmail is string && data.userEmail.size() <= 160
@@ -556,6 +563,7 @@ service cloud.firestore {
           && isOwner(uid)
           && exists(/databases/$(database)/documents/users/$(uid))
           && isValidAiQuota(incoming(), uid, dateKey)
+          && (!incoming().keys().hasAny(['firstBonusDone']) || incoming().firstBonusDone == false || !incoming().keys().hasAny(['cycleLimit']) || incoming().cycleLimit == 10)
           && incoming().updatedAt == request.time;
         allow update: if isValidId(uid) && isValidId(dateKey)
           && isVerified()
@@ -568,8 +576,11 @@ service cloud.firestore {
             incoming().pointsUsed >= existing().pointsUsed
             || request.time >= existing().updatedAt + duration.value(17, 'h')
           )
+          && (!existing().keys().hasAny(['firstBonusDone']) || existing().firstBonusDone == false || (incoming().keys().hasAny(['firstBonusDone']) && incoming().firstBonusDone == true && (!incoming().keys().hasAny(['cycleLimit']) || incoming().cycleLimit == 10)))
+          && (existing().keys().hasAny(['cycleLimit']) || !incoming().keys().hasAny(['cycleLimit']) || incoming().cycleLimit == 10)
+          && (!existing().keys().hasAny(['cycleLimit']) || !incoming().keys().hasAny(['cycleLimit']) || incoming().cycleLimit <= existing().cycleLimit)
           && incoming().updatedAt == request.time
-          && incoming().diff(existing()).affectedKeys().hasOnly(['pointsUsed', 'updatedAt']);
+          && incoming().diff(existing()).affectedKeys().hasOnly(['pointsUsed', 'cycleLimit', 'firstBonusDone', 'updatedAt']);
         allow delete: if false;
       }
     }
@@ -669,7 +680,7 @@ service cloud.firestore {
 
     match /visits/{visitId} {
       allow get: if isValidId(visitId) && isAdmin();
-      allow list: if isRootAdmin();
+      allow list: if isAdmin();
       allow create: if isValidId(visitId)
         && isValidVisitRecord(incoming(), visitId)
         && incoming().createdAt == request.time;
@@ -695,6 +706,8 @@ service cloud.firestore {
         && isVerified()
         && isOwner(incoming().uid)
         && isValidSupportTicket(incoming(), ticketId)
+        && incoming().keys().hasAny(['ticketNumber'])
+        && incoming().ticketNumber.matches('^NOUR-[0-9]{4,8}$')
         && incoming().status == 'open'
         && incoming().lastSenderRole == 'user'
         && !incoming().keys().hasAny(['closedBy'])
@@ -704,6 +717,7 @@ service cloud.firestore {
         && isVerified()
         && isValidSupportTicket(incoming(), ticketId)
         && incoming().id == existing().id
+        && (!existing().keys().hasAny(['ticketNumber']) || incoming().ticketNumber == existing().ticketNumber)
         && incoming().uid == existing().uid
         && incoming().category == existing().category
         && incoming().title == existing().title
@@ -746,7 +760,7 @@ service cloud.firestore {
 
     match /surveys/{surveyId} {
       allow get: if isValidId(surveyId);
-      allow list: if isRootAdmin() || (resource.data.status == 'active' && resource.data.notifyInApp == true);
+      allow list: if isAdmin() || (resource.data.status == 'active' && resource.data.notifyInApp == true);
       allow create: if isValidId(surveyId)
         && isAdmin()
         && isValidSurvey(incoming(), surveyId)
@@ -768,7 +782,7 @@ service cloud.firestore {
 
       match /responses/{responseId} {
         allow get: if isValidId(surveyId) && isValidId(responseId) && (isAdmin() || (isSignedIn() && resource.data.respondentUid == request.auth.uid));
-        allow list: if isRootAdmin() || (isSignedIn() && resource.data.respondentUid == request.auth.uid);
+        allow list: if isAdmin() || (isSignedIn() && resource.data.respondentUid == request.auth.uid);
         allow create: if isValidId(surveyId)
           && isValidId(responseId)
           && isValidSurveyResponse(incoming(), surveyId, responseId)

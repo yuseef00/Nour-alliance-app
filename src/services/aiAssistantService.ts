@@ -18,8 +18,8 @@ export interface AskAiResponse {
 export function normalizeQuotaStatus(raw?: Partial<AiQuotaStatus> | null): AiQuotaStatus {
   const dailyLimit =
     typeof raw?.dailyLimit === 'number' && Number.isFinite(raw.dailyLimit) && raw.dailyLimit > 0
-      ? Math.min(10, raw.dailyLimit)
-      : 10;
+      ? Math.min(20, raw.dailyLimit)
+      : 20;
   const costPerRequest =
     typeof raw?.costPerRequest === 'number' &&
     Number.isFinite(raw.costPerRequest) &&
@@ -173,7 +173,7 @@ export async function askNourAssistant(input: {
       question: input.question,
       mode: input.mode,
       lang: input.lang,
-      history: (input.history || []).slice(-4),
+      history: (input.history || []).slice(-8),
     }),
   });
 

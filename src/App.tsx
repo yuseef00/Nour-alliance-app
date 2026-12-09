@@ -7,7 +7,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { LocalNotifications } from '@capacitor/local-notifications';
 import { AnimatePresence, motion } from 'motion/react';
-import { Bell, CheckCircle2, ClipboardList, Compass, Download, ExternalLink, HeartHandshake, Loader2, MailCheck, Menu, Moon, RefreshCw, Rocket, Share2, ShieldCheck, Smartphone, Sparkles, Square, Sun, Volume2, X } from 'lucide-react';
+import { Bell, CheckCircle2, ClipboardList, Compass, Download, ExternalLink, HeartHandshake, Loader2, MailCheck, Menu, Moon, RefreshCw, Rocket, Share2, ShieldCheck, Smartphone, Square, Sun, Volume2, X } from 'lucide-react';
 import {
   AiConfig,
   AppAppearance,
@@ -110,11 +110,12 @@ import { AdminDashboard } from './components/AdminDashboard';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { PrayerNotificationBoard } from './components/PrayerNotificationBoard';
 import { PrivacyPolicyView } from './components/PrivacyPolicyView';
-import { NourAiAssistantModal } from './components/NourAiAssistantModal';
+import { NourAiAssistantModal, NourAssistantTab } from './components/NourAiAssistantModal';
 import { MobileGoogleAuthBridge } from './components/MobileGoogleAuthBridge';
 import { SurveyResponderModal } from './components/SurveyResponderModal';
 import { DeleteAccountModal } from './components/DeleteAccountModal';
 import { CrystalSlotIcon } from './components/CrystalSymbolIcon';
+import { BrandLogoMorphPill } from './components/BrandLogoMorphPill';
 import { NOUR_SHARE_FEEDBACK_EVENT, shareNourApp } from './utils/shareApp';
 import {
   applyRemotePrayerConfig,
@@ -358,8 +359,8 @@ function NourRoot() {
   });
   const [moreDrawerOpen, setMoreDrawerOpen] = useState(false);
   const [aiModalOpen, setAiModalOpen] = useState(false);
-  const [requestedProfileSubTab, setRequestedProfileSubTab] = useState<{
-    tab: 'overview' | 'settings' | 'offline' | 'support';
+  const [aiModalInitialTab, setAiModalInitialTab] = useState<{
+    tab: NourAssistantTab;
     nonce: number;
   } | null>(null);
   const [openReciterId, setOpenReciterId] = useState<number | null>(null);
@@ -2826,7 +2827,10 @@ function NourRoot() {
           )}
           <button
             type="button"
-            onClick={() => setAiModalOpen(true)}
+            onClick={() => {
+              setAiModalInitialTab({ tab: 'general', nonce: Date.now() });
+              setAiModalOpen(true);
+            }}
             className="w-full min-h-[44px] px-3 rounded-full border border-[#6C1530]/20 dark:border-[#FFB2BF]/25 bg-[#F8DCDF]/55 dark:bg-[#8A2D46]/30 text-xs font-bold text-[#6C1530] dark:text-[#FFB2BF] flex items-center justify-center gap-2 hover:bg-[#F8DCDF]/85 dark:hover:bg-[#8A2D46]/45 transition-colors shadow-xs"
           >
             {!assistantSlot.hidden &&
@@ -2835,7 +2839,7 @@ function NourRoot() {
                   <img src={assistantSlot.src} alt="" referrerPolicy="no-referrer" className="w-full h-full object-cover" />
                 </span>
               ) : (
-                <Sparkles className="w-4 h-4" />
+                <CrystalSlotIcon iconKey="assistant" filled className="text-[18px]" />
               ))}
             <span>{lang === 'ar' ? 'رفيق نور الذكي' : 'Nour Smart Assistant'}</span>
           </button>
@@ -2881,21 +2885,19 @@ function NourRoot() {
 
       {/* Mobile & Tablet Compact Floating Crystal Pill Header */}
       <header className="lg:hidden sticky top-0 z-30 pt-safe px-3 sm:px-6 pt-2.5 pb-1.5 flex items-center justify-between gap-2">
-        <a
-          href="/"
-          onClick={(e) => handleLinkClick(e, 'home', '/')}
-          className="flex items-center gap-2 min-w-0 px-3 py-1.5 rounded-full bg-white/86 dark:bg-[#1C1B1C]/86 backdrop-blur-xl border border-white/90 dark:border-white/12 shadow-[0_8px_24px_-8px_rgba(108,21,48,0.12)]"
-        >
-          {!appLogoSlot.hidden && (
-            <img
-              src={appLogoSlot.src || SPLASH_EMBLEM}
-              alt="شعار نور للقرآن الكريم"
-              referrerPolicy="no-referrer"
-              className={`${getAppLogoSizeClass(appearance.appLogoScale, 'headerMobile')} object-contain shrink-0`}
-            />
-          )}
-          <span className="font-quran text-lg font-bold text-[#6C1530] dark:text-[#FFB2BF] truncate leading-none">{copy.appName}</span>
-        </a>
+        <BrandLogoMorphPill
+          lang={lang}
+          appName={copy.appName}
+          logoSrc={appLogoSlot.src || SPLASH_EMBLEM}
+          logoHidden={appLogoSlot.hidden}
+          logoScale={appearance.appLogoScale}
+          paused={showLaunchSplash}
+          onPress={() => {
+            if (activeTab !== 'home' || isNotFoundRoute || isPrivacyPolicyRoute || isTafsirRoute) {
+              navigateToTab('home', '/');
+            }
+          }}
+        />
         <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
@@ -3093,6 +3095,7 @@ function NourRoot() {
                 type="button"
                 onClick={() => {
                   setMoreDrawerOpen(false);
+                  setAiModalInitialTab({ tab: 'general', nonce: Date.now() });
                   setAiModalOpen(true);
                 }}
                 className="col-span-2 min-h-[58px] rounded-2xl border border-[#6C1530]/20 dark:border-[#FFB2BF]/30 bg-[#F8DCDF]/75 dark:bg-[#8A2D46]/35 px-3.5 py-2.5 flex items-center justify-between gap-2.5 text-xs font-bold text-[#6C1530] dark:text-[#FFB2BF] hover:bg-[#F8DCDF] dark:hover:bg-[#8A2D46]/45 transition-colors text-start shadow-xs"
@@ -3104,7 +3107,7 @@ function NourRoot() {
                         <img src={assistantSlot.src} alt="" referrerPolicy="no-referrer" className="w-full h-full object-cover" />
                       </span>
                     ) : (
-                      <Sparkles className="w-5 h-5 shrink-0" />
+                      <CrystalSlotIcon iconKey="assistant" filled className="text-[20px]" />
                     ))}
                   <span className="truncate">{lang === 'ar' ? 'رفيق نور الذكي (عام · أحلام · ديني)' : 'Nour Smart Assistant'}</span>
                 </span>
@@ -3633,7 +3636,10 @@ function NourRoot() {
                       setWorshipSectionTab('qibla');
                       navigateToTab('worship', '/prayer-times');
                     }}
-                    onOpenAiAssistant={() => setAiModalOpen(true)}
+                    onOpenAiAssistant={() => {
+                      setAiModalInitialTab({ tab: 'general', nonce: Date.now() });
+                      setAiModalOpen(true);
+                    }}
                     appDownloadConfig={appDownloadConfig}
                     downloadingApp={downloadingApp}
                     downloadAppProgress={downloadAppProgress}
@@ -3755,7 +3761,6 @@ function NourRoot() {
                     flipToSilenceOn={flipToSilenceOn}
                     navIcons={navIcons}
                     customIcons={customIcons}
-                    requestedSubTab={requestedProfileSubTab}
                     onToggleLang={toggleLanguage}
                     onToggleTheme={toggleTheme}
                     onToggleFlipToSilence={handleToggleFlipToSilence}
@@ -3777,6 +3782,10 @@ function NourRoot() {
                     downloadAppError={downloadAppError}
                     onDownloadApp={handleDownloadAndroidApp}
                     onOpenAuthActionPage={(action) => setPendingAuthAction(action)}
+                    onOpenSupportAssistant={() => {
+                      setAiModalInitialTab({ tab: 'support', nonce: Date.now() });
+                      setAiModalOpen(true);
+                    }}
                     onOpenAdmin={
                       isAdminUser
                         ? () => {
@@ -4045,7 +4054,10 @@ function NourRoot() {
 
         <button
           type="button"
-          onClick={() => setAiModalOpen(true)}
+          onClick={() => {
+            setAiModalInitialTab({ tab: 'general', nonce: Date.now() });
+            setAiModalOpen(true);
+          }}
           aria-label={lang === 'ar' ? 'رفيق نور الذكي' : 'Nour Smart Assistant'}
           title={lang === 'ar' ? 'رفيق نور الذكي' : 'Nour Smart Assistant'}
           className="relative w-14 h-14 rounded-full bg-white/95 dark:bg-[#1C1B1C]/95 backdrop-blur-2xl border-2 border-[#6C1530]/25 dark:border-[#FFB2BF]/30 shadow-[0_16px_36px_-6px_rgba(108,21,48,0.32)] dark:shadow-[0_16px_36px_-6px_rgba(0,0,0,0.68)] inline-flex items-center justify-center shrink-0 hover:scale-105 active:scale-95 transition-transform duration-150 focus:outline-none"
@@ -4059,7 +4071,7 @@ function NourRoot() {
             />
           ) : (
             <span className="w-11 h-11 rounded-full bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29] flex items-center justify-center">
-              <Sparkles className="w-5 h-5" />
+              <CrystalSlotIcon iconKey="assistant" filled className="text-[20px]" />
             </span>
           )}
         </button>
@@ -4070,8 +4082,14 @@ function NourRoot() {
         open={aiModalOpen}
         lang={lang}
         isGuest={Boolean(profile.isGuest) || profile.uid === 'guest'}
+        userUid={profile.uid}
         userName={profile.displayName}
+        emailVerified={profile.emailVerified}
         aiConfig={aiConfig}
+        navIcons={navIcons}
+        customIcons={customIcons}
+        initialTab={aiModalInitialTab?.tab}
+        initialTabNonce={aiModalInitialTab?.nonce}
         onClose={() => setAiModalOpen(false)}
         onOpenAuth={(mode) => {
           setAiModalOpen(false);
@@ -4131,10 +4149,6 @@ function NourRoot() {
             return;
           }
           navigateToTab('home', '/');
-        }}
-        onOpenSupportTab={() => {
-          setRequestedProfileSubTab({ tab: 'support', nonce: Date.now() });
-          navigateToTab('profile');
         }}
       />
 

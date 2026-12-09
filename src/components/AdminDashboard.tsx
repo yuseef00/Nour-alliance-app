@@ -1595,10 +1595,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   const filteredSupportTickets = useMemo(() => {
     const q = ticketSearch.trim().toLowerCase();
+    const qClean = q.replace(/^#/, '');
     return supportTickets.filter((tkt) => {
       if (ticketStatusFilter !== 'all' && tkt.status !== ticketStatusFilter) return false;
       if (!q) return true;
+      const ticketNumLower = (tkt.ticketNumber || '').toLowerCase();
       return (
+        ticketNumLower.includes(qClean) ||
+        `#${ticketNumLower}`.includes(q) ||
         tkt.title.toLowerCase().includes(q) ||
         tkt.description.toLowerCase().includes(q) ||
         tkt.userName.toLowerCase().includes(q) ||
@@ -2000,8 +2004,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </span>
             </div>
             <p className="text-2xl sm:text-3xl font-extrabold tabular-nums text-[#1C1B1C] dark:text-[#E6E1E2]">
-              {formatNumber(totalRegisteredUsers, lang)}
+              {isRootAdmin ? formatNumber(totalRegisteredUsers, lang) : '—'}
             </p>
+            {!isRootAdmin && (
+              <p className="text-[11px] font-medium text-[#554245] dark:text-[#DBC0C3]">
+                {lang === 'ar' ? 'للمشرف الرئيسي' : 'Root admin only'}
+              </p>
+            )}
           </div>
         </div>
 
@@ -5221,7 +5230,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         type="text"
                         value={ticketSearch}
                         onChange={(e) => setTicketSearch(e.target.value)}
-                        placeholder={lang === 'ar' ? 'ابحث بالعنوان أو البريد...' : 'Search by title or email...'}
+                        placeholder={
+                          lang === 'ar'
+                            ? 'ابحث برقم التذكرة (#NOUR-...) أو العنوان أو البريد...'
+                            : 'Search by ticket #NOUR-..., title, or email...'
+                        }
                         className="w-full min-h-[40px] ps-10 pe-3 rounded-full bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/65 dark:border-white/15 text-xs text-[#1C1B1C] dark:text-[#E6E1E2] focus:outline-none focus:border-[#276866] dark:focus:border-[#93D2CF]"
                       />
                     </div>
@@ -5281,9 +5294,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                 <span className="font-bold text-sm text-[#1C1B1C] dark:text-[#E6E1E2] truncate">
                                   {tkt.title}
                                 </span>
-                                <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border shrink-0 ${stMeta.className}`}>
-                                  {stMeta.label}
-                                </span>
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                  {tkt.ticketNumber && (
+                                    <span
+                                      dir="ltr"
+                                      className="px-2 py-0.5 rounded-full bg-white dark:bg-[#141314] border border-[#6C1530]/25 dark:border-[#FFB2BF]/30 font-mono text-[10px] font-extrabold text-[#6C1530] dark:text-[#FFB2BF]"
+                                    >
+                                      #{tkt.ticketNumber}
+                                    </span>
+                                  )}
+                                  <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${stMeta.className}`}>
+                                    {stMeta.label}
+                                  </span>
+                                </div>
                               </div>
                               <p className="font-mono text-xs text-[#554245] dark:text-[#DBC0C3] break-all">
                                 {tkt.userName} · {tkt.userEmail || tkt.uid}
@@ -5317,6 +5340,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                               <h3 className="text-sm sm:text-base font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">
                                 {selectedSupportTicket.title}
                               </h3>
+                              {selectedSupportTicket.ticketNumber && (
+                                <span
+                                  dir="ltr"
+                                  className="px-2.5 py-0.5 rounded-full bg-white dark:bg-[#141314] border border-[#6C1530]/30 dark:border-[#FFB2BF]/35 font-mono text-xs font-extrabold text-[#6C1530] dark:text-[#FFB2BF]"
+                                >
+                                  #{selectedSupportTicket.ticketNumber}
+                                </span>
+                              )}
                               <span
                                 className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
                                   getTicketStatusMeta(selectedSupportTicket.status, lang).className

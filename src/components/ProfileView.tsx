@@ -66,7 +66,6 @@ import { shareNourApp } from '../utils/shareApp';
 import { CustomIconRecord, NavIconsConfig } from '../types/nour';
 import { resolveAppIconSlot } from '../services/firebase';
 import { ReciterAvatar } from './ReciterAvatar';
-import { SupportTicketsPanel } from './SupportTicketsPanel';
 import { GoogleBrandIcon } from './GoogleBrandIcon';
 import { CrystalSlotIcon } from './CrystalSymbolIcon';
 
@@ -132,8 +131,9 @@ interface ProfileViewProps {
   onDownloadApp?: () => void;
   navIcons?: NavIconsConfig;
   customIcons?: CustomIconRecord[];
-  requestedSubTab?: { tab: 'overview' | 'settings' | 'offline' | 'support'; nonce: number } | null;
+  requestedSubTab?: { tab: 'overview' | 'settings' | 'offline'; nonce: number } | null;
   onOpenAuthActionPage?: (action: { kind: 'verifyEmail' | 'resetPassword'; email?: string }) => void;
+  onOpenSupportAssistant?: () => void;
 }
 
 export const ProfileView: React.FC<ProfileViewProps> = ({
@@ -167,9 +167,10 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   customIcons,
   requestedSubTab,
   onOpenAuthActionPage,
+  onOpenSupportAssistant,
 }) => {
   const copy = t(lang);
-  const [profileTab, setProfileTab] = useState<'overview' | 'settings' | 'offline' | 'support'>('overview');
+  const [profileTab, setProfileTab] = useState<'overview' | 'settings' | 'offline'>('overview');
   const [syncingCloud, setSyncingCloud] = useState(false);
   const [syncModalResult, setSyncModalResult] = useState<'success' | 'error' | null>(null);
   const [notificationsOn, setNotificationsOn] = useState<boolean>(() =>
@@ -754,7 +755,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           )}
         </div>
 
-        {/* Clean Rounded-Pill 4-Way Crystal Profile Tabs */}
+        {/* Clean Rounded-Pill 3-Way Crystal Profile Tabs */}
         <div className="pt-3 border-t border-[#DBC0C3]/35 dark:border-white/10 flex flex-wrap items-center justify-between gap-2.5">
           <div className="w-full sm:w-auto flex flex-wrap p-1.5 rounded-full bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/40 dark:border-white/10 gap-1">
             {(
@@ -770,10 +771,6 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 {
                   id: 'offline',
                   label: lang === 'ar' ? 'دون اتصال' : 'Offline',
-                },
-                {
-                  id: 'support',
-                  label: lang === 'ar' ? 'الدعم' : 'Support',
                 },
               ] as const
             ).map((tabItem) => (
@@ -1857,6 +1854,29 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 </button>
               )}
 
+              {onOpenSupportAssistant && (
+                <button
+                  type="button"
+                  onClick={onOpenSupportAssistant}
+                  className="w-full min-h-[60px] px-5 flex items-center justify-between text-xs font-bold hover:bg-[#F7F2F3]/80 dark:hover:bg-white/5 transition-colors"
+                >
+                  <span className="flex items-center gap-3">
+                    <span className="w-9 h-9 rounded-full bg-[#AEEEEB]/55 dark:bg-[#00504E]/50 text-[#276866] dark:text-[#93D2CF] flex items-center justify-center shrink-0">
+                      <CrystalSlotIcon iconKey="support" className="text-[19px]" />
+                    </span>
+                    <span className="flex flex-col text-start">
+                      <span>{lang === 'ar' ? 'الدعم المباشر وردود الإدارة' : 'Direct Support & Admin Replies'}</span>
+                      <span className="text-[10px] font-normal text-[#554245] dark:text-[#DBC0C3]">
+                        {lang === 'ar' ? 'عبر رفيق نور الذكي (مجاناً)' : 'Inside Nour Companion (Free)'}
+                      </span>
+                    </span>
+                  </span>
+                  <span className="px-3 py-1 rounded-full bg-[#AEEEEB]/75 dark:bg-[#00504E]/60 text-[#2E6E6C] dark:text-[#93D2CF] text-[11px] font-bold">
+                    {lang === 'ar' ? 'فتح' : 'Open'}
+                  </span>
+                </button>
+              )}
+
               <div className="w-full min-h-[60px] px-5 py-3 flex items-center justify-between gap-3 text-xs font-bold">
                 <span className="flex items-center gap-3">
                   <span className="w-9 h-9 rounded-full bg-[#F7F2F3] dark:bg-[#201F20] text-[#554245] dark:text-[#DBC0C3] flex items-center justify-center shrink-0">
@@ -2073,19 +2093,6 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           )}
         </div>
       </div>
-      )}
-
-      {profileTab === 'support' && (
-        <SupportTicketsPanel
-          lang={lang}
-          profile={profile}
-          onRequestSignIn={() => {
-            setProfileTab('overview');
-            setAuthMode('signup');
-            setShowAuthModal(true);
-            setAuthNotice(null);
-          }}
-        />
       )}
     </div>
   );

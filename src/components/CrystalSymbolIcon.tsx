@@ -24,6 +24,16 @@ export const CRYSTAL_MATERIAL_ICONS: Record<string, string> = {
   kahf: 'menu_book',
   yasin: 'menu_book',
   mulk: 'menu_book',
+  assistant: 'auto_awesome',
+  general: 'auto_awesome',
+  dream: 'nights_stay',
+  religious: 'menu_book',
+  support: 'support_agent',
+  technical: 'build',
+  quran_audio: 'headphones',
+  prayer_notifications: 'notifications_active',
+  account_sync: 'cloud_sync',
+  suggestion: 'lightbulb',
 };
 
 export function getCrystalSymbolName(key: string): string {
