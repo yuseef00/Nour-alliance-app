@@ -14,6 +14,7 @@ import {
   NavIconsConfig,
   AppUpdateConfig,
   Language,
+  OfficialPlatformsConfig,
   PrayerRemoteConfig,
   RegisteredUserSummary,
   RemotePrayerSoundMode,
@@ -36,6 +37,7 @@ import {
   DEFAULT_APP_DOWNLOAD_CONFIG,
   DEFAULT_APP_UPDATE_CONFIG,
   DEFAULT_NAV_ICONS,
+  DEFAULT_OFFICIAL_PLATFORMS_CONFIG,
   DEFAULT_PRAYER_REMOTE_CONFIG,
   deleteApkPackageFromFirestore,
   deleteAppRelease,
@@ -49,12 +51,14 @@ import {
   normalizeAppLogoScale,
   publishAppRelease,
   resolveAppIconSlot,
+  sanitizeOfficialPlatformUrl,
   subscribeToAppReleases,
   subscribeToCustomIcons,
   subscribeToNavIcons,
   updateAiConfig,
   updateAppReleaseStatus,
   updateNavIcons,
+  updateOfficialPlatformsConfig,
   updatePrayerRemoteConfig,
   upsertCustomIcon,
   sanitizeAppDownloadUrl,
@@ -103,6 +107,11 @@ import { AdminStationeryStudio } from './AdminStationeryStudio';
 import { AdminSurveysPanel } from './AdminSurveysPanel';
 import { SurveyResponderModal } from './SurveyResponderModal';
 import { CrystalSlotIcon } from './CrystalSymbolIcon';
+import {
+  OFFICIAL_PLATFORMS_CATALOG,
+  OfficialPlatformLogo,
+  OfficialPlatformsSection,
+} from './OfficialPlatformsSection';
 const nourLogoImg = '/assets/aistudio/1000510656_59c81d11.png';
 import crystalBackdropImg from '../assets/images/crystal_player_backdrop_1796480054499.jpg';
 
@@ -113,16 +122,19 @@ interface AdminDashboardProps {
   currentAppDownload: AppDownloadConfig;
   currentPrayerConfig: PrayerRemoteConfig;
   currentAiConfig: AiConfig;
+  currentOfficialPlatforms: OfficialPlatformsConfig;
+  initialTab?: AdminTab;
   onExitAdmin: () => void;
 }
 
-type AdminTab =
+export type AdminTab =
   | 'analytics'
   | 'aiAssistant'
   | 'prayerSync'
   | 'surveys'
   | 'updates'
   | 'appDownload'
+  | 'officialPlatforms'
   | 'users'
   | 'reciters'
   | 'appearance'
@@ -302,12 +314,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   currentAppDownload,
   currentPrayerConfig,
   currentAiConfig,
+  currentOfficialPlatforms,
+  initialTab = 'analytics',
   onExitAdmin,
 }) => {
   const [user, setUser] = useState<User | null>(() => auth.currentUser);
   const [checkingAuth, setCheckingAuth] = useState(true);
   const [isAdmin, setIsAdmin] = useState(false);
-  const [activeTab, setActiveTab] = useState<AdminTab>('analytics');
+  const [activeTab, setActiveTab] = useState<AdminTab>(initialTab);
   const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [emailInput, setEmailInput] = useState('');
@@ -529,6 +543,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [savingAiConfig, setSavingAiConfig] = useState(false);
   const [aiConfigNotice, setAiConfigNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
+  // Official Platforms Links State
+  const [draftPlatforms, setDraftPlatforms] = useState<OfficialPlatformsConfig>(
+    currentOfficialPlatforms || DEFAULT_OFFICIAL_PLATFORMS_CONFIG
+  );
+  const [savingPlatforms, setSavingPlatforms] = useState(false);
+  const [platformsNotice, setPlatformsNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
   // Reciter Portraits Manager State
   const [recitersList, setRecitersList] = useState<Reciter[]>([]);
   const [loadingReciters, setLoadingReciters] = useState(false);
@@ -574,6 +595,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   useEffect(() => {
     setDraftAiConfig(currentAiConfig || DEFAULT_AI_CONFIG);
   }, [currentAiConfig]);
+
+  useEffect(() => {
+    setDraftPlatforms(currentOfficialPlatforms || DEFAULT_OFFICIAL_PLATFORMS_CONFIG);
+  }, [currentOfficialPlatforms]);
 
   useEffect(() => {
     const unsub = subscribeToAuth(async (u) => {
@@ -797,6 +822,55 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       });
     } finally {
       setSavingAiConfig(false);
+    }
+  };
+
+  const handleSaveOfficialPlatforms = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    setPlatformsNotice(null);
+
+    const validatedUrls: Partial<OfficialPlatformsConfig> = {};
+    for (const item of OFFICIAL_PLATFORMS_CATALOG) {
+      const rawVal = (draftPlatforms[item.urlField] || '').trim();
+      if (!rawVal) {
+        validatedUrls[item.urlField] = '';
+        continue;
+      }
+      const cleanUrl = sanitizeOfficialPlatformUrl(rawVal);
+      if (!cleanUrl) {
+        setPlatformsNotice({
+          type: 'err',
+          text:
+            lang === 'ar'
+              ? `الرابط المدخل لمنصة «${item.nameAr}» غير صالح. يجب أن يكون رابط https:// صحيحاً أو فارغاً.`
+              : `Invalid URL for ${item.nameEn}. Enter a valid https:// URL or leave blank.`,
+        });
+        return;
+      }
+      validatedUrls[item.urlField] = cleanUrl;
+    }
+
+    setSavingPlatforms(true);
+    try {
+      const saved = await updateOfficialPlatformsConfig({
+        ...draftPlatforms,
+        ...validatedUrls,
+      });
+      setDraftPlatforms(saved);
+      setPlatformsNotice({
+        type: 'ok',
+        text:
+          lang === 'ar'
+            ? 'تم حفظ وتحديث روابط منصات نور الرسمية في قسم الحساب الشخصي لجميع المستخدمين فوراً.'
+            : 'Official Nour platform links saved and synced live to Profile Overview.',
+      });
+    } catch (err) {
+      setPlatformsNotice({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Failed to save official platform links',
+      });
+    } finally {
+      setSavingPlatforms(false);
     }
   };
 
@@ -1823,6 +1897,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   // UNLOCKED ADMIN CONSOLE
   const tabs: { id: AdminTab; labelAr: string; labelEn: string }[] = [
     { id: 'analytics', labelAr: 'التحليلات والزيارات', labelEn: 'Analytics' },
+    { id: 'officialPlatforms', labelAr: 'منصاتنا الرسمية', labelEn: 'Official Platforms' },
     { id: 'aiAssistant', labelAr: 'توجيهات الذكاء الاصطناعي والخط', labelEn: 'AI Directives & Font' },
     { id: 'prayerSync', labelAr: 'منبه وصوت الصلاة التلقائي', labelEn: 'Prayer Voice Sync' },
     { id: 'surveys', labelAr: 'الاستبيانات والمشاركات', labelEn: 'Surveys' },
@@ -5945,6 +6020,182 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     {lang === 'ar' ? 'الافتراضي' : 'Reset'}
                   </button>
                 </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB: OFFICIAL PLATFORMS LINKS EDITOR */}
+        {activeTab === 'officialPlatforms' && (
+          <div className="space-y-5">
+            {platformsNotice && (
+              <div
+                className={`rounded-2xl px-4 py-3 text-xs font-semibold border ${
+                  platformsNotice.type === 'ok'
+                    ? 'bg-[#AEEEEB]/55 dark:bg-[#00504E]/45 border-[#276866]/35 dark:border-[#93D2CF]/35 text-[#2E6E6C] dark:text-[#93D2CF]'
+                    : 'bg-[#FFDAD6]/80 dark:bg-[#93000A]/35 border-[#BA1A1A]/35 text-[#93000A] dark:text-[#FFB4AB]'
+                }`}
+              >
+                {platformsNotice.text}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+              {/* Left Column: 6 Official Platforms URL Form */}
+              <form
+                onSubmit={(e) => void handleSaveOfficialPlatforms(e)}
+                className="lg:col-span-7 rounded-3xl bg-white/85 dark:bg-[#1C1B1C]/86 backdrop-blur-xl border border-white/90 dark:border-white/12 shadow-[0_20px_50px_-12px_rgba(108,21,48,0.12)] dark:shadow-[0_20px_50px_-12px_rgba(0,0,0,0.55)] p-5 sm:p-6 space-y-5"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className="w-10 h-10 rounded-xl bg-[#F8DCDF] dark:bg-[#8A2D46]/45 text-[#6C1530] dark:text-[#FFA8B9] inline-flex items-center justify-center shrink-0">
+                      <span className="material-symbols-outlined text-[20px]" aria-hidden="true">share</span>
+                    </span>
+                    <div className="min-w-0">
+                      <h2 className="text-base font-bold text-[#1C1B1C] dark:text-[#E6E1E2] truncate">
+                        {lang === 'ar' ? 'إدارة روابط صفحاتنا الرسمية' : 'Manage Official Platform Links'}
+                      </h2>
+                      <p className="text-xs text-[#554245] dark:text-[#DBC0C3]">
+                        {lang === 'ar'
+                          ? 'تظهر في قسم الحساب الشخصي تحت «صفحاتنا الرسمية» وتُحدّث فورياً لجميع المستخدمين.'
+                          : 'Displayed in User Profile under "Our Official Platforms" and synced live to all users.'}
+                      </p>
+                    </div>
+                  </div>
+
+                  <label className="inline-flex items-center gap-2 cursor-pointer px-3.5 py-2 rounded-full bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/55 dark:border-white/12">
+                    <input
+                      type="checkbox"
+                      checked={draftPlatforms.enabled}
+                      onChange={(e) =>
+                        setDraftPlatforms((prev) => ({ ...prev, enabled: e.target.checked }))
+                      }
+                      className="w-4 h-4 accent-[#276866]"
+                    />
+                    <span className="text-xs font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">
+                      {draftPlatforms.enabled
+                        ? lang === 'ar'
+                          ? 'ظاهر في الحساب الشخصي'
+                          : 'Visible in Profile'
+                        : lang === 'ar'
+                        ? 'مخفي مؤقتاً'
+                        : 'Hidden'}
+                    </span>
+                  </label>
+                </div>
+
+                <div className="space-y-3">
+                  {OFFICIAL_PLATFORMS_CATALOG.map((item) => {
+                    const currentVal = draftPlatforms[item.urlField] || '';
+                    const cleanTestUrl = sanitizeOfficialPlatformUrl(currentVal);
+                    return (
+                      <div
+                        key={item.key}
+                        className="rounded-2xl bg-[#F7F2F3]/90 dark:bg-[#201F20]/90 border border-[#DBC0C3]/50 dark:border-white/10 p-3.5 space-y-2"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2.5">
+                            <OfficialPlatformLogo platform={item.key} className="w-6 h-6 shrink-0" />
+                            <span className="text-xs font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">
+                              {lang === 'ar' ? item.nameAr : item.nameEn}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            {cleanTestUrl && (
+                              <a
+                                href={cleanTestUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="min-h-[32px] px-3 rounded-full bg-[#AEEEEB]/65 dark:bg-[#00504E]/55 text-[#276866] dark:text-[#93D2CF] text-[11px] font-bold inline-flex items-center gap-1 hover:brightness-95"
+                              >
+                                <span className="material-symbols-outlined text-[14px]" aria-hidden="true">open_in_new</span>
+                                <span>{lang === 'ar' ? 'تجربة' : 'Test'}</span>
+                              </a>
+                            )}
+                            {currentVal && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setDraftPlatforms((prev) => ({ ...prev, [item.urlField]: '' }))
+                                }
+                                className="min-h-[32px] px-3 rounded-full bg-[#FFDAD6]/65 dark:bg-[#93000A]/35 text-[#93000A] dark:text-[#FFB4AB] text-[11px] font-bold hover:brightness-95"
+                              >
+                                {lang === 'ar' ? 'مسح' : 'Clear'}
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        <input
+                          type="url"
+                          dir="ltr"
+                          maxLength={500}
+                          value={currentVal}
+                          onChange={(e) =>
+                            setDraftPlatforms((prev) => ({
+                              ...prev,
+                              [item.urlField]: e.target.value,
+                            }))
+                          }
+                          placeholder={item.placeholder}
+                          className="w-full min-h-[42px] px-3.5 rounded-xl bg-white dark:bg-[#141314] border border-[#DBC0C3]/65 dark:border-white/15 text-xs text-[#1C1B1C] dark:text-[#E6E1E2] focus:outline-none focus:border-[#6C1530] dark:focus:border-[#FFB2BF]"
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <button
+                    type="submit"
+                    disabled={savingPlatforms}
+                    className="flex-1 min-h-[46px] px-5 rounded-full bg-[#6C1530] hover:bg-[#8A2D46] dark:bg-[#FFB2BF] dark:text-[#620C29] text-white text-xs font-bold flex items-center justify-center gap-2 disabled:opacity-60 shadow-sm transition-colors"
+                  >
+                    <span className="material-symbols-outlined text-[18px]" aria-hidden="true">check_circle</span>
+                    <span>
+                      {savingPlatforms
+                        ? lang === 'ar'
+                          ? 'جاري الحفظ...'
+                          : 'Saving...'
+                        : lang === 'ar'
+                        ? 'حفظ وتحديث روابط المنصات'
+                        : 'Save & Sync Platform Links'}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setDraftPlatforms(currentOfficialPlatforms || DEFAULT_OFFICIAL_PLATFORMS_CONFIG)
+                    }
+                    className="min-h-[46px] px-4 rounded-full bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/65 dark:border-white/15 text-xs font-bold text-[#1C1B1C] dark:text-[#E6E1E2] hover:border-[#6C1530]/45"
+                  >
+                    {lang === 'ar' ? 'تراجع' : 'Reset'}
+                  </button>
+                </div>
+              </form>
+
+              {/* Right Column: Live Crystal Card Preview */}
+              <div className="lg:col-span-5 space-y-3">
+                <div className="rounded-3xl bg-white/85 dark:bg-[#1C1B1C]/86 backdrop-blur-xl border border-white/90 dark:border-white/12 shadow-[0_20px_50px_-12px_rgba(108,21,48,0.12)] dark:shadow-[0_20px_50px_-12px_rgba(0,0,0,0.55)] p-5 space-y-3">
+                  <div className="flex items-center gap-2.5">
+                    <span className="w-8 h-8 rounded-xl bg-[#AEEEEB]/70 dark:bg-[#00504E]/55 text-[#276866] dark:text-[#93D2CF] inline-flex items-center justify-center shrink-0">
+                      <span className="material-symbols-outlined text-[18px]" aria-hidden="true">visibility</span>
+                    </span>
+                    <div>
+                      <h3 className="text-sm font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">
+                        {lang === 'ar' ? 'معاينة حية داخل الحساب الشخصي' : 'Live Profile Section Preview'}
+                      </h3>
+                      <p className="text-[11px] text-[#554245] dark:text-[#DBC0C3]">
+                        {lang === 'ar'
+                          ? 'هكذا تظهر البطاقة للمستخدمين؛ المنصات الفارغة تظهر بحالة «قريباً».'
+                          : 'How the card appears to users; blank URLs display as Soon.'}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                <OfficialPlatformsSection lang={lang} config={draftPlatforms} isPreview />
               </div>
             </div>
           </div>

@@ -365,6 +365,26 @@ export interface AiConfig {
   updatedAt?: string;
 }
 
+export type OfficialPlatformKey =
+  | 'facebook'
+  | 'telegram'
+  | 'instagram'
+  | 'tiktok'
+  | 'whatsapp'
+  | 'chachat';
+
+export interface OfficialPlatformsConfig {
+  enabled: boolean;
+  facebookUrl: string;
+  telegramUrl: string;
+  instagramUrl: string;
+  tiktokUrl: string;
+  whatsappUrl: string;
+  chachatUrl: string;
+  updatedBy?: string;
+  updatedAt?: string;
+}
+
 export interface AiQuotaStatus {
   dailyLimit: number;
   costPerRequest: number;
@@ -454,3 +474,149 @@ export interface SurveyResponseRecord {
   language: Language;
   createdAt: string;
 }
+
+export type RifqAdhkarLangCode = 'ar' | 'en' | 'bn' | 'de' | 'fr' | 'id' | 'ms' | 'tr' | 'ur';
+export type RifqAdhkarKind = 'hisn' | 'outside_hisn' | 'hadith' | 'dua_group' | 'guidance_group';
+
+export interface RifqAdhkarCategory {
+  id: string;
+  nameAr: string;
+  nameEn: string;
+  descriptionAr: string;
+  descriptionEn: string;
+  kind: RifqAdhkarKind;
+}
+
+export interface RifqAdhkarItem {
+  id: string;
+  categoryId: string;
+  textAr: string;
+  translation: string;
+  reference: string;
+  repeatCount: number;
+  contentType?: string;
+  source?: string;
+  noteAr?: string;
+  noteEn?: string;
+}
+
+export interface RifqHadithItem {
+  id: string;
+  categoryId: string;
+  textAr: string;
+  explanationAr: string;
+  narrator: string;
+  reference: string;
+}
+
+export interface RifqNameOfAllah {
+  id: string;
+  number: number;
+  nameArabic: string;
+  meaningNature: string;
+  meaningShort: string;
+  explanation: string;
+  quranVerse?: {
+    surah: number;
+    ayah: number;
+    surahNameAr: string;
+    linkage?: string;
+    textAr: string;
+  } | null;
+}
+
+export interface RifqWhySource {
+  title: string;
+  author?: string;
+  reference?: string;
+  url?: string | null;
+}
+
+export interface RifqWhyEntry {
+  id: string;
+  title: string;
+  question: string;
+  summary: string;
+  detailedAnswer: string;
+  quoteText?: string;
+  quoteSource?: string;
+  category?: string;
+  sources?: RifqWhySource[];
+  readTimeMinutes?: number;
+  sortOrder?: number;
+}
+
+export interface RifqWorshipStep {
+  id: number | string;
+  step_number: number;
+  sort_order?: number;
+  title: string;
+  name_ar?: string;
+  description: string;
+  repetitions?: string;
+  dhikr_ar?: string | null;
+  checklist?: string[];
+  is_pillar?: boolean;
+  is_active?: boolean;
+}
+
+export interface RifqWuduFaq {
+  id: string;
+  question: string;
+  answer: string;
+  source?: string;
+  sort_order?: number;
+  is_active?: boolean;
+}
+
+export interface RifqWuduMistake {
+  id: string;
+  title: string;
+  description: string;
+  correction: string;
+  sort_order?: number;
+  is_active?: boolean;
+}
+
+export interface RifqWuduQuiz {
+  id: number | string;
+  question: string;
+  options: string[];
+  correct_option_index: number;
+  explanation: string;
+  sort_order?: number;
+  is_active?: boolean;
+}
+
+export interface RifqWuduRuling {
+  id: string;
+  title: string;
+  description: string;
+  hadith_reference?: string;
+  category?: string;
+  sort_order?: number;
+  is_active?: boolean;
+}
+
+export interface RifqWorshipData {
+  prayerSteps: RifqWorshipStep[];
+  wuduSteps: RifqWorshipStep[];
+  wuduFaqs: RifqWuduFaq[];
+  wuduMistakes: RifqWuduMistake[];
+  wuduQuizzes: RifqWuduQuiz[];
+  wuduRulings: RifqWuduRuling[];
+}
+
+export interface IslamicLibraryBundle {
+  version: number;
+  syncedAt: string;
+  source: string;
+  adhkarCategories: RifqAdhkarCategory[];
+  adhkarAr: RifqAdhkarItem[];
+  adhkarEn: RifqAdhkarItem[];
+  hadiths: RifqHadithItem[];
+  namesOfAllah: RifqNameOfAllah[];
+  whyEntries: RifqWhyEntry[];
+  worshipGuides: RifqWorshipData;
+}
+

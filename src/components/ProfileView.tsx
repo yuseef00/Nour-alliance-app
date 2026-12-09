@@ -36,9 +36,10 @@ import {
   X,
 } from 'lucide-react';
 import { Capacitor } from '@capacitor/core';
-import { AppDownloadConfig, AudioTrack, Chapter, Language, Reciter, ThemeMode, UserProfile, VerseBookmark } from '../types/nour';
+import { AppDownloadConfig, AudioTrack, Chapter, Language, OfficialPlatformsConfig, Reciter, ThemeMode, UserProfile, VerseBookmark } from '../types/nour';
 import { formatNumber, t } from '../i18n/translations';
 import {
+  DEFAULT_OFFICIAL_PLATFORMS_CONFIG,
   formatApkSizeMb,
   isAppDownloadAvailable,
   mapFirebaseAuthError,
@@ -68,6 +69,7 @@ import { resolveAppIconSlot } from '../services/firebase';
 import { ReciterAvatar } from './ReciterAvatar';
 import { GoogleBrandIcon } from './GoogleBrandIcon';
 import { CrystalSlotIcon } from './CrystalSymbolIcon';
+import { OfficialPlatformsSection } from './OfficialPlatformsSection';
 
 type AvatarAccent = 'gold' | 'emerald' | 'royal' | 'rose';
 
@@ -122,6 +124,8 @@ interface ProfileViewProps {
   onOpenLibrary?: () => void;
   onSyncCloudNow?: () => Promise<boolean>;
   onOpenAdmin?: () => void;
+  onOpenAdminPlatforms?: () => void;
+  officialPlatforms?: OfficialPlatformsConfig;
   onLogout: () => void;
   onDeleteAccount: () => void;
   appDownloadConfig?: AppDownloadConfig;
@@ -156,6 +160,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   onOpenLibrary,
   onSyncCloudNow,
   onOpenAdmin,
+  onOpenAdminPlatforms,
+  officialPlatforms,
   onLogout,
   onDeleteAccount,
   appDownloadConfig,
@@ -1572,6 +1578,13 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               </div>
             )}
           </div>
+
+          {/* Official Nour Platforms Card (Managed by Admin) */}
+          <OfficialPlatformsSection
+            lang={lang}
+            config={officialPlatforms || DEFAULT_OFFICIAL_PLATFORMS_CONFIG}
+            onEditInAdmin={onOpenAdminPlatforms}
+          />
         </>
       )}
 

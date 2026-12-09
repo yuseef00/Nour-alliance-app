@@ -28,7 +28,10 @@ public class NourAdhanAudioService extends Service implements SensorEventListene
 
     public static final String ACTION_START = "com.yuseeftel.nourquran.ADHAN_OVERLAY_START";
     public static final String ACTION_STOP = "com.yuseeftel.nourquran.ADHAN_OVERLAY_STOP";
+    public static final String ACTION_TOGGLE_MUTE = "com.yuseeftel.nourquran.ADHAN_OVERLAY_TOGGLE_MUTE";
     public static final String EXTRA_SOUND_KEY = "extra_sound_key";
+
+    private static volatile boolean currentMuted = false;
 
     private MediaPlayer mediaPlayer;
     private PowerManager.WakeLock wakeLock;
@@ -39,6 +42,23 @@ public class NourAdhanAudioService extends Service implements SensorEventListene
     private long startedAtMs = 0L;
     private boolean sawNotFaceDown = false;
     private int faceDownSamples = 0;
+
+    public static boolean isMuted() {
+        return currentMuted;
+    }
+
+    public static void toggleMute(Context context) {
+        if (context == null) return;
+        currentMuted = !currentMuted;
+        try {
+            Intent muteIntent = new Intent(context, NourAdhanAudioService.class);
+            muteIntent.setAction(ACTION_TOGGLE_MUTE);
+            context.startService(muteIntent);
+        } catch (Exception ignored) {
+            // Ignore if service already stopped
+        }
+        NourAdhanOverlayActivity.syncMuteStateIfActive(currentMuted);
+    }
 
     public static void stopServiceAndSilence(Context context) {
         if (context == null) return;
@@ -77,9 +97,16 @@ public class NourAdhanAudioService extends Service implements SensorEventListene
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         if (intent != null && ACTION_STOP.equals(intent.getAction())) {
+            currentMuted = false;
             stopAllAndSelf("stop");
             return START_NOT_STICKY;
         }
+        if (intent != null && ACTION_TOGGLE_MUTE.equals(intent.getAction())) {
+            applyMuteVolume();
+            NourAdhanOverlayActivity.syncMuteStateIfActive(currentMuted);
+            return START_NOT_STICKY;
+        }
+        currentMuted = false;
 
         String title = intent != null ? intent.getStringExtra(NourAdhanOverlayActivity.EXTRA_TITLE) : null;
         String timeStr = intent != null ? intent.getStringExtra(NourAdhanOverlayActivity.EXTRA_TIME) : null;
@@ -214,6 +241,7 @@ public class NourAdhanAudioService extends Service implements SensorEventListene
             );
             if (mp == null) return;
             mediaPlayer = mp;
+            applyMuteVolume();
             mp.setOnCompletionListener(player -> stopPlaybackOnly());
             mp.setOnErrorListener((player, what, extra) -> {
                 stopPlaybackOnly();
@@ -222,6 +250,17 @@ public class NourAdhanAudioService extends Service implements SensorEventListene
             mp.start();
         } catch (Exception ignored) {
             releasePlayer();
+        }
+    }
+
+    private void applyMuteVolume() {
+        if (mediaPlayer != null) {
+            try {
+                float vol = currentMuted ? 0f : 1f;
+                mediaPlayer.setVolume(vol, vol);
+            } catch (Exception ignored) {
+                // Ignore volume adjust failure on released player
+            }
         }
     }
 

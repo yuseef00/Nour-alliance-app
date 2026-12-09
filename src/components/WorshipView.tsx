@@ -3,12 +3,14 @@ import {
   AudioLines,
   Bell,
   BellOff,
+  BookOpen,
   ChevronDown,
   Clock,
   Compass,
   HeartHandshake,
   Layers,
   Loader2,
+  Lock,
   MapPin,
   Navigation,
   RotateCcw,
@@ -17,11 +19,32 @@ import {
   Square,
   Volume2,
 } from 'lucide-react';
-import { CustomIconRecord, Language, NavIconsConfig, PrayerRemoteConfig } from '../types/nour';
+import {
+  CustomIconRecord,
+  IslamicLibraryBundle,
+  Language,
+  NavIconsConfig,
+  PrayerRemoteConfig,
+  RifqAdhkarItem,
+  RifqAdhkarKind,
+  RifqAdhkarLangCode,
+} from '../types/nour';
 import crystalBackdropImg from '../assets/images/crystal_player_backdrop_1796480054499.jpg';
 import { formatNumber, t } from '../i18n/translations';
 import { resolveAppIconSlot } from '../services/firebase';
+import {
+  ADHKAR_LANGUAGE_OPTIONS,
+  getAdhkarItemsByLang,
+  getIslamicLibraryLastSync,
+  ISLAMIC_LIBRARY_UPDATED_EVENT,
+  loadIslamicLibrary,
+  refreshIslamicLibraryFromApi,
+} from '../services/islamicLibraryService';
+import { stripArabicDiacritics } from '../services/quranApi';
 import { CrystalSlotIcon } from './CrystalSymbolIcon';
+import { IslamicLibrarySection } from './IslamicLibrarySection';
+import { CircularTasbih, TasbihGoal } from './CircularTasbih';
+import { LockScreenPreviewModal, LockScreenPreviewTab } from './LockScreenPreviewModal';
 import {
   checkNativeAdhanOverlayStatus,
   clearPrayerBoardNotification,
@@ -79,7 +102,7 @@ import {
 } from '../services/worshipService';
 import { readUserScoped, writeUserScoped } from '../utils/userStorage';
 
-export type WorshipSectionTab = 'prayer' | 'adhkar' | 'tasbih' | 'qibla';
+export type WorshipSectionTab = 'prayer' | 'adhkar' | 'tasbih' | 'qibla' | 'knowledge';
 
 interface WorshipViewProps {
   uid: string;
@@ -88,22 +111,15 @@ interface WorshipViewProps {
   onClearInitialSection?: () => void;
   initialAdhkarTab?: 'morning' | 'evening' | 'ruqyah' | null;
   onClearInitialAdhkarTab?: () => void;
+  onOpenSurahAyah?: (surahNumber: number, ayahNumber: number) => void;
   navIcons?: NavIconsConfig;
   customIcons?: CustomIconRecord[];
 }
 
-const TASBIH_PHRASES = [
-  { id: 'subhan', ar: 'سُبْحَانَ اللَّهِ', en: 'SubhanAllah' },
-  { id: 'hamd', ar: 'الْحَمْدُ لِلَّهِ', en: 'Alhamdulillah' },
-  { id: 'akbar', ar: 'اللَّهُ أَكْبَرُ', en: 'Allahu Akbar' },
-  { id: 'tahlil', ar: 'لَا إِلَٰهَ إِلَّا اللَّهُ', en: 'La ilaha illallah' },
-  { id: 'istighfar', ar: 'أَسْتَغْفِرُ اللَّهَ', en: 'Astaghfirullah' },
-  { id: 'salawat', ar: 'اللَّهُمَّ صَلِّ عَلَى مُحَمَّدٍ', en: 'Allahumma Salli ala Muhammad' },
-];
-
 interface TasbihPersisted {
   count: number;
-  goal: 33 | 100;
+  cycleCount?: number;
+  goal: TasbihGoal;
   phraseIdx: number;
 }
 
@@ -114,6 +130,7 @@ export const WorshipView: React.FC<WorshipViewProps> = ({
   onClearInitialSection,
   initialAdhkarTab = null,
   onClearInitialAdhkarTab,
+  onOpenSurahAyah,
   navIcons,
   customIcons,
 }) => {
@@ -128,9 +145,16 @@ export const WorshipView: React.FC<WorshipViewProps> = ({
   const [placeQuery, setPlaceQuery] = useState('');
   const [searchingPlace, setSearchingPlace] = useState(false);
   const [placeResults, setPlaceResults] = useState<GeocodedPlace[]>([]);
-  const [adhkarTab, setAdhkarTab] = useState<'morning' | 'evening' | 'ruqyah'>(
-    initialAdhkarTab || 'morning'
-  );
+  const [adhkarTab, setAdhkarTab] = useState<string>(initialAdhkarTab || 'morning');
+  const [adhkarKindFilter, setAdhkarKindFilter] = useState<'all' | RifqAdhkarKind>('all');
+  const [adhkarQuery, setAdhkarQuery] = useState('');
+  const [adhkarLang, setAdhkarLang] = useState<RifqAdhkarLangCode>(lang === 'en' ? 'en' : 'ar');
+  const [adhkarLangItems, setAdhkarLangItems] = useState<RifqAdhkarItem[] | null>(null);
+  const [loadingAdhkarLang, setLoadingAdhkarLang] = useState(false);
+  const [islamicBundle, setIslamicBundle] = useState<IslamicLibraryBundle | null>(null);
+  const [loadingLibrary, setLoadingLibrary] = useState(true);
+  const [refreshingLibrary, setRefreshingLibrary] = useState(false);
+  const [librarySyncMs, setLibrarySyncMs] = useState(0);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [heading, setHeading] = useState<number>(0);
   const [compassActive, setCompassActive] = useState(false);
@@ -139,9 +163,8 @@ export const WorshipView: React.FC<WorshipViewProps> = ({
     readUserScoped<Record<string, number>>(uid, 'adhkar_counts', {})
   );
   const [tasbihState, setTasbihState] = useState<TasbihPersisted>(() =>
-    readUserScoped<TasbihPersisted>(uid, 'tasbih_state', { count: 0, goal: 33, phraseIdx: 0 })
+    readUserScoped<TasbihPersisted>(uid, 'tasbih_state', { count: 0, cycleCount: 0, goal: 33, phraseIdx: 0 })
   );
-  const [beadPulse, setBeadPulse] = useState(false);
 
   const [osNotifEnabled, setOsNotifEnabled] = useState(() => isOsPrayerBoardEnabled());
   const [prepReminderOn, setPrepReminderOn] = useState(() => isPrePrayerReminderEnabled());
@@ -164,6 +187,8 @@ export const WorshipView: React.FC<WorshipViewProps> = ({
   const [prepAccordionOpen, setPrepAccordionOpen] = useState(false);
   const [adhanAccordionOpen, setAdhanAccordionOpen] = useState(false);
   const [soundModeTick, setSoundModeTick] = useState(0);
+  const [lockPreviewOpen, setLockPreviewOpen] = useState(false);
+  const [lockPreviewTab, setLockPreviewTab] = useState<LockScreenPreviewTab>('lockscreen');
 
   useEffect(() => {
     const onSoundChanged = () => setSoundModeTick((n) => n + 1);
@@ -181,10 +206,72 @@ export const WorshipView: React.FC<WorshipViewProps> = ({
   useEffect(() => {
     if (initialAdhkarTab) {
       setActiveSection('adhkar');
+      setAdhkarKindFilter('all');
       setAdhkarTab(initialAdhkarTab);
       onClearInitialAdhkarTab?.();
     }
   }, [initialAdhkarTab, onClearInitialAdhkarTab]);
+
+  useEffect(() => {
+    let mounted = true;
+    loadIslamicLibrary()
+      .then((data) => {
+        if (mounted) setIslamicBundle(data);
+      })
+      .finally(() => {
+        if (mounted) setLoadingLibrary(false);
+      });
+    getIslamicLibraryLastSync().then((ms) => {
+      if (mounted) setLibrarySyncMs(ms);
+    });
+    const onUpdated = (e: Event) => {
+      const next = (e as CustomEvent<IslamicLibraryBundle>).detail;
+      if (mounted && next) {
+        setIslamicBundle(next);
+        setLibrarySyncMs(Date.now());
+      }
+    };
+    window.addEventListener(ISLAMIC_LIBRARY_UPDATED_EVENT, onUpdated);
+    return () => {
+      mounted = false;
+      window.removeEventListener(ISLAMIC_LIBRARY_UPDATED_EVENT, onUpdated);
+    };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (adhkarLang === 'ar' && islamicBundle?.adhkarAr.length) {
+      setAdhkarLangItems(islamicBundle.adhkarAr);
+      return;
+    }
+    if (adhkarLang === 'en' && islamicBundle?.adhkarEn.length) {
+      setAdhkarLangItems(islamicBundle.adhkarEn);
+      return;
+    }
+    setLoadingAdhkarLang(true);
+    getAdhkarItemsByLang(adhkarLang)
+      .then((items) => {
+        if (!cancelled) setAdhkarLangItems(items);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingAdhkarLang(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [adhkarLang, islamicBundle]);
+
+  const handleRefreshLibraryNow = async () => {
+    if (refreshingLibrary) return;
+    setRefreshingLibrary(true);
+    try {
+      const res = await refreshIslamicLibraryFromApi();
+      setIslamicBundle(res.bundle);
+      if (res.ok) setLibrarySyncMs(Date.now());
+    } finally {
+      setRefreshingLibrary(false);
+    }
+  };
 
   useEffect(() => {
     const onOrientation = (e: DeviceOrientationEvent) => {
@@ -383,13 +470,22 @@ export const WorshipView: React.FC<WorshipViewProps> = ({
     }
   };
 
-  const handleTasbihTap = () => {
-    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
-      navigator.vibrate(14);
-    }
-    setBeadPulse(true);
-    window.setTimeout(() => setBeadPulse(false), 140);
-    setTasbihState((prev) => ({ ...prev, count: prev.count + 1 }));
+  const resolvedCycleCount =
+    typeof tasbihState.cycleCount === 'number'
+      ? Math.min(tasbihState.goal, Math.max(0, tasbihState.cycleCount))
+      : tasbihState.count % tasbihState.goal;
+
+  const handleTasbihAdvance = () => {
+    setTasbihState((prev) => {
+      const currentCycle =
+        typeof prev.cycleCount === 'number' ? prev.cycleCount : prev.count % prev.goal;
+      const nextCycle = currentCycle >= prev.goal ? 1 : currentCycle + 1;
+      return {
+        ...prev,
+        count: prev.count + 1,
+        cycleCount: nextCycle,
+      };
+    });
   };
 
   const formatTime = (date: Date) =>
@@ -420,13 +516,55 @@ export const WorshipView: React.FC<WorshipViewProps> = ({
     { key: 'isha', label: lang === 'ar' ? 'العشاء' : 'Isha', time: schedule.isha },
   ];
 
-  const visibleAdhkar = ADHKAR_LIST.filter((a) => a.category === adhkarTab);
-  const completedAdhkarCount = visibleAdhkar.filter((a) => (counts[a.id] || 0) >= a.targetCount).length;
+  const adhkarCategories = useMemo(() => {
+    const all = islamicBundle?.adhkarCategories || [];
+    if (adhkarKindFilter === 'all') return all;
+    return all.filter((c) => c.kind === adhkarKindFilter);
+  }, [islamicBundle?.adhkarCategories, adhkarKindFilter]);
 
-  const currentPhrase = TASBIH_PHRASES[tasbihState.phraseIdx] || TASBIH_PHRASES[0];
-  const tasbihCycleCount = tasbihState.count % tasbihState.goal;
-  const tasbihRounds = Math.floor(tasbihState.count / tasbihState.goal);
-  const activeBeads = Math.round(((tasbihCycleCount === 0 && tasbihState.count > 0 ? tasbihState.goal : tasbihCycleCount) / tasbihState.goal) * 33);
+  const activeCategoryMeta = useMemo(
+    () => (islamicBundle?.adhkarCategories || []).find((c) => c.id === adhkarTab) || null,
+    [islamicBundle?.adhkarCategories, adhkarTab]
+  );
+
+  const visibleAdhkar = useMemo(() => {
+    const sourceItems: {
+      id: string;
+      arabic: string;
+      translation: string;
+      reference: string;
+      targetCount: number;
+      source?: string;
+    }[] =
+      adhkarLangItems && adhkarLangItems.length > 0
+        ? adhkarLangItems
+            .filter((item) => (adhkarQuery.trim() ? true : item.categoryId === adhkarTab))
+            .map((item) => ({
+              id: item.id,
+              arabic: item.textAr,
+              translation: item.translation,
+              reference: item.source || item.reference,
+              targetCount: Math.max(1, item.repeatCount || 1),
+              source: item.reference,
+            }))
+        : ADHKAR_LIST.filter((a) => (adhkarTab === 'morning' || adhkarTab === 'evening' || adhkarTab === 'ruqyah' ? a.category === adhkarTab : a.category === 'morning')).map((a) => ({
+            id: a.id,
+            arabic: a.arabic,
+            translation: a.translation,
+            reference: a.reference,
+            targetCount: a.targetCount,
+          }));
+
+    const q = stripArabicDiacritics(adhkarQuery || '').toLowerCase().trim();
+    if (!q) return sourceItems;
+    return sourceItems.filter((item) =>
+      stripArabicDiacritics(`${item.arabic} ${item.translation} ${item.reference}`)
+        .toLowerCase()
+        .includes(q)
+    );
+  }, [adhkarLangItems, adhkarTab, adhkarQuery]);
+
+  const completedAdhkarCount = visibleAdhkar.filter((a) => (counts[a.id] || 0) >= a.targetCount).length;
 
   const qiblaRelative = (schedule.qiblaBearing - heading + 360) % 360;
   const adhkarPct =
@@ -477,7 +615,7 @@ export const WorshipView: React.FC<WorshipViewProps> = ({
 
         <nav
           aria-label={lang === 'ar' ? 'أقسام العبادات' : 'Worship Sections'}
-          className="grid grid-cols-4 gap-1.5 p-1.5 rounded-full bg-white/80 dark:bg-[#1C1B1C]/82 backdrop-blur-xl border border-white/90 dark:border-white/12 shadow-[0_12px_30px_-10px_rgba(108,21,48,0.1)]"
+          className="flex items-center gap-1.5 overflow-x-auto sm:grid sm:grid-cols-5 p-1.5 rounded-full bg-white/80 dark:bg-[#1C1B1C]/82 backdrop-blur-xl border border-white/90 dark:border-white/12 shadow-[0_12px_30px_-10px_rgba(108,21,48,0.1)]"
         >
           {(
             [
@@ -485,6 +623,7 @@ export const WorshipView: React.FC<WorshipViewProps> = ({
               { id: 'adhkar', targetKey: 'adhkar', label: lang === 'ar' ? 'الأذكار' : 'Adhkar' },
               { id: 'tasbih', targetKey: 'tasbih', label: lang === 'ar' ? 'المسبحة' : 'Tasbih' },
               { id: 'qibla', targetKey: 'qibla', label: lang === 'ar' ? 'القبلة' : 'Qibla' },
+              { id: 'knowledge', targetKey: 'tafsir', label: lang === 'ar' ? 'الموسوعة' : 'Library' },
             ] as const
           ).map((tab) => {
             const active = activeSection === tab.id;
@@ -499,18 +638,22 @@ export const WorshipView: React.FC<WorshipViewProps> = ({
                 key={tab.id}
                 type="button"
                 onClick={() => setActiveSection(tab.id)}
-                className={`min-h-[42px] px-2 py-2 rounded-full text-xs font-bold flex items-center justify-center gap-1.5 transition-all whitespace-nowrap ${
+                className={`min-h-[42px] px-3 sm:px-2 py-2 rounded-full text-xs font-bold flex items-center justify-center gap-1.5 transition-all whitespace-nowrap shrink-0 ${
                   active
                     ? 'bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29] shadow-[0_8px_18px_-6px_rgba(108,21,48,0.38)]'
                     : 'text-[#554245] dark:text-[#DBC0C3] hover:bg-[#F8DCDF]/45 dark:hover:bg-white/6'
                 }`}
               >
-                {!slot.hidden && (
-                  <CrystalSlotIcon
-                    iconKey={tab.id === 'prayer' ? 'worship' : tab.targetKey}
-                    filled={active}
-                    className="text-[17px]"
-                  />
+                {tab.id === 'knowledge' ? (
+                  <BookOpen className="w-4 h-4 shrink-0" />
+                ) : (
+                  !slot.hidden && (
+                    <CrystalSlotIcon
+                      iconKey={tab.id === 'prayer' ? 'worship' : tab.targetKey}
+                      filled={active}
+                      className="text-[17px]"
+                    />
+                  )
                 )}
                 <span className="truncate">{tab.label}</span>
               </button>
@@ -844,6 +987,25 @@ export const WorshipView: React.FC<WorshipViewProps> = ({
                     );
                   })}
                 </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#DBC0C3]/35 dark:border-white/10">
+                  <p className="text-[11px] text-[#554245] dark:text-[#DBC0C3]">
+                    {lang === 'ar'
+                      ? 'عرض الصلوات الخمس والعداد التنازلي مباشرة على شاشة القفل'
+                      : 'Show all 5 prayers and live countdown on your lock screen'}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLockPreviewTab('lockscreen');
+                      setLockPreviewOpen(true);
+                    }}
+                    className="min-h-[38px] px-3.5 rounded-full bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/70 dark:border-white/12 text-[11px] font-bold text-[#6C1530] dark:text-[#FFB2BF] inline-flex items-center gap-1.5 hover:bg-[#F8DCDF]/55 dark:hover:bg-white/10 transition-colors"
+                  >
+                    <Lock className="w-3.5 h-3.5" />
+                    <span>{lang === 'ar' ? 'معاينة شاشة القفل' : 'Lock Screen Preview'}</span>
+                  </button>
+                </div>
               </div>
             )}
           </section>
@@ -1071,10 +1233,21 @@ export const WorshipView: React.FC<WorshipViewProps> = ({
                       <button
                         type="button"
                         onClick={() => void testNativeAdhanOverlayScreen(lang)}
-                        className="min-h-[34px] px-3.5 rounded-full bg-[#AEEEEB]/70 dark:bg-[#00504E]/65 border border-[#276866]/25 dark:border-[#93D2CF]/30 text-[11px] font-bold text-[#2E6E6C] dark:text-[#93D2CF] hover:opacity-90 transition-all inline-flex items-center gap-1.5"
+                        className="min-h-[36px] px-3.5 rounded-full bg-[#AEEEEB]/70 dark:bg-[#00504E]/65 border border-[#276866]/25 dark:border-[#93D2CF]/30 text-[11px] font-bold text-[#2E6E6C] dark:text-[#93D2CF] hover:opacity-90 transition-all inline-flex items-center gap-1.5"
                       >
                         <Layers className="w-3.5 h-3.5" />
                         <span>{lang === 'ar' ? 'تجربة شاشة الأذان' : 'Test Adhan Overlay'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setLockPreviewTab('overlay');
+                          setLockPreviewOpen(true);
+                        }}
+                        className="min-h-[36px] px-3.5 rounded-full bg-white/90 dark:bg-[#141314] border border-[#DBC0C3]/70 dark:border-white/12 text-[11px] font-bold text-[#6C1530] dark:text-[#FFB2BF] inline-flex items-center gap-1.5 hover:border-[#6C1530] transition-colors"
+                      >
+                        <Lock className="w-3.5 h-3.5" />
+                        <span>{lang === 'ar' ? 'معاينة التصميم' : 'Preview Design'}</span>
                       </button>
                       {overlayPerm.granted && overlayPerm.canUseFullScreenIntent && (
                         <span className="text-[11px] font-semibold text-[#276866] dark:text-[#93D2CF]">
@@ -1207,136 +1380,34 @@ export const WorshipView: React.FC<WorshipViewProps> = ({
         </div>
       )}
 
-      {/* 3. Digital Tasbih Tab */}
+      {/* 3. Circular 3D Bead Ring Tasbih Tab */}
       {activeSection === 'tasbih' && (
-        <section className="rounded-[28px] bg-white/85 dark:bg-[#1C1B1C]/86 backdrop-blur-xl border border-white/90 dark:border-white/12 shadow-[0_20px_50px_-12px_rgba(108,21,48,0.12)] dark:shadow-[0_20px_50px_-12px_rgba(0,0,0,0.5)] p-5 sm:p-6 flex flex-col justify-between gap-5 max-w-2xl mx-auto">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <span className="w-10 h-10 rounded-2xl bg-[#F8DCDF]/80 dark:bg-[#8A2D46]/45 flex items-center justify-center">
-                <Sparkles className="w-5 h-5 text-[#6C1530] dark:text-[#FFB2BF]" />
-              </span>
-              <div>
-                <h2 className="text-lg font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">
-                  {lang === 'ar' ? 'المسبحة الإلكترونية' : 'Digital Tasbih'}
-                </h2>
-                <p className="text-xs text-[#554245] dark:text-[#DBC0C3] tabular-nums">
-                  {lang === 'ar' ? 'الدورات' : 'Rounds'}: {formatNumber(tasbihRounds, lang)} ·{' '}
-                  {lang === 'ar' ? 'الإجمالي' : 'Total'}: {formatNumber(tasbihState.count, lang)}
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <div className="flex p-1 rounded-full bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/50 dark:border-white/10">
-                {([33, 100] as const).map((goal) => (
-                  <button
-                    key={goal}
-                    type="button"
-                    onClick={() => setTasbihState((p) => ({ ...p, goal }))}
-                    className={`px-3 py-1 rounded-full text-xs font-bold tabular-nums transition-colors ${
-                      tasbihState.goal === goal
-                        ? 'bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29]'
-                        : 'text-[#554245] dark:text-[#DBC0C3]'
-                    }`}
-                  >
-                    {formatNumber(goal, lang)}
-                  </button>
-                ))}
-              </div>
-              <button
-                type="button"
-                aria-label="Reset Tasbih"
-                onClick={() => setTasbihState((p) => ({ ...p, count: 0 }))}
-                className="w-9 h-9 rounded-full bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/60 dark:border-white/12 flex items-center justify-center text-[#554245] dark:text-[#DBC0C3] hover:text-[#6C1530] dark:hover:text-[#FFB2BF] transition-colors"
-              >
-                <RotateCcw className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
-
-          {/* Tactile Bead Ring + Center Crystal Counter */}
-          <div className="flex flex-col items-center justify-center py-1">
-            <div className="relative w-64 h-64 flex items-center justify-center">
-              <svg viewBox="0 0 260 260" className="w-full h-full pointer-events-none" aria-hidden="true">
-                <defs>
-                  <radialGradient id="beadCrystalTeal" cx="35%" cy="30%" r="70%">
-                    <stop offset="0%" stopColor="#AEEEEB" />
-                    <stop offset="55%" stopColor="#276866" />
-                    <stop offset="100%" stopColor="#003736" />
-                  </radialGradient>
-                  <radialGradient id="beadCrystalPlum" cx="35%" cy="30%" r="70%">
-                    <stop offset="0%" stopColor="#FFB2BF" />
-                    <stop offset="65%" stopColor="#6C1530" />
-                    <stop offset="100%" stopColor="#460B1E" />
-                  </radialGradient>
-                </defs>
-
-                {/* String track behind beads */}
-                <circle cx="130" cy="130" r="108" fill="none" stroke="#887275" strokeOpacity="0.3" strokeWidth="2.5" />
-
-                {/* 33 Interactive-Look Beads arranged evenly around ring */}
-                {Array.from({ length: 33 }).map((_, idx) => {
-                  const angle = ((idx / 33) * 360 - 90) * (Math.PI / 180);
-                  const bx = 130 + 108 * Math.cos(angle);
-                  const by = 130 + 108 * Math.sin(angle);
-                  const lit = idx < activeBeads;
-                  const isDivider = idx % 11 === 0;
-                  return (
-                    <circle
-                      key={idx}
-                      cx={bx}
-                      cy={by}
-                      r={isDivider ? 6.5 : 4.8}
-                      fill={lit ? (isDivider ? 'url(#beadCrystalTeal)' : 'url(#beadCrystalPlum)') : '#DBC0C3'}
-                      fillOpacity={lit ? 1 : 0.48}
-                      stroke={lit ? '#FDF8F9' : 'transparent'}
-                      strokeWidth={lit ? 1.2 : 0}
-                    />
-                  );
-                })}
-              </svg>
-
-              <button
-                type="button"
-                onClick={handleTasbihTap}
-                className={`absolute w-40 h-40 rounded-full bg-[#6C1530] dark:bg-[#8A2D46] text-white border-2 border-[#FFA8B9]/65 shadow-[0_18px_40px_-10px_rgba(108,21,48,0.45)] flex flex-col items-center justify-center gap-1 transition-transform ${
-                  beadPulse ? 'scale-95' : 'hover:scale-[1.02] active:scale-95'
-                }`}
-              >
-                <span className="font-quran text-base sm:text-lg text-[#FFA8B9] px-3 text-center leading-tight line-clamp-2">
-                  {currentPhrase.ar}
-                </span>
-                <span className="text-4xl font-extrabold font-mono tabular-nums tracking-tight">
-                  {formatNumber(tasbihCycleCount, lang)}
-                </span>
-                <span className="text-[11px] text-white/80 tabular-nums">
-                  {lang === 'ar' ? `من ${formatNumber(tasbihState.goal, lang)} · اضغط للتسبيح` : `of ${tasbihState.goal} · Tap`}
-                </span>
-              </button>
-            </div>
-          </div>
-
-          {/* Dhikr Phrase Selector Grid */}
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-            {TASBIH_PHRASES.map((p, idx) => (
-              <button
-                key={p.id}
-                type="button"
-                onClick={() => setTasbihState((prev) => ({ ...prev, phraseIdx: idx }))}
-                className={`min-h-[42px] px-3 py-2 rounded-2xl border text-xs font-bold transition-all text-center ${
-                  tasbihState.phraseIdx === idx
-                    ? 'bg-[#6C1530] dark:bg-[#FFB2BF] border-[#6C1530] dark:border-[#FFB2BF] text-white dark:text-[#620C29] shadow-xs'
-                    : 'bg-[#F7F2F3]/85 dark:bg-[#201F20]/88 border-[#DBC0C3]/45 dark:border-white/10 text-[#1C1B1C] dark:text-[#E6E1E2] hover:border-[#6C1530]/40'
-                }`}
-              >
-                {lang === 'ar' ? p.ar : p.en}
-              </button>
-            ))}
-          </div>
-        </section>
+        <CircularTasbih
+          lang={lang}
+          cycleCount={resolvedCycleCount}
+          totalCount={tasbihState.count}
+          goal={tasbihState.goal}
+          phraseIdx={tasbihState.phraseIdx}
+          onAdvanceBead={handleTasbihAdvance}
+          onResetCycle={() => setTasbihState((prev) => ({ ...prev, cycleCount: 0 }))}
+          onResetTotal={() => setTasbihState((prev) => ({ ...prev, count: 0, cycleCount: 0 }))}
+          onChangeGoal={(goal) =>
+            setTasbihState((prev) => ({
+              ...prev,
+              goal,
+              cycleCount:
+                (typeof prev.cycleCount === 'number' ? prev.cycleCount : prev.count % prev.goal) > goal
+                  ? 0
+                  : typeof prev.cycleCount === 'number'
+                  ? prev.cycleCount
+                  : prev.count % prev.goal,
+            }))
+          }
+          onSelectPhrase={(phraseIdx) => setTasbihState((prev) => ({ ...prev, phraseIdx }))}
+        />
       )}
 
-      {/* 2. Daily Adhkar & Ruqyah Tab */}
+      {/* 2. Expanded Daily Adhkar & Hisn al-Muslim Tab (34 Categories · 9 Languages · Saved Offline) */}
       {activeSection === 'adhkar' && (
         <section
           id="adhkar-section"
@@ -1344,49 +1415,37 @@ export const WorshipView: React.FC<WorshipViewProps> = ({
         >
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h2 className="text-lg font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">{copy.adhkar}</h2>
+              <h2 className="text-lg font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">
+                {activeCategoryMeta
+                  ? lang === 'ar'
+                    ? activeCategoryMeta.nameAr
+                    : activeCategoryMeta.nameEn
+                  : copy.adhkar}
+              </h2>
               <p className="text-xs text-[#554245] dark:text-[#DBC0C3] tabular-nums">
+                {activeCategoryMeta
+                  ? `${lang === 'ar' ? activeCategoryMeta.descriptionAr : activeCategoryMeta.descriptionEn} · `
+                  : ''}
                 {lang === 'ar'
-                  ? `أُنجز ${formatNumber(completedAdhkarCount, lang)} من أصل ${formatNumber(visibleAdhkar.length, lang)}`
+                  ? `أُنجز ${formatNumber(completedAdhkarCount, lang)} من ${formatNumber(visibleAdhkar.length, lang)}`
                   : `Completed ${completedAdhkarCount} of ${visibleAdhkar.length}`}
               </p>
             </div>
+
             <div className="flex flex-wrap items-center gap-2">
-              <div className="flex p-1 rounded-full bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/45 dark:border-white/10">
-                <button
-                  type="button"
-                  onClick={() => setAdhkarTab('morning')}
-                  className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition-colors whitespace-nowrap ${
-                    adhkarTab === 'morning'
-                      ? 'bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29]'
-                      : 'text-[#554245] dark:text-[#DBC0C3]'
-                  }`}
-                >
-                  {copy.morningAdhkar}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setAdhkarTab('evening')}
-                  className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition-colors whitespace-nowrap ${
-                    adhkarTab === 'evening'
-                      ? 'bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29]'
-                      : 'text-[#554245] dark:text-[#DBC0C3]'
-                  }`}
-                >
-                  {copy.eveningAdhkar}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setAdhkarTab('ruqyah')}
-                  className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition-colors whitespace-nowrap ${
-                    adhkarTab === 'ruqyah'
-                      ? 'bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29]'
-                      : 'text-[#554245] dark:text-[#DBC0C3]'
-                  }`}
-                >
-                  {lang === 'ar' ? 'الرقية الشرعية' : 'Ruqyah'}
-                </button>
-              </div>
+              <select
+                value={adhkarLang}
+                aria-label={lang === 'ar' ? 'لغة الترجمة للأذكار' : 'Adhkar translation language'}
+                onChange={(e) => setAdhkarLang(e.target.value as RifqAdhkarLangCode)}
+                className="min-h-[40px] px-3 rounded-full bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/60 dark:border-white/12 text-xs font-bold text-[#1C1B1C] dark:text-[#E6E1E2]"
+              >
+                {ADHKAR_LANGUAGE_OPTIONS.map((opt) => (
+                  <option key={opt.code} value={opt.code}>
+                    {lang === 'ar' ? opt.labelAr : opt.labelEn}
+                  </option>
+                ))}
+              </select>
+
               <button
                 type="button"
                 aria-label="Reset counters"
@@ -1398,10 +1457,86 @@ export const WorshipView: React.FC<WorshipViewProps> = ({
             </div>
           </div>
 
+          {/* Search & Kind Groups */}
+          <div className="flex flex-col sm:flex-row gap-2.5">
+            <div className="relative flex-1">
+              <Search className="w-4 h-4 text-[#887275] absolute start-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="search"
+                value={adhkarQuery}
+                onChange={(e) => setAdhkarQuery(e.target.value)}
+                placeholder={lang === 'ar' ? 'ابحث في جميع الأذكار والأدعية...' : 'Search across all adhkar & duas...'}
+                className="w-full min-h-[42px] ps-10 pe-4 rounded-2xl bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/55 dark:border-white/12 text-xs sm:text-sm text-[#1C1B1C] dark:text-[#E6E1E2] placeholder:text-[#887275] focus:outline-none focus:border-[#6C1530]"
+              />
+            </div>
+
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+              {(
+                [
+                  { id: 'all', label: lang === 'ar' ? `الكل (${formatNumber(islamicBundle?.adhkarCategories.length || 34, lang)})` : 'All' },
+                  { id: 'hisn', label: lang === 'ar' ? 'حصن المسلم' : 'Hisn al-Muslim' },
+                  { id: 'dua_group', label: lang === 'ar' ? 'الأدعية' : 'Duas' },
+                  { id: 'outside_hisn', label: lang === 'ar' ? 'الرقية والفرج' : 'Ruqyah & Relief' },
+                  { id: 'hadith', label: lang === 'ar' ? 'جوامع الكلم' : 'Hadith' },
+                  { id: 'guidance_group', label: lang === 'ar' ? 'آداب وسنن' : 'Etiquette' },
+                ] as const
+              ).map((k) => (
+                <button
+                  key={k.id}
+                  type="button"
+                  onClick={() => {
+                    setAdhkarKindFilter(k.id);
+                    if (k.id !== 'all') {
+                      const first = (islamicBundle?.adhkarCategories || []).find((c) => c.kind === k.id);
+                      if (first) setAdhkarTab(first.id);
+                    }
+                  }}
+                  className={`min-h-[40px] px-3 py-1.5 rounded-full text-xs font-bold whitespace-nowrap shrink-0 transition-colors ${
+                    adhkarKindFilter === k.id
+                      ? 'bg-[#276866] dark:bg-[#93D2CF] text-white dark:text-[#003736]'
+                      : 'bg-[#F7F2F3] dark:bg-[#201F20] text-[#554245] dark:text-[#DBC0C3]'
+                  }`}
+                >
+                  {k.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* 34 Categories Horizontal Scroll Picker */}
+          {!adhkarQuery.trim() && (
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+              {(adhkarCategories.length > 0
+                ? adhkarCategories
+                : [
+                    { id: 'morning', nameAr: 'أذكار الصباح', nameEn: 'Morning' },
+                    { id: 'evening', nameAr: 'أذكار المساء', nameEn: 'Evening' },
+                    { id: 'ruqyah', nameAr: 'الرقية الشرعية', nameEn: 'Ruqyah' },
+                  ]
+              ).map((cat) => {
+                const active = adhkarTab === cat.id;
+                return (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    onClick={() => setAdhkarTab(cat.id)}
+                    className={`min-h-[40px] px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap shrink-0 transition-colors ${
+                      active
+                        ? 'bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29]'
+                        : 'bg-[#F7F2F3] dark:bg-[#201F20] text-[#554245] dark:text-[#DBC0C3] hover:text-[#1C1B1C] dark:hover:text-[#E6E1E2]'
+                    }`}
+                  >
+                    {lang === 'ar' ? cat.nameAr : cat.nameEn}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
           {/* Overall Adhkar Completion Progress Bar */}
           <div className="space-y-1.5">
             <div className="flex items-center justify-between text-[11px] font-semibold text-[#554245] dark:text-[#DBC0C3] tabular-nums">
-              <span>{lang === 'ar' ? 'نسبة الإنجاز اليومي' : 'Daily Completion'}</span>
+              <span>{lang === 'ar' ? 'نسبة الإنجاز في هذا القسم' : 'Section Completion'}</span>
               <span className="text-[#6C1530] dark:text-[#FFB2BF] font-bold">
                 {formatNumber(adhkarPct, lang)}%
               </span>
@@ -1414,12 +1549,20 @@ export const WorshipView: React.FC<WorshipViewProps> = ({
             />
           </div>
 
+          {loadingAdhkarLang && (
+            <p className="text-xs font-semibold text-[#554245] dark:text-[#DBC0C3] flex items-center gap-2">
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              <span>{lang === 'ar' ? 'جارٍ تحميل اللغة وحفظها محلياً...' : 'Caching selected language offline...'}</span>
+            </p>
+          )}
+
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
             {visibleAdhkar.map((item) => {
               const current = counts[item.id] || 0;
               const completed = current >= item.targetCount;
               const ratio = Math.min(1, current / item.targetCount);
               const circumference = 2 * Math.PI * 14;
+              const showTranslation = adhkarLang !== 'ar' && item.translation && item.translation !== item.arabic;
               return (
                 <button
                   key={item.id}
@@ -1443,13 +1586,17 @@ export const WorshipView: React.FC<WorshipViewProps> = ({
                     <p className="font-quran text-xl sm:text-2xl leading-[1.95] text-[#1C1B1C] dark:text-[#E6E1E2]">
                       {item.arabic}
                     </p>
-                    {lang === 'en' && (
-                      <p className="text-xs text-[#554245] dark:text-[#DBC0C3]">{item.translation}</p>
+                    {showTranslation && (
+                      <p className="text-xs leading-relaxed text-[#554245] dark:text-[#DBC0C3]">
+                        {item.translation}
+                      </p>
                     )}
                   </div>
-                  <div className="flex items-center justify-between text-xs pt-2.5 border-t border-[#DBC0C3]/35 dark:border-white/10 w-full">
-                    <span className="text-[#554245] dark:text-[#DBC0C3] font-semibold">{item.reference}</span>
-                    <div className="flex items-center gap-2">
+                  <div className="flex items-center justify-between gap-2 text-xs pt-2.5 border-t border-[#DBC0C3]/35 dark:border-white/10 w-full">
+                    <span className="text-[#554245] dark:text-[#DBC0C3] font-semibold truncate">
+                      {item.reference}
+                    </span>
+                    <div className="flex items-center gap-2 shrink-0">
                       <span
                         className={`font-bold tabular-nums ${
                           completed
@@ -1487,6 +1634,19 @@ export const WorshipView: React.FC<WorshipViewProps> = ({
             })}
           </div>
         </section>
+      )}
+
+      {/* 5. Islamic Knowledge, 99 Names, Hadiths, Worship Guides & Why Encyclopedia */}
+      {activeSection === 'knowledge' && (
+        <IslamicLibrarySection
+          lang={lang}
+          bundle={islamicBundle}
+          loading={loadingLibrary}
+          refreshing={refreshingLibrary}
+          lastSyncMs={librarySyncMs}
+          onRefreshNow={() => void handleRefreshLibraryNow()}
+          onOpenSurahAyah={onOpenSurahAyah}
+        />
       )}
 
       {/* 4. Qibla Compass Tab */}
@@ -1648,6 +1808,13 @@ export const WorshipView: React.FC<WorshipViewProps> = ({
           </div>
         </section>
       )}
+
+      <LockScreenPreviewModal
+        open={lockPreviewOpen}
+        initialTab={lockPreviewTab}
+        lang={lang}
+        onClose={() => setLockPreviewOpen(false)}
+      />
     </div>
   );
 };

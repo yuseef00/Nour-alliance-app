@@ -946,6 +946,37 @@
         "updatedBy",
         "updatedAt"
       ]
+    },
+    "OfficialPlatformsConfig": {
+      "title": "OfficialPlatformsConfig",
+      "description": "Publicly readable official social and messaging platform URLs for Nour, editable exclusively by verified Admin.",
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "facebookUrl": { "type": "string", "maxLength": 500, "pattern": "^(|https://.*)$" },
+        "telegramUrl": { "type": "string", "maxLength": 500, "pattern": "^(|https://.*)$" },
+        "instagramUrl": { "type": "string", "maxLength": 500, "pattern": "^(|https://.*)$" },
+        "tiktokUrl": { "type": "string", "maxLength": 500, "pattern": "^(|https://.*)$" },
+        "whatsappUrl": { "type": "string", "maxLength": 500, "pattern": "^(|https://.*)$" },
+        "chachatUrl": { "type": "string", "maxLength": 500, "pattern": "^(|https://.*)$" },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "enabled",
+        "facebookUrl",
+        "telegramUrl",
+        "instagramUrl",
+        "tiktokUrl",
+        "whatsappUrl",
+        "chachatUrl",
+        "updatedBy",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -971,7 +1002,7 @@
     },
     "/appConfig/{configId}": {
       "schema": { "$ref": "#/entities/AppAppearance" },
-      "description": "Publicly readable app configuration documents (appearance, navIcons, appUpdate, appDownload, prayerConfig, and aiConfig), editable only by verified Admin."
+      "description": "Publicly readable app configuration documents (appearance, navIcons, appUpdate, appDownload, prayerConfig, aiConfig, and officialPlatforms), editable only by verified Admin."
     },
     "/appReleases/{releaseId}": {
       "schema": { "$ref": "#/entities/AppReleaseRecord" },

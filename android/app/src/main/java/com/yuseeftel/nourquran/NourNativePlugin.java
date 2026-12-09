@@ -20,7 +20,10 @@ import android.hardware.SensorManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
+import android.os.SystemClock;
 import android.provider.Settings;
+import android.view.View;
+import android.widget.RemoteViews;
 
 import androidx.core.app.NotificationCompat;
 import androidx.core.content.ContextCompat;
@@ -215,6 +218,33 @@ public class NourNativePlugin extends Plugin implements SensorEventListener {
         String stopAthanLabel = call.getString("stopAthanLabel", "إيقاف الأذان");
         boolean showStopAthan = Boolean.TRUE.equals(call.getBoolean("showStopAthan", false));
 
+        String headerTitle = call.getString("headerTitle", "نور • مواقيت الصلاة");
+        String badgeLabel = call.getString("badgeLabel", "تحديث تلقائي • دون بطارية");
+        String city = call.getString("city", subText != null ? subText.replace("📍", "").trim() : "مكة المكرمة");
+        String nextTitleLabel = call.getString("nextTitleLabel", "الصلاة القادمة");
+        String nextLabel = call.getString("nextLabel", "العصر");
+        String nextTimeStr = call.getString("nextTimeStr", "--:--");
+        String nextPrayerKey = call.getString("nextPrayerKey", "asr");
+        String remainingLabel = call.getString("remainingLabel", "الوقت المتبقي");
+        String nowBadgeText = call.getString("nowBadgeText", "الآن");
+        boolean isPrayerNow = Boolean.TRUE.equals(call.getBoolean("isPrayerNow", false));
+
+        Number triggerObj = call.getDouble("nextTriggerMs", 0.0);
+        long nextTriggerMs = triggerObj != null ? triggerObj.longValue() : 0L;
+        Integer progressObj = call.getInt("progressPercent", 50);
+        int progressPercent = progressObj != null ? Math.max(0, Math.min(100, progressObj)) : 50;
+
+        String fajrLabel = call.getString("fajrLabel", "الفجر");
+        String fajrTime = call.getString("fajrTime", "--:--");
+        String dhuhrLabel = call.getString("dhuhrLabel", "الظهر");
+        String dhuhrTime = call.getString("dhuhrTime", "--:--");
+        String asrLabel = call.getString("asrLabel", "العصر");
+        String asrTime = call.getString("asrTime", "--:--");
+        String maghribLabel = call.getString("maghribLabel", "المغرب");
+        String maghribTime = call.getString("maghribTime", "--:--");
+        String ishaLabel = call.getString("ishaLabel", "العشاء");
+        String ishaTime = call.getString("ishaTime", "--:--");
+
         Context ctx = getContext();
         NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm == null) {
@@ -230,11 +260,14 @@ public class NourNativePlugin extends Plugin implements SensorEventListener {
                     "شريط مواقيت الصلاة المثبت",
                     NotificationManager.IMPORTANCE_LOW
                 );
-                channel.setDescription("عرض الصلاة القادمة ومواقيت اليوم مع شعار نور في شريط الإشعارات");
+                channel.setDescription("عرض الصلاة القادمة ومواقيت اليوم على شاشة القفل وفي شريط الإشعارات");
                 channel.setShowBadge(false);
                 channel.setSound(null, null);
                 channel.enableVibration(false);
+                channel.setLockscreenVisibility(android.app.Notification.VISIBILITY_PUBLIC);
                 nm.createNotificationChannel(channel);
+            } else {
+                existing.setLockscreenVisibility(android.app.Notification.VISIBILITY_PUBLIC);
             }
         }
 
@@ -265,17 +298,102 @@ public class NourNativePlugin extends Plugin implements SensorEventListener {
             PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
         );
 
-        NotificationCompat.BigTextStyle bigStyle = new NotificationCompat.BigTextStyle()
-            .setBigContentTitle(title)
-            .bigText(body)
-            .setSummaryText(summaryText);
+        long remainingMs = nextTriggerMs > 0L ? Math.max(0L, nextTriggerMs - System.currentTimeMillis()) : 0L;
+        boolean useCountdown = !isPrayerNow && remainingMs > 1000L;
+        long chronometerBase = SystemClock.elapsedRealtime() + remainingMs;
+
+        String pkg = ctx.getPackageName();
+        RemoteViews collapsedViews = new RemoteViews(pkg, R.layout.notification_prayer_lockscreen_collapsed);
+        collapsedViews.setTextViewText(
+            R.id.lock_collapsed_title,
+            isPrayerNow
+                ? (nextTitleLabel + ": " + nextLabel)
+                : (nextTitleLabel + ": " + nextLabel + " • " + nextTimeStr)
+        );
+        collapsedViews.setTextViewText(R.id.lock_collapsed_subtitle, headerTitle + " • " + city);
+        if (useCountdown) {
+            collapsedViews.setViewVisibility(R.id.lock_collapsed_chronometer, View.VISIBLE);
+            collapsedViews.setViewVisibility(R.id.lock_collapsed_now_text, View.GONE);
+            collapsedViews.setChronometer(R.id.lock_collapsed_chronometer, chronometerBase, "%s", true);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                collapsedViews.setChronometerCountDown(R.id.lock_collapsed_chronometer, true);
+            }
+        } else {
+            collapsedViews.setViewVisibility(R.id.lock_collapsed_chronometer, View.GONE);
+            collapsedViews.setViewVisibility(R.id.lock_collapsed_now_text, View.VISIBLE);
+            collapsedViews.setTextViewText(R.id.lock_collapsed_now_text, nowBadgeText);
+        }
+
+        RemoteViews expandedViews = new RemoteViews(pkg, R.layout.notification_prayer_lockscreen_expanded);
+        expandedViews.setTextViewText(R.id.lock_header_title, headerTitle);
+        expandedViews.setTextViewText(R.id.lock_header_city, city);
+        expandedViews.setTextViewText(R.id.lock_header_badge, badgeLabel);
+        expandedViews.setTextViewText(R.id.lock_next_kicker, nextTitleLabel);
+        expandedViews.setTextViewText(R.id.lock_next_name, nextLabel);
+        expandedViews.setTextViewText(R.id.lock_next_time, nextTimeStr);
+        expandedViews.setTextViewText(R.id.lock_remaining_kicker, remainingLabel);
+        expandedViews.setProgressBar(R.id.lock_interval_progress, 100, progressPercent, false);
+
+        if (useCountdown) {
+            expandedViews.setViewVisibility(R.id.lock_expanded_chronometer, View.VISIBLE);
+            expandedViews.setViewVisibility(R.id.lock_expanded_now_text, View.GONE);
+            expandedViews.setChronometer(R.id.lock_expanded_chronometer, chronometerBase, "%s", true);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                expandedViews.setChronometerCountDown(R.id.lock_expanded_chronometer, true);
+            }
+        } else {
+            expandedViews.setViewVisibility(R.id.lock_expanded_chronometer, View.GONE);
+            expandedViews.setViewVisibility(R.id.lock_expanded_now_text, View.VISIBLE);
+            expandedViews.setTextViewText(R.id.lock_expanded_now_text, nowBadgeText);
+        }
+
+        expandedViews.setTextViewText(R.id.lock_label_fajr, fajrLabel);
+        expandedViews.setTextViewText(R.id.lock_time_fajr, fajrTime);
+        expandedViews.setTextViewText(R.id.lock_label_dhuhr, dhuhrLabel);
+        expandedViews.setTextViewText(R.id.lock_time_dhuhr, dhuhrTime);
+        expandedViews.setTextViewText(R.id.lock_label_asr, asrLabel);
+        expandedViews.setTextViewText(R.id.lock_time_asr, asrTime);
+        expandedViews.setTextViewText(R.id.lock_label_maghrib, maghribLabel);
+        expandedViews.setTextViewText(R.id.lock_time_maghrib, maghribTime);
+        expandedViews.setTextViewText(R.id.lock_label_isha, ishaLabel);
+        expandedViews.setTextViewText(R.id.lock_time_isha, ishaTime);
+
+        String[] keys = new String[] { "fajr", "dhuhr", "asr", "maghrib", "isha" };
+        int[] cellIds = new int[] {
+            R.id.lock_cell_fajr, R.id.lock_cell_dhuhr, R.id.lock_cell_asr, R.id.lock_cell_maghrib, R.id.lock_cell_isha
+        };
+        int[] labelIds = new int[] {
+            R.id.lock_label_fajr, R.id.lock_label_dhuhr, R.id.lock_label_asr, R.id.lock_label_maghrib, R.id.lock_label_isha
+        };
+        int[] timeIds = new int[] {
+            R.id.lock_time_fajr, R.id.lock_time_dhuhr, R.id.lock_time_asr, R.id.lock_time_maghrib, R.id.lock_time_isha
+        };
+        int[] dotIds = new int[] {
+            R.id.lock_dot_fajr, R.id.lock_dot_dhuhr, R.id.lock_dot_asr, R.id.lock_dot_maghrib, R.id.lock_dot_isha
+        };
+
+        int activeIdx = -1;
+        for (int i = 0; i < keys.length; i++) {
+            if (keys[i].equals(nextPrayerKey)) {
+                activeIdx = i;
+                break;
+            }
+        }
+
+        for (int i = 0; i < keys.length; i++) {
+            boolean isActive = (i == activeIdx);
+            boolean isPassed = (activeIdx > 0 && i < activeIdx);
+            applyLockScreenCellState(expandedViews, cellIds[i], labelIds[i], timeIds[i], dotIds[i], isActive, isPassed);
+        }
 
         NotificationCompat.Builder builder = new NotificationCompat.Builder(ctx, PINNED_PRAYER_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_nour)
-            .setColor(0xFF0F6B4F)
+            .setColor(0xFF6C1530)
             .setContentTitle(title)
             .setContentText(body)
-            .setStyle(bigStyle)
+            .setStyle(new NotificationCompat.DecoratedCustomViewStyle())
+            .setCustomContentView(collapsedViews)
+            .setCustomBigContentView(expandedViews)
             .setContentIntent(pending)
             .setOngoing(true)
             .setAutoCancel(false)
@@ -287,6 +405,8 @@ public class NourNativePlugin extends Plugin implements SensorEventListener {
 
         if (subText != null && !subText.isEmpty()) {
             builder.setSubText(subText);
+        } else if (summaryText != null && !summaryText.isEmpty()) {
+            builder.setSubText(summaryText);
         }
 
         Bitmap logo = getNourLogoBitmap(ctx);
@@ -300,6 +420,36 @@ public class NourNativePlugin extends Plugin implements SensorEventListener {
 
         nm.notify(PINNED_PRAYER_NOTIFICATION_ID, builder.build());
         call.resolve();
+    }
+
+    private static void applyLockScreenCellState(
+        RemoteViews views,
+        int cellId,
+        int labelId,
+        int timeId,
+        int dotId,
+        boolean isActive,
+        boolean isPassed
+    ) {
+        if (isActive) {
+            views.setInt(cellId, "setBackgroundResource", R.drawable.lock_notif_cell_active_bg);
+            views.setTextColor(labelId, 0xFFFFD8DF);
+            views.setTextColor(timeId, 0xFFFFFFFF);
+            views.setTextViewText(dotId, "●");
+            views.setTextColor(dotId, 0xFFAEEEEB);
+        } else if (isPassed) {
+            views.setInt(cellId, "setBackgroundResource", R.drawable.lock_notif_cell_passed_bg);
+            views.setTextColor(labelId, 0xFF887275);
+            views.setTextColor(timeId, 0xFF554245);
+            views.setTextViewText(dotId, "✓");
+            views.setTextColor(dotId, 0xFF276866);
+        } else {
+            views.setInt(cellId, "setBackgroundResource", R.drawable.lock_notif_cell_bg);
+            views.setTextColor(labelId, 0xFF554245);
+            views.setTextColor(timeId, 0xFF1C1B1C);
+            views.setTextViewText(dotId, "•");
+            views.setTextColor(dotId, 0xFFDBC0C3);
+        }
     }
 
     @PluginMethod
@@ -663,7 +813,7 @@ public class NourNativePlugin extends Plugin implements SensorEventListener {
             // Fallback to direct overlay launch
         }
 
-        NourAdhanAlarmReceiver.launchOverlayActivity(ctx, title, timeStr, city, dua, flipEnabled);
+        NourAdhanAlarmReceiver.launchOverlayActivity(ctx, title, timeStr, city, dua, soundKey, flipEnabled);
         call.resolve();
     }
 

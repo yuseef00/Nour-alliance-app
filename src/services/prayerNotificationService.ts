@@ -1498,6 +1498,43 @@ export async function pushPrayerBoardNotification(lang: Language): Promise<boole
       : lang === 'ar'
       ? 'مواقيت اليوم'
       : 'Today schedule';
+
+    const nowMs = now.getTime();
+    const activeOrNextKey = (schedule.activePrayerNowName || schedule.nextPrayerName) as
+      | 'fajr'
+      | 'dhuhr'
+      | 'asr'
+      | 'maghrib'
+      | 'isha';
+    const nextMs = schedule.nextPrayerTime.getTime();
+    let prevMs = nowMs - 3600000;
+    if (schedule.nextPrayerName === 'fajr') {
+      if (nowMs < schedule.fajr.getTime()) {
+        const ySchedule = calculatePrayerSchedule(
+          loc.lat,
+          loc.lng,
+          loc.method,
+          new Date(nowMs - 86400000)
+        );
+        prevMs = ySchedule.isha.getTime();
+      } else {
+        prevMs = schedule.isha.getTime();
+      }
+    } else if (schedule.nextPrayerName === 'dhuhr') {
+      prevMs = schedule.fajr.getTime();
+    } else if (schedule.nextPrayerName === 'asr') {
+      prevMs = schedule.dhuhr.getTime();
+    } else if (schedule.nextPrayerName === 'maghrib') {
+      prevMs = schedule.asr.getTime();
+    } else if (schedule.nextPrayerName === 'isha') {
+      prevMs = schedule.maghrib.getTime();
+    }
+
+    const totalSpan = Math.max(60000, nextMs - prevMs);
+    const progressPercent = schedule.activePrayerNowName
+      ? 100
+      : Math.round(Math.min(100, Math.max(4, ((nowMs - prevMs) / totalSpan) * 100)));
+
     return showNativePinnedPrayerBar({
       title,
       body: summaryRows.join('\n'),
@@ -1506,6 +1543,34 @@ export async function pushPrayerBoardNotification(lang: Language): Promise<boole
       refreshLabel: lang === 'ar' ? 'تحديث' : 'Refresh',
       stopAthanLabel: lang === 'ar' ? 'إيقاف الأذان' : 'Stop Athan',
       showStopAthan: prayerAudioPlaying,
+      headerTitle: lang === 'ar' ? 'نور • مواقيت الصلاة' : 'Nour • Prayer Times',
+      badgeLabel: lang === 'ar' ? 'تحديث تلقائي • دون بطارية' : 'Auto • Zero Battery',
+      city: cityLabel,
+      nextTitleLabel: activeNowLabel
+        ? lang === 'ar'
+          ? 'وقت الصلاة الآن'
+          : 'Prayer Time Now'
+        : lang === 'ar'
+        ? 'الصلاة القادمة'
+        : 'Next Prayer',
+      nextLabel: activeNowLabel || nextLabel,
+      nextTimeStr,
+      nextPrayerKey: activeOrNextKey,
+      remainingLabel: lang === 'ar' ? 'الوقت المتبقي' : 'Time Remaining',
+      nowBadgeText: lang === 'ar' ? 'الآن' : 'Now',
+      isPrayerNow: Boolean(schedule.activePrayerNowName),
+      nextTriggerMs: nextMs,
+      progressPercent,
+      fajrLabel: getPrayerLabel('fajr', lang),
+      fajrTime: fmt(schedule.fajr),
+      dhuhrLabel: getPrayerLabel('dhuhr', lang),
+      dhuhrTime: fmt(schedule.dhuhr),
+      asrLabel: getPrayerLabel('asr', lang),
+      asrTime: fmt(schedule.asr),
+      maghribLabel: getPrayerLabel('maghrib', lang),
+      maghribTime: fmt(schedule.maghrib),
+      ishaLabel: getPrayerLabel('isha', lang),
+      ishaTime: fmt(schedule.isha),
     });
   }
 

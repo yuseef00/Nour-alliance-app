@@ -71,6 +71,7 @@ import {
   FavoriteRadio,
   Language,
   MemorizationItem,
+  OfficialPlatformsConfig,
   PrayerRemoteConfig,
   RegisteredUserSummary,
   RemotePrayerSoundMode,
@@ -3576,6 +3577,175 @@ export async function updateAiConfig(config: AiConfig): Promise<AiConfig> {
       quickCommands: cleanCommands,
       fontFamily: cleanFontFamily,
       fontScale: cleanFontScale,
+      updatedBy: auth.currentUser.uid,
+      updatedAt: new Date().toISOString(),
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export const DEFAULT_OFFICIAL_PLATFORMS_CONFIG: OfficialPlatformsConfig = {
+  enabled: true,
+  facebookUrl: '',
+  telegramUrl: '',
+  instagramUrl: '',
+  tiktokUrl: '',
+  whatsappUrl: '',
+  chachatUrl: '',
+};
+
+export function sanitizeOfficialPlatformUrl(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  let trimmed = raw.replace(/[\r\n\t]+/g, '').trim();
+  if (!trimmed) return '';
+  if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed) && trimmed.includes('.')) {
+    trimmed = `https://${trimmed}`;
+  }
+  if (!trimmed.startsWith('https://') || trimmed.length > 500) {
+    return '';
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:' || !parsed.hostname || !parsed.hostname.includes('.')) {
+      return '';
+    }
+    return trimmed;
+  } catch {
+    return '';
+  }
+}
+
+function normalizeOfficialPlatformsConfig(d: Record<string, unknown>): OfficialPlatformsConfig {
+  return {
+    enabled: d.enabled !== undefined ? Boolean(d.enabled) : true,
+    facebookUrl: sanitizeOfficialPlatformUrl(d.facebookUrl),
+    telegramUrl: sanitizeOfficialPlatformUrl(d.telegramUrl),
+    instagramUrl: sanitizeOfficialPlatformUrl(d.instagramUrl),
+    tiktokUrl: sanitizeOfficialPlatformUrl(d.tiktokUrl),
+    whatsappUrl: sanitizeOfficialPlatformUrl(d.whatsappUrl),
+    chachatUrl: sanitizeOfficialPlatformUrl(d.chachatUrl),
+    updatedBy: d.updatedBy ? String(d.updatedBy) : undefined,
+    updatedAt:
+      d.updatedAt instanceof Timestamp
+        ? d.updatedAt.toDate().toISOString()
+        : typeof d.updatedAt === 'string'
+        ? d.updatedAt
+        : undefined,
+  };
+}
+
+async function fetchFirestoreRestOfficialPlatforms(): Promise<OfficialPlatformsConfig | null> {
+  if (typeof fetch !== 'function') return null;
+  const endpoint = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+    firebaseConfig.projectId
+  )}/databases/${encodeURIComponent(
+    firebaseConfig.firestoreDatabaseId
+  )}/documents/appConfig/officialPlatforms?key=${encodeURIComponent(firebaseConfig.apiKey)}`;
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = controller && typeof window !== 'undefined' ? window.setTimeout(() => controller.abort(), 9000) : null;
+  try {
+    const res = await fetch(endpoint, controller ? { signal: controller.signal } : undefined);
+    if (!res.ok) return null;
+    const json = (await res.json()) as {
+      fields?: {
+        enabled?: { booleanValue?: boolean };
+        facebookUrl?: { stringValue?: string };
+        telegramUrl?: { stringValue?: string };
+        instagramUrl?: { stringValue?: string };
+        tiktokUrl?: { stringValue?: string };
+        whatsappUrl?: { stringValue?: string };
+        chachatUrl?: { stringValue?: string };
+        updatedBy?: { stringValue?: string };
+        updatedAt?: { timestampValue?: string };
+      };
+    };
+    const f = json?.fields;
+    if (!f) return null;
+    return normalizeOfficialPlatformsConfig({
+      enabled: f.enabled?.booleanValue,
+      facebookUrl: f.facebookUrl?.stringValue,
+      telegramUrl: f.telegramUrl?.stringValue,
+      instagramUrl: f.instagramUrl?.stringValue,
+      tiktokUrl: f.tiktokUrl?.stringValue,
+      whatsappUrl: f.whatsappUrl?.stringValue,
+      chachatUrl: f.chachatUrl?.stringValue,
+      updatedBy: f.updatedBy?.stringValue,
+      updatedAt: f.updatedAt?.timestampValue,
+    });
+  } catch {
+    return null;
+  } finally {
+    if (timer !== null && typeof window !== 'undefined') {
+      window.clearTimeout(timer);
+    }
+  }
+}
+
+export function subscribeToOfficialPlatforms(cb: (config: OfficialPlatformsConfig) => void): () => void {
+  let cancelled = false;
+  let unsub: (() => void) | null = null;
+
+  void fetchFirestoreRestOfficialPlatforms().then((restCfg) => {
+    if (!cancelled && restCfg) {
+      cb(restCfg);
+    }
+  });
+
+  void connectionReadyPromise.then((sdkReachable) => {
+    if (cancelled || !sdkReachable) return;
+    const ref = doc(db, 'appConfig', 'officialPlatforms');
+    unsub = onSnapshot(
+      ref,
+      (snap) => {
+        if (cancelled) return;
+        if (!snap.exists()) {
+          cb(DEFAULT_OFFICIAL_PLATFORMS_CONFIG);
+          return;
+        }
+        cb(normalizeOfficialPlatformsConfig(snap.data() as Record<string, unknown>));
+      },
+      (error) => {
+        console.warn('Official platforms subscription warning:', error);
+      }
+    );
+  });
+
+  return () => {
+    cancelled = true;
+    unsub?.();
+  };
+}
+
+export async function updateOfficialPlatformsConfig(
+  config: OfficialPlatformsConfig
+): Promise<OfficialPlatformsConfig> {
+  if (!auth.currentUser || !auth.currentUser.emailVerified) {
+    throw new Error('Verified admin authentication required');
+  }
+  const cleanPayload = {
+    enabled: Boolean(config.enabled),
+    facebookUrl: sanitizeOfficialPlatformUrl(config.facebookUrl),
+    telegramUrl: sanitizeOfficialPlatformUrl(config.telegramUrl),
+    instagramUrl: sanitizeOfficialPlatformUrl(config.instagramUrl),
+    tiktokUrl: sanitizeOfficialPlatformUrl(config.tiktokUrl),
+    whatsappUrl: sanitizeOfficialPlatformUrl(config.whatsappUrl),
+    chachatUrl: sanitizeOfficialPlatformUrl(config.chachatUrl),
+    updatedBy: auth.currentUser.uid,
+    updatedAt: serverTimestamp(),
+  };
+
+  const path = 'appConfig/officialPlatforms';
+  try {
+    await setDoc(doc(db, 'appConfig', 'officialPlatforms'), cleanPayload);
+    return {
+      enabled: cleanPayload.enabled,
+      facebookUrl: cleanPayload.facebookUrl,
+      telegramUrl: cleanPayload.telegramUrl,
+      instagramUrl: cleanPayload.instagramUrl,
+      tiktokUrl: cleanPayload.tiktokUrl,
+      whatsappUrl: cleanPayload.whatsappUrl,
+      chachatUrl: cleanPayload.chachatUrl,
       updatedBy: auth.currentUser.uid,
       updatedAt: new Date().toISOString(),
     };

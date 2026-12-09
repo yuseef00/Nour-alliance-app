@@ -137,6 +137,30 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidPlatformUrlField(val) {
+      return val is string && val.size() <= 500 && (val == '' || val.matches('^https://.*'));
+    }
+
+    function isValidOfficialPlatforms(data) {
+      return data.keys().hasAll([
+          'enabled', 'facebookUrl', 'telegramUrl', 'instagramUrl',
+          'tiktokUrl', 'whatsappUrl', 'chachatUrl', 'updatedBy', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'enabled', 'facebookUrl', 'telegramUrl', 'instagramUrl',
+          'tiktokUrl', 'whatsappUrl', 'chachatUrl', 'updatedBy', 'updatedAt'
+        ])
+        && data.enabled is bool
+        && isValidPlatformUrlField(data.facebookUrl)
+        && isValidPlatformUrlField(data.telegramUrl)
+        && isValidPlatformUrlField(data.instagramUrl)
+        && isValidPlatformUrlField(data.tiktokUrl)
+        && isValidPlatformUrlField(data.whatsappUrl)
+        && isValidPlatformUrlField(data.chachatUrl)
+        && data.updatedBy is string && data.updatedBy == request.auth.uid && isValidId(data.updatedBy)
+        && data.updatedAt is timestamp;
+    }
+
     function isValidNavIcons(data) {
       return data.keys().hasAll(['updatedBy', 'updatedAt'])
         && data.keys().hasOnly([
@@ -586,7 +610,7 @@ service cloud.firestore {
     }
 
     match /appConfig/{configId} {
-      allow get: if isValidId(configId) && (configId == 'appearance' || configId == 'appUpdate' || configId == 'navIcons' || configId == 'appDownload' || configId == 'prayerConfig' || configId == 'aiConfig');
+      allow get: if isValidId(configId) && (configId == 'appearance' || configId == 'appUpdate' || configId == 'navIcons' || configId == 'appDownload' || configId == 'prayerConfig' || configId == 'aiConfig' || configId == 'officialPlatforms');
       allow list: if false;
       allow create, update: if isValidId(configId)
         && isAdmin()
@@ -598,6 +622,7 @@ service cloud.firestore {
           || (configId == 'appDownload' && isValidAppDownload(incoming()))
           || (configId == 'prayerConfig' && isValidPrayerConfig(incoming()))
           || (configId == 'aiConfig' && isValidAiConfig(incoming()))
+          || (configId == 'officialPlatforms' && isValidOfficialPlatforms(incoming()))
         );
       allow delete: if false;
     }

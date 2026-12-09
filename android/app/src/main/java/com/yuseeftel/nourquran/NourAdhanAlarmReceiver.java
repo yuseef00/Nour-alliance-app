@@ -51,7 +51,7 @@ public class NourAdhanAlarmReceiver extends BroadcastReceiver {
                 // Fallback to direct overlay launch below
             }
 
-            launchOverlayActivity(context, title, timeStr, city, dua, flipEnabled);
+            launchOverlayActivity(context, title, timeStr, city, dua, soundKey, flipEnabled);
             return;
         }
 
@@ -93,6 +93,18 @@ public class NourAdhanAlarmReceiver extends BroadcastReceiver {
         String dua,
         boolean flipEnabled
     ) {
+        launchOverlayActivity(context, title, timeStr, city, dua, "athan_makkah", flipEnabled);
+    }
+
+    public static void launchOverlayActivity(
+        Context context,
+        String title,
+        String timeStr,
+        String city,
+        String dua,
+        String soundKey,
+        boolean flipEnabled
+    ) {
         if (context == null) return;
         try {
             Intent overlayIntent = new Intent(context, NourAdhanOverlayActivity.class);
@@ -105,10 +117,69 @@ public class NourAdhanAlarmReceiver extends BroadcastReceiver {
             overlayIntent.putExtra(NourAdhanOverlayActivity.EXTRA_TIME, timeStr);
             overlayIntent.putExtra(NourAdhanOverlayActivity.EXTRA_CITY, city);
             overlayIntent.putExtra(NourAdhanOverlayActivity.EXTRA_DUA, dua);
+            overlayIntent.putExtra(NourAdhanAudioService.EXTRA_SOUND_KEY, soundKey);
             overlayIntent.putExtra(NourAdhanOverlayActivity.EXTRA_FLIP_ENABLED, flipEnabled);
             context.startActivity(overlayIntent);
         } catch (Exception ignored) {
             // If OS blocks background activity launch, full-screen notification in NourAdhanAudioService handles it
+        }
+    }
+
+    private static final int SNOOZE_REQUEST_CODE = 4299;
+
+    public static void scheduleSnoozeAlarm(
+        Context context,
+        String title,
+        String timeStr,
+        String city,
+        String dua,
+        String soundKey,
+        boolean flipEnabled,
+        long delayMs
+    ) {
+        if (context == null) return;
+        AlarmManager am = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
+        if (am == null) return;
+
+        long triggerAtMs = System.currentTimeMillis() + Math.max(15_000L, delayMs);
+
+        Intent fireIntent = new Intent(context, NourAdhanAlarmReceiver.class);
+        fireIntent.setAction(ACTION_FIRE_ADHAN_OVERLAY);
+        fireIntent.putExtra(NourAdhanOverlayActivity.EXTRA_TITLE, title);
+        fireIntent.putExtra(NourAdhanOverlayActivity.EXTRA_TIME, timeStr);
+        fireIntent.putExtra(NourAdhanOverlayActivity.EXTRA_CITY, city);
+        fireIntent.putExtra(NourAdhanOverlayActivity.EXTRA_DUA, dua);
+        fireIntent.putExtra(NourAdhanAudioService.EXTRA_SOUND_KEY, soundKey);
+        fireIntent.putExtra(NourAdhanOverlayActivity.EXTRA_FLIP_ENABLED, flipEnabled);
+
+        PendingIntent firePending = PendingIntent.getBroadcast(
+            context,
+            SNOOZE_REQUEST_CODE,
+            fireIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+        );
+
+        Intent showIntent = new Intent(context, NourAdhanOverlayActivity.class);
+        showIntent.putExtra(NourAdhanOverlayActivity.EXTRA_TITLE, title);
+        showIntent.putExtra(NourAdhanOverlayActivity.EXTRA_TIME, timeStr);
+        showIntent.putExtra(NourAdhanOverlayActivity.EXTRA_CITY, city);
+        showIntent.putExtra(NourAdhanOverlayActivity.EXTRA_DUA, dua);
+        showIntent.putExtra(NourAdhanAudioService.EXTRA_SOUND_KEY, soundKey);
+        showIntent.putExtra(NourAdhanOverlayActivity.EXTRA_FLIP_ENABLED, flipEnabled);
+        PendingIntent showPending = PendingIntent.getActivity(
+            context,
+            SNOOZE_REQUEST_CODE + 1,
+            showIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+        );
+
+        try {
+            AlarmManager.AlarmClockInfo info = new AlarmManager.AlarmClockInfo(triggerAtMs, showPending);
+            am.setAlarmClock(info, firePending);
+        } catch (SecurityException secEx) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMs, firePending);
+            }
         }
     }
 
@@ -129,6 +200,18 @@ public class NourAdhanAlarmReceiver extends BroadcastReceiver {
                     am.cancel(pi);
                     pi.cancel();
                 }
+            }
+            Intent snoozeIntent = new Intent(context, NourAdhanAlarmReceiver.class);
+            snoozeIntent.setAction(ACTION_FIRE_ADHAN_OVERLAY);
+            PendingIntent snoozePi = PendingIntent.getBroadcast(
+                context,
+                SNOOZE_REQUEST_CODE,
+                snoozeIntent,
+                PendingIntent.FLAG_NO_CREATE | PendingIntent.FLAG_IMMUTABLE
+            );
+            if (snoozePi != null) {
+                am.cancel(snoozePi);
+                snoozePi.cancel();
             }
         }
         SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);

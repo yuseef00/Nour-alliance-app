@@ -12,6 +12,28 @@ export interface NativePinnedPrayerBarOptions {
   refreshLabel?: string;
   stopAthanLabel?: string;
   showStopAthan?: boolean;
+  headerTitle?: string;
+  badgeLabel?: string;
+  city?: string;
+  nextTitleLabel?: string;
+  nextLabel?: string;
+  nextTimeStr?: string;
+  nextPrayerKey?: string;
+  remainingLabel?: string;
+  nowBadgeText?: string;
+  isPrayerNow?: boolean;
+  nextTriggerMs?: number;
+  progressPercent?: number;
+  fajrLabel?: string;
+  fajrTime?: string;
+  dhuhrLabel?: string;
+  dhuhrTime?: string;
+  asrLabel?: string;
+  asrTime?: string;
+  maghribLabel?: string;
+  maghribTime?: string;
+  ishaLabel?: string;
+  ishaTime?: string;
 }
 
 export interface NativePrayerWidgetOptions {

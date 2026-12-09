@@ -24,6 +24,7 @@ import {
   Language,
   LastListenedInfo,
   MemorizationItem,
+  OfficialPlatformsConfig,
   PrayerRemoteConfig,
   RadioStation,
   SurveyRecord,
@@ -43,6 +44,7 @@ import {
   DEFAULT_APP_DOWNLOAD_CONFIG,
   DEFAULT_APP_UPDATE_CONFIG,
   DEFAULT_NAV_ICONS,
+  DEFAULT_OFFICIAL_PLATFORMS_CONFIG,
   DEFAULT_PRAYER_REMOTE_CONFIG,
   deleteCurrentAccount,
   downloadAppFromConfig,
@@ -73,6 +75,7 @@ import {
   subscribeToAppUpdate,
   subscribeToCustomIcons,
   subscribeToNavIcons,
+  subscribeToOfficialPlatforms,
   subscribeToPrayerRemoteConfig,
   subscribeToAuth,
   subscribeToReciterPortraits,
@@ -93,6 +96,7 @@ import {
   matchReciterToQdcId,
 } from './services/quranApi';
 import { buildSurahAudioUrl, downloadSurahToDevice, extractRadioReciterHint, fetchReciters, resolveAudioPlaybackUrl } from './services/mp3QuranApi';
+import { warmIslamicLibraryOnLaunch } from './services/islamicLibraryService';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { AuthFlow } from './components/AuthFlow';
 import { LaunchSplash } from './components/LaunchSplash';
@@ -106,7 +110,7 @@ import { LibraryView } from './components/LibraryView';
 import { WorshipSectionTab, WorshipView } from './components/WorshipView';
 import { ProfileView } from './components/ProfileView';
 import { AudioPlayerBar } from './components/AudioPlayerBar';
-import { AdminDashboard } from './components/AdminDashboard';
+import { AdminDashboard, AdminTab } from './components/AdminDashboard';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { PrayerNotificationBoard } from './components/PrayerNotificationBoard';
 import { PrivacyPolicyView } from './components/PrivacyPolicyView';
@@ -323,6 +327,7 @@ function NourRoot() {
   const [deleteModalError, setDeleteModalError] = useState<string | null>(null);
   const [deleteModalInfo, setDeleteModalInfo] = useState<string | null>(null);
   const [isAdminUser, setIsAdminUser] = useState(false);
+  const [adminInitialTab, setAdminInitialTab] = useState<AdminTab>('analytics');
   const [isAdminRoute, setIsAdminRoute] = useState<boolean>(() =>
     typeof window !== 'undefined'
       ? isAdminRoutePath(window.location.pathname, window.location.hash)
@@ -369,6 +374,9 @@ function NourRoot() {
   const [worshipAdhkarTab, setWorshipAdhkarTab] = useState<'morning' | 'evening' | 'ruqyah' | null>(null);
   const [appearance, setAppearance] = useState<AppAppearance>(DEFAULT_APP_APPEARANCE);
   const [aiConfig, setAiConfig] = useState<AiConfig>(DEFAULT_AI_CONFIG);
+  const [officialPlatforms, setOfficialPlatforms] = useState<OfficialPlatformsConfig>(
+    DEFAULT_OFFICIAL_PLATFORMS_CONFIG
+  );
   const [navIcons, setNavIcons] = useState<NavIconsConfig>(DEFAULT_NAV_ICONS);
   const [customIcons, setCustomIcons] = useState<CustomIconRecord[]>([]);
   const [portraitsVersion, setPortraitsVersion] = useState(0);
@@ -568,6 +576,7 @@ function NourRoot() {
   useEffect(() => {
     const unsubAppearance = subscribeToAppAppearance(setAppearance);
     const unsubAiConfig = subscribeToAiConfig(setAiConfig);
+    const unsubOfficialPlatforms = subscribeToOfficialPlatforms(setOfficialPlatforms);
     const unsubNavIcons = subscribeToNavIcons(setNavIcons);
     const unsubCustomIcons = subscribeToCustomIcons(setCustomIcons);
     const unsubAppUpdate = subscribeToAppUpdate(setAppUpdateConfig);
@@ -591,6 +600,7 @@ function NourRoot() {
     return () => {
       unsubAppearance();
       unsubAiConfig();
+      unsubOfficialPlatforms();
       unsubNavIcons();
       unsubCustomIcons();
       unsubAppUpdate();
@@ -805,6 +815,11 @@ function NourRoot() {
   useEffect(() => {
     fetchChapters(lang).then(setChapters).catch(() => {});
   }, [lang]);
+
+  // Automatically save & refresh the offline Islamic library in IndexedDB on app launch
+  useEffect(() => {
+    void warmIslamicLibraryOnLaunch();
+  }, []);
 
   // Complete any Google redirect sign-in on startup (mobile browsers only — native APK uses external browser handoff)
   useEffect(() => {
@@ -2404,9 +2419,12 @@ function NourRoot() {
         currentAppDownload={appDownloadConfig}
         currentPrayerConfig={prayerRemoteConfig}
         currentAiConfig={aiConfig}
+        currentOfficialPlatforms={officialPlatforms}
+        initialTab={adminInitialTab}
         onExitAdmin={() => {
           window.history.pushState(null, '', '/');
           setIsAdminRoute(false);
+          setAdminInitialTab('analytics');
           setIsNotFoundRoute(false);
           setActiveTab('home');
           applyRouteDocumentMeta('/', false, false);
@@ -3746,6 +3764,18 @@ function NourRoot() {
                     onClearInitialSection={() => setWorshipSectionTab(null)}
                     initialAdhkarTab={worshipAdhkarTab}
                     onClearInitialAdhkarTab={() => setWorshipAdhkarTab(null)}
+                    onOpenSurahAyah={(surahNum, ayahNum) => {
+                      const fallbackPage = chapters.find((c) => c.id === surahNum)?.pages?.[0] || 1;
+                      fetchVersePageNumber(`${surahNum}:${ayahNum}`)
+                        .then((resolvedPage) => {
+                          handleChangePage(resolvedPage || fallbackPage, surahNum, ayahNum);
+                          navigateToTab('quran', '/quran');
+                        })
+                        .catch(() => {
+                          handleChangePage(fallbackPage, surahNum, ayahNum);
+                          navigateToTab('quran', '/quran');
+                        });
+                    }}
                     navIcons={navIcons}
                     customIcons={customIcons}
                   />
@@ -3786,12 +3816,29 @@ function NourRoot() {
                       setAiModalInitialTab({ tab: 'support', nonce: Date.now() });
                       setAiModalOpen(true);
                     }}
+                    officialPlatforms={officialPlatforms}
                     onOpenAdmin={
                       isAdminUser
                         ? () => {
                             if (typeof window !== 'undefined') {
                               window.history.pushState(null, '', '/admin');
                             }
+                            setAdminInitialTab('analytics');
+                            setIsAdminRoute(true);
+                            setIsPrivacyPolicyRoute(false);
+                            setIsNotFoundRoute(false);
+                            setStage('app');
+                            applyRouteDocumentMeta('/admin', true, false);
+                          }
+                        : undefined
+                    }
+                    onOpenAdminPlatforms={
+                      isAdminUser
+                        ? () => {
+                            if (typeof window !== 'undefined') {
+                              window.history.pushState(null, '', '/admin');
+                            }
+                            setAdminInitialTab('officialPlatforms');
                             setIsAdminRoute(true);
                             setIsPrivacyPolicyRoute(false);
                             setIsNotFoundRoute(false);

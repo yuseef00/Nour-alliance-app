@@ -6,6 +6,7 @@ import {
   ChevronDown,
   ChevronUp,
   Layers,
+  Lock,
   MapPin,
   Square,
   Volume2,
@@ -45,6 +46,7 @@ import {
   testPrayerNotificationSound,
 } from '../services/prayerNotificationService';
 import { AthanSoundManager } from './AthanSoundManager';
+import { LockScreenPreviewModal } from './LockScreenPreviewModal';
 
 interface PrayerNotificationBoardProps {
   lang: Language;
@@ -68,6 +70,7 @@ export const PrayerNotificationBoard: React.FC<PrayerNotificationBoardProps> = (
   const [keepAliveOn, setKeepAliveOn] = useState(() => isBackgroundKeepAliveEnabled());
   const [bgInfo, setBgInfo] = useState(() => getPrayerBackgroundSupportInfo());
   const [permNotice, setPermNotice] = useState<string | null>(null);
+  const [previewOpen, setPreviewOpen] = useState(false);
   const [overlayStatus, setOverlayStatus] = useState<{
     supported: boolean;
     granted: boolean;
@@ -320,6 +323,16 @@ export const PrayerNotificationBoard: React.FC<PrayerNotificationBoardProps> = (
 
           <button
             type="button"
+            onClick={() => setPreviewOpen(true)}
+            title={lang === 'ar' ? 'معاينة شاشة القفل' : 'Preview lock screen'}
+            className="min-h-[38px] px-2.5 rounded-xl text-[11px] font-bold flex items-center gap-1.5 transition-colors border bg-[#f7f3ea]/90 dark:bg-[#0b1411]/90 border-[#0f6b4f]/20 text-[#0f6b4f] dark:text-[#c9a44c] hover:border-[#0f6b4f]"
+          >
+            <Lock className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">{lang === 'ar' ? 'شاشة القفل' : 'Lock Screen'}</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => setExpanded((e) => !e)}
             aria-label={expanded ? 'Collapse' : 'Expand'}
             className="w-9 h-9 rounded-xl border border-[#0f6b4f]/15 flex items-center justify-center hover:bg-[#0f6b4f]/10"
@@ -431,6 +444,13 @@ export const PrayerNotificationBoard: React.FC<PrayerNotificationBoardProps> = (
           {permNotice}
         </div>
       )}
+
+      <LockScreenPreviewModal
+        open={previewOpen}
+        initialTab="lockscreen"
+        lang={lang}
+        onClose={() => setPreviewOpen(false)}
+      />
     </section>
   );
 };
