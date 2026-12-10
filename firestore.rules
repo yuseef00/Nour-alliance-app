@@ -141,14 +141,30 @@ service cloud.firestore {
       return val is string && val.size() <= 500 && (val == '' || val.matches('^https://.*'));
     }
 
+    function isValidPlatformIconField(val) {
+      return val is string
+        && val.size() <= 120000
+        && (
+          val == ''
+          || val.matches('^https://.*')
+          || val.matches('^data:image/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$')
+        );
+    }
+
     function isValidOfficialPlatforms(data) {
       return data.keys().hasAll([
-          'enabled', 'facebookUrl', 'telegramUrl', 'instagramUrl',
-          'tiktokUrl', 'whatsappUrl', 'chachatUrl', 'updatedBy', 'updatedAt'
+          'enabled',
+          'facebookUrl', 'telegramUrl', 'instagramUrl', 'tiktokUrl', 'whatsappUrl', 'chachatUrl',
+          'facebookHidden', 'telegramHidden', 'instagramHidden', 'tiktokHidden', 'whatsappHidden', 'chachatHidden',
+          'facebookIconUrl', 'telegramIconUrl', 'instagramIconUrl', 'tiktokIconUrl', 'whatsappIconUrl', 'chachatIconUrl',
+          'updatedBy', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'enabled', 'facebookUrl', 'telegramUrl', 'instagramUrl',
-          'tiktokUrl', 'whatsappUrl', 'chachatUrl', 'updatedBy', 'updatedAt'
+          'enabled',
+          'facebookUrl', 'telegramUrl', 'instagramUrl', 'tiktokUrl', 'whatsappUrl', 'chachatUrl',
+          'facebookHidden', 'telegramHidden', 'instagramHidden', 'tiktokHidden', 'whatsappHidden', 'chachatHidden',
+          'facebookIconUrl', 'telegramIconUrl', 'instagramIconUrl', 'tiktokIconUrl', 'whatsappIconUrl', 'chachatIconUrl',
+          'updatedBy', 'updatedAt'
         ])
         && data.enabled is bool
         && isValidPlatformUrlField(data.facebookUrl)
@@ -157,6 +173,18 @@ service cloud.firestore {
         && isValidPlatformUrlField(data.tiktokUrl)
         && isValidPlatformUrlField(data.whatsappUrl)
         && isValidPlatformUrlField(data.chachatUrl)
+        && data.facebookHidden is bool
+        && data.telegramHidden is bool
+        && data.instagramHidden is bool
+        && data.tiktokHidden is bool
+        && data.whatsappHidden is bool
+        && data.chachatHidden is bool
+        && isValidPlatformIconField(data.facebookIconUrl)
+        && isValidPlatformIconField(data.telegramIconUrl)
+        && isValidPlatformIconField(data.instagramIconUrl)
+        && isValidPlatformIconField(data.tiktokIconUrl)
+        && isValidPlatformIconField(data.whatsappIconUrl)
+        && isValidPlatformIconField(data.chachatIconUrl)
         && data.updatedBy is string && data.updatedBy == request.auth.uid && isValidId(data.updatedBy)
         && data.updatedAt is timestamp;
     }

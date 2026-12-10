@@ -51,6 +51,7 @@ import {
   normalizeAppLogoScale,
   publishAppRelease,
   resolveAppIconSlot,
+  sanitizeOfficialPlatformIconUrl,
   sanitizeOfficialPlatformUrl,
   subscribeToAppReleases,
   subscribeToCustomIcons,
@@ -110,6 +111,7 @@ import { CrystalSlotIcon } from './CrystalSymbolIcon';
 import {
   OFFICIAL_PLATFORMS_CATALOG,
   OfficialPlatformLogo,
+  OfficialPlatformMeta,
   OfficialPlatformsSection,
 } from './OfficialPlatformsSection';
 const nourLogoImg = '/assets/aistudio/1000510656_59c81d11.png';
@@ -297,6 +299,61 @@ async function compressReciterAvatarToDataUrl(file: File): Promise<string> {
         }
         if (dataUrl.length > 178000) {
           reject(new Error('Image too large after compression'));
+          return;
+        }
+        resolve(dataUrl);
+      };
+      img.src = String(reader.result || '');
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+async function compressPlatformIconToDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Failed to read image file'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('Invalid image file'));
+      img.onload = () => {
+        const size = 192;
+        const canvas = document.createElement('canvas');
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          reject(new Error('Canvas unavailable'));
+          return;
+        }
+        const minSide = Math.min(img.width, img.height);
+        const sx = Math.max(0, (img.width - minSide) / 2);
+        const sy = Math.max(0, (img.height - minSide) / 2);
+        ctx.clearRect(0, 0, size, size);
+        ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
+
+        let dataUrl = canvas.toDataURL('image/webp', 0.86);
+        if (!dataUrl.startsWith('data:image/webp') || dataUrl.length > 112000) {
+          dataUrl = canvas.toDataURL('image/png');
+        }
+        if (dataUrl.length > 112000) {
+          dataUrl = canvas.toDataURL('image/jpeg', 0.82);
+        }
+        if (dataUrl.length > 115000) {
+          const smallCanvas = document.createElement('canvas');
+          smallCanvas.width = 144;
+          smallCanvas.height = 144;
+          const smallCtx = smallCanvas.getContext('2d');
+          if (smallCtx) {
+            smallCtx.drawImage(img, sx, sy, minSide, minSide, 0, 0, 144, 144);
+            dataUrl = smallCanvas.toDataURL('image/webp', 0.8);
+            if (!dataUrl.startsWith('data:image/webp') || dataUrl.length > 115000) {
+              dataUrl = smallCanvas.toDataURL('image/jpeg', 0.72);
+            }
+          }
+        }
+        if (dataUrl.length > 118000 || !sanitizeOfficialPlatformIconUrl(dataUrl)) {
+          reject(new Error('Icon image is too large after compression'));
           return;
         }
         resolve(dataUrl);
@@ -825,49 +882,94 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }
   };
 
+  const handleUploadPlatformIcon = async (item: OfficialPlatformMeta, file: File | null) => {
+    if (!file) return;
+    setPlatformsNotice(null);
+    try {
+      const dataUrl = await compressPlatformIconToDataUrl(file);
+      setDraftPlatforms((prev) => ({
+        ...prev,
+        [item.iconField]: dataUrl,
+      }));
+      setPlatformsNotice({
+        type: 'ok',
+        text:
+          lang === 'ar'
+            ? `تم تجهيز صورة أيقونة «${item.nameAr}». اضغط «حفظ وتحديث» لتطبيقها للمستخدمين.`
+            : `Custom photo ready for ${item.nameEn}. Click Save to publish.`,
+      });
+    } catch {
+      setPlatformsNotice({
+        type: 'err',
+        text:
+          lang === 'ar'
+            ? `تعذر معالجة صورة أيقونة «${item.nameAr}». اختر صورة PNG أو JPG أو WebP واضحة.`
+            : `Failed to process image for ${item.nameEn}. Choose a valid PNG, JPG, or WebP file.`,
+      });
+    }
+  };
+
   const handleSaveOfficialPlatforms = async (e?: React.FormEvent) => {
     e?.preventDefault();
     setPlatformsNotice(null);
 
-    const validatedUrls: Partial<OfficialPlatformsConfig> = {};
+    const validatedFields: Partial<OfficialPlatformsConfig> = {};
     for (const item of OFFICIAL_PLATFORMS_CATALOG) {
-      const rawVal = (draftPlatforms[item.urlField] || '').trim();
-      if (!rawVal) {
-        validatedUrls[item.urlField] = '';
-        continue;
+      const rawUrl = (draftPlatforms[item.urlField] || '').trim();
+      if (!rawUrl) {
+        validatedFields[item.urlField] = '';
+      } else {
+        const cleanUrl = sanitizeOfficialPlatformUrl(rawUrl);
+        if (!cleanUrl) {
+          setPlatformsNotice({
+            type: 'err',
+            text:
+              lang === 'ar'
+                ? `الرابط المدخل لمنصة «${item.nameAr}» غير صالح. يجب أن يكون رابط https:// صحيحاً أو فارغاً.`
+                : `Invalid URL for ${item.nameEn}. Enter a valid https:// URL or leave blank.`,
+          });
+          return;
+        }
+        validatedFields[item.urlField] = cleanUrl;
       }
-      const cleanUrl = sanitizeOfficialPlatformUrl(rawVal);
-      if (!cleanUrl) {
-        setPlatformsNotice({
-          type: 'err',
-          text:
-            lang === 'ar'
-              ? `الرابط المدخل لمنصة «${item.nameAr}» غير صالح. يجب أن يكون رابط https:// صحيحاً أو فارغاً.`
-              : `Invalid URL for ${item.nameEn}. Enter a valid https:// URL or leave blank.`,
-        });
-        return;
+
+      const rawIcon = (draftPlatforms[item.iconField] || '').trim();
+      if (!rawIcon) {
+        validatedFields[item.iconField] = '';
+      } else {
+        const cleanIcon = sanitizeOfficialPlatformIconUrl(rawIcon);
+        if (!cleanIcon) {
+          setPlatformsNotice({
+            type: 'err',
+            text:
+              lang === 'ar'
+                ? `صورة أو رابط أيقونة «${item.nameAr}» غير صالح أو حجمه كبير جداً.`
+                : `Invalid or oversized icon image/URL for ${item.nameEn}.`,
+          });
+          return;
+        }
+        validatedFields[item.iconField] = cleanIcon;
       }
-      validatedUrls[item.urlField] = cleanUrl;
     }
 
     setSavingPlatforms(true);
     try {
       const saved = await updateOfficialPlatformsConfig({
         ...draftPlatforms,
-        ...validatedUrls,
+        ...validatedFields,
       });
       setDraftPlatforms(saved);
       setPlatformsNotice({
         type: 'ok',
         text:
           lang === 'ar'
-            ? 'تم حفظ وتحديث روابط منصات نور الرسمية في قسم الحساب الشخصي لجميع المستخدمين فوراً.'
-            : 'Official Nour platform links saved and synced live to Profile Overview.',
+            ? 'تم حفظ وتحديث روابط وأيقونات وظهور منصات نور الرسمية للمستخدمين فوراً.'
+            : 'Official Nour platform links, icons, and visibility saved live.',
       });
     } catch (err) {
       setPlatformsNotice({
         type: 'err',
-        text: err instanceof Error ? err.message : 'Failed to save official platform links',
+        text: err instanceof Error ? err.message : 'Failed to save official platform settings',
       });
     } finally {
       setSavingPlatforms(false);
@@ -6053,12 +6155,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     </span>
                     <div className="min-w-0">
                       <h2 className="text-base font-bold text-[#1C1B1C] dark:text-[#E6E1E2] truncate">
-                        {lang === 'ar' ? 'إدارة روابط صفحاتنا الرسمية' : 'Manage Official Platform Links'}
+                        {lang === 'ar' ? 'إدارة روابط وأيقونات صفحاتنا الرسمية' : 'Manage Official Platforms'}
                       </h2>
                       <p className="text-xs text-[#554245] dark:text-[#DBC0C3]">
                         {lang === 'ar'
-                          ? 'تظهر في قسم الحساب الشخصي تحت «صفحاتنا الرسمية» وتُحدّث فورياً لجميع المستخدمين.'
-                          : 'Displayed in User Profile under "Our Official Platforms" and synced live to all users.'}
+                          ? 'تحكم بالروابط، صورة أيقونة كل منصة، وإخفاء أو إظهار أي منصة بشكل فردي.'
+                          : 'Edit URLs, customize each platform icon image, or hide any individual platform.'}
                       </p>
                     </div>
                   </div>
@@ -6075,71 +6177,192 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     <span className="text-xs font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">
                       {draftPlatforms.enabled
                         ? lang === 'ar'
-                          ? 'ظاهر في الحساب الشخصي'
-                          : 'Visible in Profile'
+                          ? 'القسم ظاهر للجميع'
+                          : 'Section Visible'
                         : lang === 'ar'
-                        ? 'مخفي مؤقتاً'
-                        : 'Hidden'}
+                        ? 'القسم مخفي بالكامل'
+                        : 'Section Hidden'}
                     </span>
                   </label>
                 </div>
 
-                <div className="space-y-3">
+                <div className="space-y-3.5">
                   {OFFICIAL_PLATFORMS_CATALOG.map((item) => {
                     const currentVal = draftPlatforms[item.urlField] || '';
                     const cleanTestUrl = sanitizeOfficialPlatformUrl(currentVal);
+                    const currentIconVal = draftPlatforms[item.iconField] || '';
+                    const isUploadedDataUrl = currentIconVal.startsWith('data:image/');
+                    const isPlatformHidden = Boolean(draftPlatforms[item.hiddenField]);
+
                     return (
                       <div
                         key={item.key}
-                        className="rounded-2xl bg-[#F7F2F3]/90 dark:bg-[#201F20]/90 border border-[#DBC0C3]/50 dark:border-white/10 p-3.5 space-y-2"
+                        className={`rounded-2xl border p-4 space-y-3 transition-colors ${
+                          isPlatformHidden
+                            ? 'bg-[#F7F2F3]/60 dark:bg-[#201F20]/55 border-dashed border-[#BA1A1A]/40 dark:border-[#FFB4AB]/30'
+                            : 'bg-[#F7F2F3]/90 dark:bg-[#201F20]/90 border-[#DBC0C3]/50 dark:border-white/10'
+                        }`}
                       >
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-2.5">
-                            <OfficialPlatformLogo platform={item.key} className="w-6 h-6 shrink-0" />
-                            <span className="text-xs font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">
-                              {lang === 'ar' ? item.nameAr : item.nameEn}
-                            </span>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <OfficialPlatformLogo
+                              platform={item.key}
+                              customIconUrl={currentIconVal}
+                              className="w-9 h-9 shrink-0"
+                            />
+                            <div className="min-w-0">
+                              <span className="text-xs font-bold text-[#1C1B1C] dark:text-[#E6E1E2] block">
+                                {lang === 'ar' ? item.nameAr : item.nameEn}
+                              </span>
+                              <span className="text-[11px] font-medium text-[#554245] dark:text-[#DBC0C3]">
+                                {isPlatformHidden
+                                  ? lang === 'ar'
+                                    ? 'مخفية عن المستخدمين'
+                                    : 'Hidden from users'
+                                  : lang === 'ar'
+                                  ? 'ظاهرة في الحساب الشخصي'
+                                  : 'Visible in profile'}
+                              </span>
+                            </div>
                           </div>
-                          <div className="flex items-center gap-1.5">
+
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setDraftPlatforms((prev) => ({
+                                  ...prev,
+                                  [item.hiddenField]: !prev[item.hiddenField],
+                                }))
+                              }
+                              className={`min-h-[36px] px-3 rounded-xl text-[11px] font-bold inline-flex items-center gap-1.5 border transition-colors ${
+                                isPlatformHidden
+                                  ? 'bg-[#AEEEEB]/70 dark:bg-[#00504E]/60 border-[#276866]/35 dark:border-[#93D2CF]/35 text-[#276866] dark:text-[#93D2CF]'
+                                  : 'bg-[#FFDAD6]/70 dark:bg-[#93000A]/35 border-[#BA1A1A]/30 text-[#93000A] dark:text-[#FFB4AB]'
+                              }`}
+                            >
+                              <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                                {isPlatformHidden ? 'visibility' : 'visibility_off'}
+                              </span>
+                              <span>
+                                {isPlatformHidden
+                                  ? lang === 'ar'
+                                    ? 'إظهار المنصة'
+                                    : 'Show'
+                                  : lang === 'ar'
+                                  ? 'إخفاء المنصة'
+                                  : 'Hide'}
+                              </span>
+                            </button>
+
                             {cleanTestUrl && (
                               <a
                                 href={cleanTestUrl}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="min-h-[32px] px-3 rounded-full bg-[#AEEEEB]/65 dark:bg-[#00504E]/55 text-[#276866] dark:text-[#93D2CF] text-[11px] font-bold inline-flex items-center gap-1 hover:brightness-95"
+                                className="min-h-[36px] px-3 rounded-xl bg-[#AEEEEB]/65 dark:bg-[#00504E]/55 text-[#276866] dark:text-[#93D2CF] text-[11px] font-bold inline-flex items-center gap-1 hover:brightness-95"
                               >
                                 <span className="material-symbols-outlined text-[14px]" aria-hidden="true">open_in_new</span>
                                 <span>{lang === 'ar' ? 'تجربة' : 'Test'}</span>
                               </a>
                             )}
+
                             {currentVal && (
                               <button
                                 type="button"
                                 onClick={() =>
                                   setDraftPlatforms((prev) => ({ ...prev, [item.urlField]: '' }))
                                 }
-                                className="min-h-[32px] px-3 rounded-full bg-[#FFDAD6]/65 dark:bg-[#93000A]/35 text-[#93000A] dark:text-[#FFB4AB] text-[11px] font-bold hover:brightness-95"
+                                className="min-h-[36px] px-3 rounded-xl bg-white dark:bg-[#141314] border border-[#DBC0C3]/60 dark:border-white/15 text-[#93000A] dark:text-[#FFB4AB] text-[11px] font-bold hover:brightness-95"
                               >
-                                {lang === 'ar' ? 'مسح' : 'Clear'}
+                                {lang === 'ar' ? 'مسح الرابط' : 'Clear URL'}
                               </button>
                             )}
                           </div>
                         </div>
 
-                        <input
-                          type="url"
-                          dir="ltr"
-                          maxLength={500}
-                          value={currentVal}
-                          onChange={(e) =>
-                            setDraftPlatforms((prev) => ({
-                              ...prev,
-                              [item.urlField]: e.target.value,
-                            }))
-                          }
-                          placeholder={item.placeholder}
-                          className="w-full min-h-[42px] px-3.5 rounded-xl bg-white dark:bg-[#141314] border border-[#DBC0C3]/65 dark:border-white/15 text-xs text-[#1C1B1C] dark:text-[#E6E1E2] focus:outline-none focus:border-[#6C1530] dark:focus:border-[#FFB2BF]"
-                        />
+                        <div className="space-y-1">
+                          <label className="block text-[11px] font-bold text-[#554245] dark:text-[#DBC0C3]">
+                            {lang === 'ar' ? 'رابط الصفحة الرسمي' : 'Official Page URL'}
+                          </label>
+                          <input
+                            type="url"
+                            dir="ltr"
+                            maxLength={500}
+                            value={currentVal}
+                            onChange={(e) =>
+                              setDraftPlatforms((prev) => ({
+                                ...prev,
+                                [item.urlField]: e.target.value,
+                              }))
+                            }
+                            placeholder={item.placeholder}
+                            className="w-full min-h-[42px] px-3.5 rounded-xl bg-white dark:bg-[#141314] border border-[#DBC0C3]/65 dark:border-white/15 text-xs text-[#1C1B1C] dark:text-[#E6E1E2] focus:outline-none focus:border-[#6C1530] dark:focus:border-[#FFB2BF]"
+                          />
+                        </div>
+
+                        <div className="space-y-1.5 pt-1 border-t border-[#DBC0C3]/35 dark:border-white/8">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-[11px] font-bold text-[#554245] dark:text-[#DBC0C3]">
+                              {lang === 'ar' ? 'صورة / أيقونة المنصة' : 'Custom Platform Icon / Photo'}
+                            </span>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <label className="cursor-pointer min-h-[36px] px-3 rounded-xl bg-[#F8DCDF] dark:bg-[#8A2D46]/45 text-[#6C1530] dark:text-[#FFA8B9] text-[11px] font-bold inline-flex items-center gap-1.5 hover:brightness-95 transition-all">
+                                <span className="material-symbols-outlined text-[15px]" aria-hidden="true">upload_file</span>
+                                <span>{lang === 'ar' ? 'رفع صورة' : 'Upload Photo'}</span>
+                                <input
+                                  type="file"
+                                  accept="image/png,image/jpeg,image/webp"
+                                  className="hidden"
+                                  onChange={(e) => {
+                                    const file = e.target.files?.[0] || null;
+                                    void handleUploadPlatformIcon(item, file);
+                                    e.currentTarget.value = '';
+                                  }}
+                                />
+                              </label>
+
+                              {currentIconVal && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setDraftPlatforms((prev) => ({ ...prev, [item.iconField]: '' }))
+                                  }
+                                  className="min-h-[36px] px-3 rounded-xl bg-white dark:bg-[#141314] border border-[#DBC0C3]/60 dark:border-white/15 text-[11px] font-bold text-[#554245] dark:text-[#DBC0C3] hover:text-[#1C1B1C] dark:hover:text-white"
+                                >
+                                  {lang === 'ar' ? 'استعادة الأيقونة الافتراضية' : 'Use Default Icon'}
+                                </button>
+                              )}
+                            </div>
+                          </div>
+
+                          {isUploadedDataUrl ? (
+                            <p className="text-[11px] font-semibold text-[#276866] dark:text-[#93D2CF]">
+                              {lang === 'ar'
+                                ? 'يتم حالياً استخدام صورة مخصصة مرفوعة لهذه المنصة (اضغط «استعادة الأيقونة الافتراضية» للعودة لأيقونة نور البلورية).'
+                                : 'Using custom uploaded photo for this platform.'}
+                            </p>
+                          ) : (
+                            <input
+                              type="url"
+                              dir="ltr"
+                              maxLength={120000}
+                              value={currentIconVal}
+                              onChange={(e) =>
+                                setDraftPlatforms((prev) => ({
+                                  ...prev,
+                                  [item.iconField]: e.target.value,
+                                }))
+                              }
+                              placeholder={
+                                lang === 'ar'
+                                  ? 'أو الصق رابط صورة https://... للأيقونة (اتركه فارغاً للأيقونة الافتراضية)'
+                                  : 'Or paste custom icon image URL https://... (blank for default)'
+                              }
+                              className="w-full min-h-[40px] px-3.5 rounded-xl bg-white dark:bg-[#141314] border border-[#DBC0C3]/65 dark:border-white/15 text-xs text-[#1C1B1C] dark:text-[#E6E1E2] focus:outline-none focus:border-[#6C1530] dark:focus:border-[#FFB2BF]"
+                            />
+                          )}
+                        </div>
                       </div>
                     );
                   })}
@@ -6158,8 +6381,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           ? 'جاري الحفظ...'
                           : 'Saving...'
                         : lang === 'ar'
-                        ? 'حفظ وتحديث روابط المنصات'
-                        : 'Save & Sync Platform Links'}
+                        ? 'حفظ وتحديث المنصات'
+                        : 'Save & Sync Platforms'}
                     </span>
                   </button>
 
@@ -6188,8 +6411,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       </h3>
                       <p className="text-[11px] text-[#554245] dark:text-[#DBC0C3]">
                         {lang === 'ar'
-                          ? 'هكذا تظهر البطاقة للمستخدمين؛ المنصات الفارغة تظهر بحالة «قريباً».'
-                          : 'How the card appears to users; blank URLs display as Soon.'}
+                          ? 'المنصات المخفية لا تظهر للمستخدمين، والروابط الفارغة تظهر بحالة «قريباً».'
+                          : 'Hidden platforms do not render for users; blank URLs display as Soon.'}
                       </p>
                     </div>
                   </div>

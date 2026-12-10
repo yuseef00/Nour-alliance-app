@@ -381,6 +381,18 @@ export interface OfficialPlatformsConfig {
   tiktokUrl: string;
   whatsappUrl: string;
   chachatUrl: string;
+  facebookHidden: boolean;
+  telegramHidden: boolean;
+  instagramHidden: boolean;
+  tiktokHidden: boolean;
+  whatsappHidden: boolean;
+  chachatHidden: boolean;
+  facebookIconUrl: string;
+  telegramIconUrl: string;
+  instagramIconUrl: string;
+  tiktokIconUrl: string;
+  whatsappIconUrl: string;
+  chachatIconUrl: string;
   updatedBy?: string;
   updatedAt?: string;
 }

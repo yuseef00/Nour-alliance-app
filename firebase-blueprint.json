@@ -949,7 +949,7 @@
     },
     "OfficialPlatformsConfig": {
       "title": "OfficialPlatformsConfig",
-      "description": "Publicly readable official social and messaging platform URLs for Nour, editable exclusively by verified Admin.",
+      "description": "Publicly readable official social and messaging platform URLs, per-platform visibility flags, and custom icon URLs/images for Nour, editable exclusively by verified Admin.",
       "type": "object",
       "properties": {
         "enabled": { "type": "boolean" },
@@ -959,6 +959,42 @@
         "tiktokUrl": { "type": "string", "maxLength": 500, "pattern": "^(|https://.*)$" },
         "whatsappUrl": { "type": "string", "maxLength": 500, "pattern": "^(|https://.*)$" },
         "chachatUrl": { "type": "string", "maxLength": 500, "pattern": "^(|https://.*)$" },
+        "facebookHidden": { "type": "boolean" },
+        "telegramHidden": { "type": "boolean" },
+        "instagramHidden": { "type": "boolean" },
+        "tiktokHidden": { "type": "boolean" },
+        "whatsappHidden": { "type": "boolean" },
+        "chachatHidden": { "type": "boolean" },
+        "facebookIconUrl": {
+          "type": "string",
+          "maxLength": 120000,
+          "pattern": "^(|https://.*|data:image/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+)$"
+        },
+        "telegramIconUrl": {
+          "type": "string",
+          "maxLength": 120000,
+          "pattern": "^(|https://.*|data:image/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+)$"
+        },
+        "instagramIconUrl": {
+          "type": "string",
+          "maxLength": 120000,
+          "pattern": "^(|https://.*|data:image/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+)$"
+        },
+        "tiktokIconUrl": {
+          "type": "string",
+          "maxLength": 120000,
+          "pattern": "^(|https://.*|data:image/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+)$"
+        },
+        "whatsappIconUrl": {
+          "type": "string",
+          "maxLength": 120000,
+          "pattern": "^(|https://.*|data:image/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+)$"
+        },
+        "chachatIconUrl": {
+          "type": "string",
+          "maxLength": 120000,
+          "pattern": "^(|https://.*|data:image/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+)$"
+        },
         "updatedBy": {
           "type": "string",
           "maxLength": 128,
@@ -974,6 +1010,18 @@
         "tiktokUrl",
         "whatsappUrl",
         "chachatUrl",
+        "facebookHidden",
+        "telegramHidden",
+        "instagramHidden",
+        "tiktokHidden",
+        "whatsappHidden",
+        "chachatHidden",
+        "facebookIconUrl",
+        "telegramIconUrl",
+        "instagramIconUrl",
+        "tiktokIconUrl",
+        "whatsappIconUrl",
+        "chachatIconUrl",
         "updatedBy",
         "updatedAt"
       ]

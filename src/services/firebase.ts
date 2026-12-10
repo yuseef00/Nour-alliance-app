@@ -3593,6 +3593,18 @@ export const DEFAULT_OFFICIAL_PLATFORMS_CONFIG: OfficialPlatformsConfig = {
   tiktokUrl: '',
   whatsappUrl: '',
   chachatUrl: '',
+  facebookHidden: false,
+  telegramHidden: false,
+  instagramHidden: false,
+  tiktokHidden: false,
+  whatsappHidden: false,
+  chachatHidden: false,
+  facebookIconUrl: '',
+  telegramIconUrl: '',
+  instagramIconUrl: '',
+  tiktokIconUrl: '',
+  whatsappIconUrl: '',
+  chachatIconUrl: '',
 };
 
 export function sanitizeOfficialPlatformUrl(raw: unknown): string {
@@ -3616,6 +3628,26 @@ export function sanitizeOfficialPlatformUrl(raw: unknown): string {
   }
 }
 
+export function sanitizeOfficialPlatformIconUrl(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.replace(/[\r\n\t]+/g, '').trim();
+  if (!trimmed || trimmed.length > 120000) return '';
+  if (/^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/.test(trimmed)) {
+    return trimmed;
+  }
+  if (trimmed.startsWith('https://')) {
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.protocol === 'https:' && parsed.hostname && parsed.hostname.includes('.')) {
+        return trimmed;
+      }
+    } catch {
+      return '';
+    }
+  }
+  return '';
+}
+
 function normalizeOfficialPlatformsConfig(d: Record<string, unknown>): OfficialPlatformsConfig {
   return {
     enabled: d.enabled !== undefined ? Boolean(d.enabled) : true,
@@ -3625,6 +3657,18 @@ function normalizeOfficialPlatformsConfig(d: Record<string, unknown>): OfficialP
     tiktokUrl: sanitizeOfficialPlatformUrl(d.tiktokUrl),
     whatsappUrl: sanitizeOfficialPlatformUrl(d.whatsappUrl),
     chachatUrl: sanitizeOfficialPlatformUrl(d.chachatUrl),
+    facebookHidden: Boolean(d.facebookHidden),
+    telegramHidden: Boolean(d.telegramHidden),
+    instagramHidden: Boolean(d.instagramHidden),
+    tiktokHidden: Boolean(d.tiktokHidden),
+    whatsappHidden: Boolean(d.whatsappHidden),
+    chachatHidden: Boolean(d.chachatHidden),
+    facebookIconUrl: sanitizeOfficialPlatformIconUrl(d.facebookIconUrl),
+    telegramIconUrl: sanitizeOfficialPlatformIconUrl(d.telegramIconUrl),
+    instagramIconUrl: sanitizeOfficialPlatformIconUrl(d.instagramIconUrl),
+    tiktokIconUrl: sanitizeOfficialPlatformIconUrl(d.tiktokIconUrl),
+    whatsappIconUrl: sanitizeOfficialPlatformIconUrl(d.whatsappIconUrl),
+    chachatIconUrl: sanitizeOfficialPlatformIconUrl(d.chachatIconUrl),
     updatedBy: d.updatedBy ? String(d.updatedBy) : undefined,
     updatedAt:
       d.updatedAt instanceof Timestamp
@@ -3656,6 +3700,18 @@ async function fetchFirestoreRestOfficialPlatforms(): Promise<OfficialPlatformsC
         tiktokUrl?: { stringValue?: string };
         whatsappUrl?: { stringValue?: string };
         chachatUrl?: { stringValue?: string };
+        facebookHidden?: { booleanValue?: boolean };
+        telegramHidden?: { booleanValue?: boolean };
+        instagramHidden?: { booleanValue?: boolean };
+        tiktokHidden?: { booleanValue?: boolean };
+        whatsappHidden?: { booleanValue?: boolean };
+        chachatHidden?: { booleanValue?: boolean };
+        facebookIconUrl?: { stringValue?: string };
+        telegramIconUrl?: { stringValue?: string };
+        instagramIconUrl?: { stringValue?: string };
+        tiktokIconUrl?: { stringValue?: string };
+        whatsappIconUrl?: { stringValue?: string };
+        chachatIconUrl?: { stringValue?: string };
         updatedBy?: { stringValue?: string };
         updatedAt?: { timestampValue?: string };
       };
@@ -3670,6 +3726,18 @@ async function fetchFirestoreRestOfficialPlatforms(): Promise<OfficialPlatformsC
       tiktokUrl: f.tiktokUrl?.stringValue,
       whatsappUrl: f.whatsappUrl?.stringValue,
       chachatUrl: f.chachatUrl?.stringValue,
+      facebookHidden: f.facebookHidden?.booleanValue,
+      telegramHidden: f.telegramHidden?.booleanValue,
+      instagramHidden: f.instagramHidden?.booleanValue,
+      tiktokHidden: f.tiktokHidden?.booleanValue,
+      whatsappHidden: f.whatsappHidden?.booleanValue,
+      chachatHidden: f.chachatHidden?.booleanValue,
+      facebookIconUrl: f.facebookIconUrl?.stringValue,
+      telegramIconUrl: f.telegramIconUrl?.stringValue,
+      instagramIconUrl: f.instagramIconUrl?.stringValue,
+      tiktokIconUrl: f.tiktokIconUrl?.stringValue,
+      whatsappIconUrl: f.whatsappIconUrl?.stringValue,
+      chachatIconUrl: f.chachatIconUrl?.stringValue,
       updatedBy: f.updatedBy?.stringValue,
       updatedAt: f.updatedAt?.timestampValue,
     });
@@ -3731,6 +3799,18 @@ export async function updateOfficialPlatformsConfig(
     tiktokUrl: sanitizeOfficialPlatformUrl(config.tiktokUrl),
     whatsappUrl: sanitizeOfficialPlatformUrl(config.whatsappUrl),
     chachatUrl: sanitizeOfficialPlatformUrl(config.chachatUrl),
+    facebookHidden: Boolean(config.facebookHidden),
+    telegramHidden: Boolean(config.telegramHidden),
+    instagramHidden: Boolean(config.instagramHidden),
+    tiktokHidden: Boolean(config.tiktokHidden),
+    whatsappHidden: Boolean(config.whatsappHidden),
+    chachatHidden: Boolean(config.chachatHidden),
+    facebookIconUrl: sanitizeOfficialPlatformIconUrl(config.facebookIconUrl),
+    telegramIconUrl: sanitizeOfficialPlatformIconUrl(config.telegramIconUrl),
+    instagramIconUrl: sanitizeOfficialPlatformIconUrl(config.instagramIconUrl),
+    tiktokIconUrl: sanitizeOfficialPlatformIconUrl(config.tiktokIconUrl),
+    whatsappIconUrl: sanitizeOfficialPlatformIconUrl(config.whatsappIconUrl),
+    chachatIconUrl: sanitizeOfficialPlatformIconUrl(config.chachatIconUrl),
     updatedBy: auth.currentUser.uid,
     updatedAt: serverTimestamp(),
   };
@@ -3746,6 +3826,18 @@ export async function updateOfficialPlatformsConfig(
       tiktokUrl: cleanPayload.tiktokUrl,
       whatsappUrl: cleanPayload.whatsappUrl,
       chachatUrl: cleanPayload.chachatUrl,
+      facebookHidden: cleanPayload.facebookHidden,
+      telegramHidden: cleanPayload.telegramHidden,
+      instagramHidden: cleanPayload.instagramHidden,
+      tiktokHidden: cleanPayload.tiktokHidden,
+      whatsappHidden: cleanPayload.whatsappHidden,
+      chachatHidden: cleanPayload.chachatHidden,
+      facebookIconUrl: cleanPayload.facebookIconUrl,
+      telegramIconUrl: cleanPayload.telegramIconUrl,
+      instagramIconUrl: cleanPayload.instagramIconUrl,
+      tiktokIconUrl: cleanPayload.tiktokIconUrl,
+      whatsappIconUrl: cleanPayload.whatsappIconUrl,
+      chachatIconUrl: cleanPayload.chachatIconUrl,
       updatedBy: auth.currentUser.uid,
       updatedAt: new Date().toISOString(),
     };
