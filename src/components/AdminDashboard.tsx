@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { User } from 'firebase/auth';
 import {
   AdminRoleRecord,
@@ -98,7 +98,15 @@ import {
 } from '../config/appVersion';
 import { playPrePrayerVoiceAlert, PRAYER_SOUND_OPTIONS } from '../services/prayerNotificationService';
 import { fetchReciters } from '../services/mp3QuranApi';
-import { setCustomReciterPortraitsMap } from '../services/reciterPortraits';
+import { getCustomReciterPortraitsMap, setCustomReciterPortraitsMap } from '../services/reciterPortraits';
+import {
+  AutoReciterBatchMatch,
+  AutoReciterCandidate,
+  AutoSearchProgress,
+  ReciterCandidateSource,
+  autoSearchMissingReciterPhotos,
+  searchCandidatesForSingleReciter,
+} from '../services/reciterAutoPhotoSearch';
 import { Reciter } from '../types/nour';
 import { ReciterAvatar } from './ReciterAvatar';
 import { getTicketCategoryLabel, getTicketStatusMeta } from './SupportTicketsPanel';
@@ -613,11 +621,49 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [reciterSearch, setReciterSearch] = useState('');
   const [reciterPhotoFilter, setReciterPhotoFilter] = useState<'all' | 'custom' | 'default'>('all');
   const [recitersVisibleCount, setRecitersVisibleCount] = useState(30);
-  const [customPortraits, setCustomPortraits] = useState<Record<number, string>>({});
+  const [customPortraits, setCustomPortraits] = useState<Record<number, string>>(() =>
+    getCustomReciterPortraitsMap()
+  );
+  const portraitsSyncReadyRef = useRef(false);
   const [reciterUrlDrafts, setReciterUrlDrafts] = useState<Record<number, string>>({});
   const [openUrlEditorId, setOpenUrlEditorId] = useState<number | null>(null);
   const [savingReciterId, setSavingReciterId] = useState<number | null>(null);
   const [reciterNotice, setReciterNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [autoSearchingBatch, setAutoSearchingBatch] = useState(false);
+  const [autoSearchProgress, setAutoSearchProgress] = useState<AutoSearchProgress | null>(null);
+  const [autoBatchMatches, setAutoBatchMatches] = useState<AutoReciterBatchMatch[]>([]);
+  const [selectedAutoMatchIds, setSelectedAutoMatchIds] = useState<Record<number, boolean>>({});
+  const [savingAutoBatch, setSavingAutoBatch] = useState(false);
+  const [batchSaveProgress, setBatchSaveProgress] = useState<{ saved: number; total: number } | null>(null);
+  const [singleAutoPanelId, setSingleAutoPanelId] = useState<number | null>(null);
+  const [singleAutoQueryDrafts, setSingleAutoQueryDrafts] = useState<Record<number, string>>({});
+  const [singleAutoCandidates, setSingleAutoCandidates] = useState<Record<number, AutoReciterCandidate[]>>({});
+  const [loadingSingleAutoId, setLoadingSingleAutoId] = useState<number | null>(null);
+  const [googleSearchWarning, setGoogleSearchWarning] = useState<string | null>(null);
+  const autoSearchAbortRef = useRef<AbortController | null>(null);
+
+  const formatCandidateSourceLabel = (source: ReciterCandidateSource | undefined, uiLang: string) => {
+    switch (source) {
+      case 'google':
+        return uiLang === 'ar' ? 'جوجل' : 'Google';
+      case 'wikidata':
+        return uiLang === 'ar' ? 'ويكي بيانات' : 'Wikidata';
+      case 'arwiki':
+        return uiLang === 'ar' ? 'ويكيبيديا ع' : 'ar.wiki';
+      case 'enwiki':
+        return uiLang === 'ar' ? 'ويكيبيديا E' : 'en.wiki';
+      case 'commons':
+        return uiLang === 'ar' ? 'كومنز' : 'Commons';
+      default:
+        return uiLang === 'ar' ? 'بحث' : 'Web';
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      autoSearchAbortRef.current?.abort();
+    };
+  }, []);
 
   // Support Tickets State
   const [supportTickets, setSupportTickets] = useState<SupportTicket[]>([]);
@@ -671,10 +717,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   useEffect(() => {
     if (!isAdmin) return;
     return subscribeToReciterPortraits((nextMap) => {
+      portraitsSyncReadyRef.current = true;
       setCustomPortraits(nextMap);
-      setCustomReciterPortraitsMap(nextMap);
     });
   }, [isAdmin]);
+
+  useEffect(() => {
+    if (!isAdmin || !portraitsSyncReadyRef.current) return;
+    setCustomReciterPortraitsMap(customPortraits);
+  }, [isAdmin, customPortraits]);
 
   useEffect(() => {
     if (!isAdmin) return;
@@ -1522,11 +1573,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     try {
       const dataUrl = await compressReciterAvatarToDataUrl(file);
       const savedUrl = await upsertReciterPortrait(reciter.id, dataUrl);
-      setCustomPortraits((prev) => {
-        const next = { ...prev, [reciter.id]: savedUrl };
-        setCustomReciterPortraitsMap(next);
-        return next;
-      });
+      portraitsSyncReadyRef.current = true;
+      setCustomPortraits((prev) => ({ ...prev, [reciter.id]: savedUrl }));
       setOpenUrlEditorId(null);
       setReciterNotice({
         type: 'ok',
@@ -1562,11 +1610,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     setSavingReciterId(reciter.id);
     try {
       const savedUrl = await upsertReciterPortrait(reciter.id, safe);
-      setCustomPortraits((prev) => {
-        const next = { ...prev, [reciter.id]: savedUrl };
-        setCustomReciterPortraitsMap(next);
-        return next;
-      });
+      portraitsSyncReadyRef.current = true;
+      setCustomPortraits((prev) => ({ ...prev, [reciter.id]: savedUrl }));
       setOpenUrlEditorId(null);
       setReciterNotice({
         type: 'ok',
@@ -1590,10 +1635,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     setSavingReciterId(reciter.id);
     try {
       await deleteReciterPortrait(reciter.id);
+      portraitsSyncReadyRef.current = true;
       setCustomPortraits((prev) => {
         const next = { ...prev };
         delete next[reciter.id];
-        setCustomReciterPortraitsMap(next);
         return next;
       });
       setReciterNotice({
@@ -1607,6 +1652,213 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       setReciterNotice({
         type: 'err',
         text: err instanceof Error ? err.message : 'Failed to reset portrait',
+      });
+    } finally {
+      setSavingReciterId(null);
+    }
+  };
+
+  const handleStartBatchAutoSearch = async () => {
+    if (autoSearchingBatch || recitersList.length === 0) return;
+    const missing = recitersList.filter((r) => !customPortraits[r.id]);
+    if (missing.length === 0) {
+      setReciterNotice({
+        type: 'ok',
+        text:
+          lang === 'ar'
+            ? 'جميع القراء في القائمة لديهم صور مخصصة بالفعل.'
+            : 'All reciters already have custom portraits.',
+      });
+      return;
+    }
+
+    autoSearchAbortRef.current?.abort();
+    const controller = new AbortController();
+    autoSearchAbortRef.current = controller;
+
+    setReciterNotice(null);
+    setGoogleSearchWarning(null);
+    setAutoSearchingBatch(true);
+    setAutoBatchMatches([]);
+    setSelectedAutoMatchIds({});
+    setAutoSearchProgress({ processed: 0, total: missing.length, foundCount: 0, phase: 'batch' });
+
+    try {
+      const [arList, enList] = await Promise.all([
+        fetchReciters('ar').catch(() => [] as Reciter[]),
+        fetchReciters('en').catch(() => [] as Reciter[]),
+      ]);
+      const arById = new Map(arList.map((r) => [r.id, r.name]));
+      const enById = new Map(enList.map((r) => [r.id, r.name]));
+
+      const inputs = missing.map((r) => ({
+        id: r.id,
+        nameAr: arById.get(r.id) || r.name,
+        nameEn: enById.get(r.id) || '',
+      }));
+
+      const matches = await autoSearchMissingReciterPhotos(inputs, {
+        signal: controller.signal,
+        runDeepSearch: true,
+        onProgress: (prog) => {
+          setAutoSearchProgress(prog);
+        },
+        onBackendStatus: (status) => {
+          if (!status.googleConfigured) {
+            setGoogleSearchWarning(
+              lang === 'ar'
+                ? 'تنبيه: محرك جوجل على الخادم غير مهيأ حالياً (GEMINI_API_KEY غير مضبوط)؛ يتم الاعتماد على ويكيبيديا وكومنز.'
+                : 'Note: Server-side Google Search (GEMINI_API_KEY) is not active; using Wikipedia & Commons fallback.'
+            );
+          }
+        },
+      });
+
+      setAutoBatchMatches(matches);
+      const initialSelected: Record<number, boolean> = {};
+      matches.forEach((m) => {
+        initialSelected[m.reciterId] = true;
+      });
+      setSelectedAutoMatchIds(initialSelected);
+
+      setReciterNotice({
+        type: matches.length > 0 ? 'ok' : 'err',
+        text:
+          matches.length > 0
+            ? lang === 'ar'
+              ? `تم العثور على ${formatNumber(matches.length, lang)} صورة مقترحة من جوجل والمصادر الموثوقة! راجعها بالأسفل ثم اضغط «اعتماد وحفظ المحدد».`
+              : `Found ${matches.length} suggested portraits via Google & trusted sources! Review below and click Save Selected.`
+            : lang === 'ar'
+            ? 'لم يُعثر على صور إضافية تلقائياً للقراء المتبقين؛ يمكنك استخدام «بحث جوجل» الفردي مع تعديل الاسم.'
+            : 'No additional portraits found automatically. Try individual Google search with a refined name.',
+      });
+    } catch {
+      setReciterNotice({
+        type: 'err',
+        text: lang === 'ar' ? 'حدث خطأ أثناء البحث التلقائي عن صور القراء.' : 'Error during automatic portrait search.',
+      });
+    } finally {
+      setAutoSearchingBatch(false);
+    }
+  };
+
+  const handleStopBatchAutoSearch = () => {
+    autoSearchAbortRef.current?.abort();
+  };
+
+  const handleSaveSelectedAutoMatches = async () => {
+    const chosen = autoBatchMatches.filter((m) => selectedAutoMatchIds[m.reciterId] && m.selectedUrl);
+    if (chosen.length === 0) return;
+
+    setSavingAutoBatch(true);
+    setReciterNotice(null);
+    setBatchSaveProgress({ saved: 0, total: chosen.length });
+
+    let successCount = 0;
+    const savedIds = new Set<number>();
+    const savedMap: Record<number, string> = {};
+
+    for (let i = 0; i < chosen.length; i++) {
+      const item = chosen[i];
+      try {
+        const savedUrl = await upsertReciterPortrait(item.reciterId, item.selectedUrl);
+        savedIds.add(item.reciterId);
+        savedMap[item.reciterId] = savedUrl;
+        successCount += 1;
+      } catch {
+        // Continue saving remaining portraits even if one fails
+      }
+      setBatchSaveProgress({ saved: i + 1, total: chosen.length });
+    }
+
+    if (successCount > 0) {
+      portraitsSyncReadyRef.current = true;
+      setCustomPortraits((prev) => ({ ...prev, ...savedMap }));
+    }
+
+    setAutoBatchMatches((prev) => prev.filter((m) => !savedIds.has(m.reciterId)));
+    setSelectedAutoMatchIds((prev) => {
+      const next = { ...prev };
+      savedIds.forEach((id) => delete next[id]);
+      return next;
+    });
+    setSavingAutoBatch(false);
+    setBatchSaveProgress(null);
+
+    setReciterNotice({
+      type: successCount > 0 ? 'ok' : 'err',
+      text:
+        successCount > 0
+          ? lang === 'ar'
+            ? `تم حفظ وتطبيق ${formatNumber(successCount, lang)} صورة قارئ في التطبيق بنجاح!`
+            : `Successfully saved ${successCount} reciter portraits live!`
+          : lang === 'ar'
+          ? 'تعذر حفظ الصور المختارة. تأكد من اتصالك وصلاحيات المشرف.'
+          : 'Failed to save selected portraits.',
+    });
+  };
+
+  const handleSingleReciterAutoSearch = async (reciter: Reciter, customQuery?: string) => {
+    setSingleAutoPanelId(reciter.id);
+    setOpenUrlEditorId(null);
+    setLoadingSingleAutoId(reciter.id);
+    setReciterNotice(null);
+    setGoogleSearchWarning(null);
+
+    try {
+      const [arList, enList] = await Promise.all([
+        fetchReciters('ar').catch(() => [] as Reciter[]),
+        fetchReciters('en').catch(() => [] as Reciter[]),
+      ]);
+      const arName = arList.find((r) => r.id === reciter.id)?.name || reciter.name;
+      const enName = enList.find((r) => r.id === reciter.id)?.name || '';
+      const q = customQuery !== undefined ? customQuery : singleAutoQueryDrafts[reciter.id];
+
+      const { candidates, backendStatus } = await searchCandidatesForSingleReciter(
+        arName,
+        enName,
+        q,
+        undefined,
+        reciter.id
+      );
+      if (!backendStatus.googleConfigured) {
+        setGoogleSearchWarning(
+          lang === 'ar'
+            ? 'تنبيه: محرك جوجل على الخادم غير مهيأ حالياً (GEMINI_API_KEY غير مضبوط)؛ النتائج الظاهرة من ويكيبيديا وكومنز.'
+            : 'Note: Server-side Google Search (GEMINI_API_KEY) is not active; showing Wikipedia & Commons results.'
+        );
+      }
+      setSingleAutoCandidates((prev) => ({ ...prev, [reciter.id]: candidates }));
+      if (!singleAutoQueryDrafts[reciter.id]) {
+        setSingleAutoQueryDrafts((prev) => ({ ...prev, [reciter.id]: arName }));
+      }
+    } catch {
+      setSingleAutoCandidates((prev) => ({ ...prev, [reciter.id]: [] }));
+    } finally {
+      setLoadingSingleAutoId(null);
+    }
+  };
+
+  const handleApplyCandidateUrl = async (reciterId: number, reciterName: string, url: string) => {
+    setSavingReciterId(reciterId);
+    setReciterNotice(null);
+    try {
+      const savedUrl = await upsertReciterPortrait(reciterId, url);
+      portraitsSyncReadyRef.current = true;
+      setCustomPortraits((prev) => ({ ...prev, [reciterId]: savedUrl }));
+      setAutoBatchMatches((prev) => prev.filter((m) => m.reciterId !== reciterId));
+      setSingleAutoPanelId(null);
+      setReciterNotice({
+        type: 'ok',
+        text:
+          lang === 'ar'
+            ? `تم اعتماد صورة القارئ «${reciterName}» فوراً.`
+            : `Applied portrait for ${reciterName}.`,
+      });
+    } catch (err) {
+      setReciterNotice({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Failed to save selected portrait',
       });
     } finally {
       setSavingReciterId(null);
@@ -2714,8 +2966,33 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="relative min-w-[220px]">
+                <div className="flex flex-wrap items-center gap-2">
+                {autoSearchingBatch ? (
+                  <button
+                    type="button"
+                    onClick={handleStopBatchAutoSearch}
+                    className="min-h-[38px] px-4 rounded-full bg-[#FFDAD6] dark:bg-[#93000A]/55 text-[#93000A] dark:text-[#FFB4AB] text-xs font-bold inline-flex items-center gap-1.5 hover:brightness-95 transition-all"
+                  >
+                    <span className="material-symbols-outlined text-[16px]" aria-hidden="true">stop_circle</span>
+                    <span>{lang === 'ar' ? 'إيقاف البحث' : 'Stop Search'}</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={loadingReciters || recitersList.length === 0 || savingAutoBatch}
+                    onClick={() => void handleStartBatchAutoSearch()}
+                    className="min-h-[38px] px-4 rounded-full bg-[#6C1530] hover:bg-[#8A2D46] dark:bg-[#FFB2BF] dark:text-[#620C29] text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-sm disabled:opacity-55 transition-colors"
+                  >
+                    <span className="material-symbols-outlined text-[16px]" aria-hidden="true">travel_explore</span>
+                    <span>
+                      {lang === 'ar'
+                        ? 'بحث جوجل التلقائي عن الصور المفقودة'
+                        : 'Google Auto-Search Missing Photos'}
+                    </span>
+                  </button>
+                )}
+
+                <div className="relative min-w-[200px]">
                   <span className="material-symbols-outlined text-[18px] text-[#554245] dark:text-[#DBC0C3] absolute top-1/2 -translate-y-1/2 start-3.5 pointer-events-none" aria-hidden="true">
                     search
                   </span>
@@ -2736,7 +3013,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     [
                       { id: 'all', ar: 'الكل', en: 'All' },
                       { id: 'custom', ar: 'بصورة مخصصة', en: 'Custom' },
-                      { id: 'default', ar: 'افتراضي', en: 'Default' },
+                      { id: 'default', ar: 'بدون صورة', en: 'Default' },
                     ] as const
                   ).map((f) => (
                     <button
@@ -2758,6 +3035,217 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </div>
               </div>
             </div>
+
+            {autoSearchingBatch && autoSearchProgress && (
+              <div className="rounded-2xl bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/55 dark:border-white/12 p-4 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">
+                  <span>
+                    {autoSearchProgress.phase === 'batch'
+                      ? lang === 'ar'
+                        ? 'المرحلة ١: المطابقة السريعة في الموسوعة...'
+                        : 'Phase 1: Fast encyclopedia batch lookup...'
+                      : autoSearchProgress.phase === 'google'
+                      ? lang === 'ar'
+                        ? 'المرحلة ٢: البحث عبر جوجل والمصادر الإسلامية عن القراء المتبقين...'
+                        : 'Phase 2: Google Search & Islamic portals for remaining reciters...'
+                      : lang === 'ar'
+                      ? 'المرحلة ٢: البحث العميق في المصادر المتاحة...'
+                      : 'Phase 2: Deep search across available sources...'}
+                  </span>
+                  <span className="tabular-nums text-[#276866] dark:text-[#93D2CF]">
+                    {lang === 'ar'
+                      ? `فُحص ${formatNumber(autoSearchProgress.processed, lang)} / ${formatNumber(autoSearchProgress.total, lang)} · وُجدت ${formatNumber(autoSearchProgress.foundCount, lang)} صورة`
+                      : `${autoSearchProgress.processed}/${autoSearchProgress.total} · ${autoSearchProgress.foundCount} found`}
+                  </span>
+                </div>
+                <div className="h-2 rounded-full bg-[#E6E1E2] dark:bg-[#141314] overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-[#276866] dark:bg-[#93D2CF] transition-all duration-300"
+                    style={{
+                      width: `${Math.min(
+                        100,
+                        Math.round((autoSearchProgress.processed / Math.max(1, autoSearchProgress.total)) * 100)
+                      )}%`,
+                    }}
+                  />
+                </div>
+              </div>
+            )}
+
+            {googleSearchWarning && (
+              <div className="rounded-2xl px-4 py-2.5 text-xs font-semibold border bg-[#FFF3CD]/75 dark:bg-[#5E4200]/35 border-[#D6A100]/40 text-[#6B4A00] dark:text-[#FFE082]">
+                {googleSearchWarning}
+              </div>
+            )}
+
+            {autoBatchMatches.length > 0 && (
+              <div className="rounded-2xl bg-[#AEEEEB]/25 dark:bg-[#00504E]/22 border border-[#276866]/45 dark:border-[#93D2CF]/40 p-4 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h3 className="text-sm font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">
+                      {lang === 'ar'
+                        ? `نتائج البحث التلقائي للمراجعة (${formatNumber(autoBatchMatches.length, lang)} قارئ)`
+                        : `Auto-Search Review (${autoBatchMatches.length} matches)`}
+                    </h3>
+                    <p className="text-[11px] text-[#554245] dark:text-[#DBC0C3]">
+                      {lang === 'ar'
+                        ? 'راجع الصور المقترحة وألغِ تحديد أي صورة لا تناسبك، ثم اضغط اعتماد وحفظ المحدد دفعة واحدة.'
+                        : 'Review suggestions, uncheck any unwanted match, and save all checked portraits in one batch.'}
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={savingAutoBatch}
+                      onClick={() => {
+                        const allChecked = autoBatchMatches.every((m) => selectedAutoMatchIds[m.reciterId]);
+                        const next: Record<number, boolean> = {};
+                        autoBatchMatches.forEach((m) => {
+                          next[m.reciterId] = !allChecked;
+                        });
+                        setSelectedAutoMatchIds(next);
+                      }}
+                      className="min-h-[36px] px-3.5 rounded-full bg-white dark:bg-[#141314] border border-[#DBC0C3]/65 dark:border-white/15 text-xs font-bold text-[#1C1B1C] dark:text-[#E6E1E2]"
+                    >
+                      {autoBatchMatches.every((m) => selectedAutoMatchIds[m.reciterId])
+                        ? lang === 'ar'
+                          ? 'إلغاء تحديد الكل'
+                          : 'Uncheck All'
+                        : lang === 'ar'
+                        ? 'تحديد الكل'
+                        : 'Select All'}
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={
+                        savingAutoBatch ||
+                        autoBatchMatches.filter((m) => selectedAutoMatchIds[m.reciterId]).length === 0
+                      }
+                      onClick={() => void handleSaveSelectedAutoMatches()}
+                      className="min-h-[38px] px-4 rounded-full bg-[#276866] hover:bg-[#1e5351] dark:bg-[#93D2CF] dark:text-[#003736] text-white text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-55"
+                    >
+                      <span className="material-symbols-outlined text-[16px]" aria-hidden="true">done_all</span>
+                      <span>
+                        {savingAutoBatch && batchSaveProgress
+                          ? lang === 'ar'
+                            ? `جاري الحفظ (${formatNumber(batchSaveProgress.saved, lang)}/${formatNumber(batchSaveProgress.total, lang)})...`
+                            : `Saving (${batchSaveProgress.saved}/${batchSaveProgress.total})...`
+                          : lang === 'ar'
+                          ? `اعتماد وحفظ المحدد (${formatNumber(
+                              autoBatchMatches.filter((m) => selectedAutoMatchIds[m.reciterId]).length,
+                              lang
+                            )})`
+                          : `Save Selected (${
+                              autoBatchMatches.filter((m) => selectedAutoMatchIds[m.reciterId]).length
+                            })`}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={savingAutoBatch}
+                      onClick={() => setAutoBatchMatches([])}
+                      className="min-h-[36px] px-3 rounded-full text-xs font-bold text-[#93000A] dark:text-[#FFB4AB] hover:bg-[#FFDAD6]/50"
+                    >
+                      {lang === 'ar' ? 'إغلاق' : 'Dismiss'}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {autoBatchMatches.map((match) => {
+                    const checked = Boolean(selectedAutoMatchIds[match.reciterId]);
+                    const activeCandidate =
+                      match.candidates.find((c) => c.url === match.selectedUrl) || match.candidates[0];
+                    return (
+                      <div
+                        key={match.reciterId}
+                        className={`rounded-2xl border p-3.5 space-y-2.5 transition-colors ${
+                          checked
+                            ? 'bg-white dark:bg-[#141314] border-[#276866]/55 dark:border-[#93D2CF]/50'
+                            : 'bg-[#F7F2F3]/75 dark:bg-[#201F20]/55 border-[#DBC0C3]/40 dark:border-white/10 opacity-65'
+                        }`}
+                      >
+                        <div className="flex items-start gap-2.5">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            disabled={savingAutoBatch}
+                            onChange={(e) =>
+                              setSelectedAutoMatchIds((prev) => ({
+                                ...prev,
+                                [match.reciterId]: e.target.checked,
+                              }))
+                            }
+                            className="mt-1.5 w-4 h-4 accent-[#276866] shrink-0"
+                          />
+                          <img
+                            src={match.selectedUrl}
+                            alt={match.reciterName}
+                            referrerPolicy="no-referrer"
+                            className="w-14 h-14 rounded-full object-cover object-top border border-[#276866]/35 shrink-0 bg-[#F1EDEE]"
+                          />
+                          <div className="min-w-0 flex-1 space-y-0.5">
+                            <div className="flex items-center justify-between gap-1.5">
+                              <p className="text-xs font-bold text-[#1C1B1C] dark:text-[#E6E1E2] truncate">
+                                {match.reciterName}
+                              </p>
+                              <span className="text-[10px] font-bold text-[#6C1530] dark:text-[#FFB2BF] shrink-0">
+                                {formatCandidateSourceLabel(activeCandidate?.source, lang)}
+                              </span>
+                            </div>
+                            <p className="text-[11px] font-medium text-[#276866] dark:text-[#93D2CF] truncate">
+                              {activeCandidate?.title}
+                            </p>
+                            {activeCandidate?.description && (
+                              <p className="text-[10px] text-[#554245] dark:text-[#DBC0C3] line-clamp-2">
+                                {activeCandidate.description}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+
+                        {match.candidates.length > 1 && (
+                          <div className="flex items-center gap-1.5 pt-1 border-t border-[#DBC0C3]/35 dark:border-white/8 overflow-x-auto">
+                            <span className="text-[10px] font-bold text-[#554245] dark:text-[#DBC0C3] shrink-0">
+                              {lang === 'ar' ? 'خيارات:' : 'Alt:'}
+                            </span>
+                            {match.candidates.map((cand) => (
+                              <button
+                                key={cand.url}
+                                type="button"
+                                onClick={() =>
+                                  setAutoBatchMatches((prev) =>
+                                    prev.map((m) =>
+                                      m.reciterId === match.reciterId ? { ...m, selectedUrl: cand.url } : m
+                                    )
+                                  )
+                                }
+                                title={cand.title}
+                                className={`w-8 h-8 rounded-full overflow-hidden border-2 shrink-0 transition-transform ${
+                                  match.selectedUrl === cand.url
+                                    ? 'border-[#276866] dark:border-[#93D2CF] scale-105'
+                                    : 'border-transparent opacity-70 hover:opacity-100'
+                                }`}
+                              >
+                                <img
+                                  src={cand.url}
+                                  alt={cand.title}
+                                  referrerPolicy="no-referrer"
+                                  className="w-full h-full object-cover object-top"
+                                />
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             {reciterNotice && (
               <div
@@ -2786,6 +3274,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     const hasCustom = Boolean(customPortraits[reciter.id]);
                     const isBusy = savingReciterId === reciter.id;
                     const isUrlOpen = openUrlEditorId === reciter.id;
+                    const isSingleAutoOpen = singleAutoPanelId === reciter.id;
+                    const isSingleSearching = loadingSingleAutoId === reciter.id;
+                    const singleCandidates = singleAutoCandidates[reciter.id] || [];
 
                     return (
                       <div
@@ -2821,7 +3312,27 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           </div>
                         </div>
 
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => {
+                              if (isSingleAutoOpen) {
+                                setSingleAutoPanelId(null);
+                              } else {
+                                void handleSingleReciterAutoSearch(reciter);
+                              }
+                            }}
+                            className={`min-h-[36px] px-3 rounded-full text-xs font-bold inline-flex items-center gap-1 transition-colors shrink-0 ${
+                              isSingleAutoOpen
+                                ? 'bg-[#6C1530] text-white dark:bg-[#FFB2BF] dark:text-[#620C29]'
+                                : 'bg-[#F8DCDF] dark:bg-[#8A2D46]/45 text-[#6C1530] dark:text-[#FFA8B9] hover:brightness-95'
+                            }`}
+                          >
+                            <span className="material-symbols-outlined text-[15px]" aria-hidden="true">travel_explore</span>
+                            <span>{lang === 'ar' ? 'بحث جوجل' : 'Google'}</span>
+                          </button>
+
                           <label
                             className={`flex-1 min-h-[36px] px-3 rounded-full bg-[#276866] hover:bg-[#1e5351] dark:bg-[#93D2CF] dark:text-[#003736] text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
                               isBusy ? 'opacity-60 pointer-events-none' : ''
@@ -2834,7 +3345,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                   ? 'جاري الحفظ...'
                                   : 'Saving...'
                                 : lang === 'ar'
-                                ? 'رفع صورة'
+                                ? 'رفع'
                                 : 'Upload'}
                             </span>
                             <input
@@ -2849,6 +3360,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             type="button"
                             disabled={isBusy}
                             onClick={() => {
+                              setSingleAutoPanelId(null);
                               setOpenUrlEditorId(isUrlOpen ? null : reciter.id);
                               setReciterUrlDrafts((prev) => ({
                                 ...prev,
@@ -2861,7 +3373,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             }}
                             className="min-h-[36px] px-3 rounded-full bg-white dark:bg-[#141314] border border-[#DBC0C3]/65 dark:border-white/15 text-xs font-semibold text-[#1C1B1C] dark:text-[#E6E1E2] hover:border-[#6C1530]/45 shrink-0"
                           >
-                            {lang === 'ar' ? 'رابط صورة' : 'URL'}
+                            {lang === 'ar' ? 'رابط' : 'URL'}
                           </button>
 
                           {hasCustom && (
@@ -2876,6 +3388,78 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             </button>
                           )}
                         </div>
+
+                        {isSingleAutoOpen && (
+                          <div className="rounded-xl bg-white dark:bg-[#141314] border border-[#DBC0C3]/55 dark:border-white/12 p-3 space-y-2.5">
+                            <div className="flex items-center gap-1.5">
+                              <input
+                                type="text"
+                                value={singleAutoQueryDrafts[reciter.id] ?? reciter.name}
+                                onChange={(e) =>
+                                  setSingleAutoQueryDrafts((prev) => ({
+                                    ...prev,
+                                    [reciter.id]: e.target.value,
+                                  }))
+                                }
+                                placeholder={lang === 'ar' ? 'عدّل الاسم للبحث...' : 'Refine name...'}
+                                className="flex-1 min-w-0 min-h-[34px] px-3 rounded-lg bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/50 dark:border-white/10 text-xs text-[#1C1B1C] dark:text-[#E6E1E2]"
+                              />
+                              <button
+                                type="button"
+                                disabled={isSingleSearching}
+                                onClick={() =>
+                                  void handleSingleReciterAutoSearch(
+                                    reciter,
+                                    singleAutoQueryDrafts[reciter.id] ?? reciter.name
+                                  )
+                                }
+                                className="min-h-[34px] px-3 rounded-lg bg-[#6C1530] text-white dark:bg-[#FFB2BF] dark:text-[#620C29] text-[11px] font-bold shrink-0"
+                              >
+                                {isSingleSearching ? '...' : lang === 'ar' ? 'بحث' : 'Go'}
+                              </button>
+                            </div>
+
+                            {isSingleSearching ? (
+                              <p className="text-[11px] text-[#554245] dark:text-[#DBC0C3] py-2 text-center">
+                                {lang === 'ar'
+                                  ? 'جاري البحث عبر جوجل والمصادر الإسلامية...'
+                                  : 'Searching Google & trusted Islamic sources...'}
+                              </p>
+                            ) : singleCandidates.length === 0 ? (
+                              <p className="text-[11px] text-[#554245] dark:text-[#DBC0C3] py-2 text-center">
+                                {lang === 'ar'
+                                  ? 'لم تُوجد صورة مطابقة. جرّب كتابة الاسم بشكل أقصر أو بالإنجليزية أعلاه ثم اضغط بحث.'
+                                  : 'No matches. Try a shorter or Arabic name above and click Go.'}
+                              </p>
+                            ) : (
+                              <div className="grid grid-cols-3 gap-2">
+                                {singleCandidates.map((cand) => (
+                                  <button
+                                    key={cand.url}
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() => void handleApplyCandidateUrl(reciter.id, reciter.name, cand.url)}
+                                    title={`${cand.title} (${formatCandidateSourceLabel(cand.source, lang)})${cand.description ? ` — ${cand.description}` : ''}`}
+                                    className="group p-1.5 rounded-xl border border-[#DBC0C3]/45 dark:border-white/10 hover:border-[#276866] dark:hover:border-[#93D2CF] bg-[#FDF8F9] dark:bg-[#201F20] flex flex-col items-center gap-1 transition-all"
+                                  >
+                                    <img
+                                      src={cand.url}
+                                      alt={cand.title}
+                                      referrerPolicy="no-referrer"
+                                      className="w-12 h-12 rounded-full object-cover object-top group-hover:scale-105 transition-transform"
+                                    />
+                                    <span className="text-[10px] font-bold text-[#1C1B1C] dark:text-[#E6E1E2] truncate w-full text-center">
+                                      {cand.title}
+                                    </span>
+                                    <span className="text-[9px] font-semibold text-[#276866] dark:text-[#93D2CF]">
+                                      {formatCandidateSourceLabel(cand.source, lang)}
+                                    </span>
+                                  </button>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        )}
 
                         {isUrlOpen && (
                           <div className="flex items-center gap-1.5 pt-1">

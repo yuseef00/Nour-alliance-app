@@ -166,6 +166,16 @@ let reciterNameToIdMap: Record<string, number> = (() => {
   return map;
 })();
 
+function notifyReciterPortraitsUpdated(): void {
+  if (typeof window === 'undefined') return;
+  const emit = () => window.dispatchEvent(new CustomEvent(RECITER_PORTRAITS_UPDATED_EVENT));
+  if (typeof queueMicrotask === 'function') {
+    queueMicrotask(emit);
+  } else {
+    window.setTimeout(emit, 0);
+  }
+}
+
 export function registerRecitersDirectory(reciters: Array<{ id: number; name: string }>): void {
   if (!Array.isArray(reciters) || reciters.length === 0) return;
   let changed = false;
@@ -183,7 +193,7 @@ export function registerRecitersDirectory(reciters: Array<{ id: number; name: st
     } catch {
       // ignore storage quota errors
     }
-    window.dispatchEvent(new CustomEvent(RECITER_PORTRAITS_UPDATED_EVENT));
+    notifyReciterPortraitsUpdated();
   }
 }
 
@@ -240,7 +250,7 @@ export function setCustomReciterPortraitsMap(nextMap: Record<number, string>): v
     } catch {
       // Ignore storage quota errors cleanly
     }
-    window.dispatchEvent(new CustomEvent(RECITER_PORTRAITS_UPDATED_EVENT));
+    notifyReciterPortraitsUpdated();
   }
 }
 

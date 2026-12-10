@@ -2,6 +2,12 @@ import 'dotenv/config';
 import express, { type Request, type Response, type NextFunction } from 'express';
 import fs from 'fs';
 import path from 'path';
+import {
+  executeBatchGoogleReciterSearch,
+  isGoogleSearchConfigured,
+  sanitizeReciterSearchItems,
+  verifyAdminCallerFromBearer,
+} from './api/_lib/googleReciterPhotoSearch.ts';
 
 interface FirebaseAppletConfig {
   projectId: string;
@@ -807,14 +813,42 @@ async function startServer() {
 
   app.get('/api/health', (_req: Request, res: Response) => {
     const cfReady = Boolean(getCloudflareAiConfig());
+    const googleSearchReady = isGoogleSearchConfigured();
     res.json({
       ok: true,
       provider: 'cloudflare',
       providers: {
         cloudflare: cfReady,
+        googleSearch: googleSearchReady,
       },
       aiConfigured: cfReady,
+      googleSearchConfigured: googleSearchReady,
     });
+  });
+
+  app.post('/api/admin/reciter-photo-search', async (req: Request, res: Response) => {
+    const authResult = await verifyAdminCallerFromBearer(req.headers.authorization, firebaseCfg);
+    if (!authResult.caller) {
+      res.status(authResult.status).json({ error: authResult.error || 'Unauthorized' });
+      return;
+    }
+
+    const body = (req.body || {}) as { mode?: unknown; items?: unknown };
+    const mode = body.mode === 'batch' ? 'batch' : 'single';
+    const maxItems = mode === 'batch' ? 4 : 1;
+    const items = sanitizeReciterSearchItems(body.items, maxItems);
+    if (items.length === 0) {
+      res.status(400).json({ error: 'Missing valid reciter search items' });
+      return;
+    }
+
+    try {
+      const searchRes = await executeBatchGoogleReciterSearch(items);
+      res.json(searchRes);
+    } catch (err) {
+      console.error('Admin reciter photo search failed:', err instanceof Error ? err.message : 'Unknown');
+      res.status(502).json({ error: 'Unable to search reciter photos right now' });
+    }
   });
 
   const ALLOWED_AUDIO_HOST_REGEX =
