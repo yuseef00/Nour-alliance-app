@@ -711,8 +711,7 @@ service cloud.firestore {
     }
 
     match /appConfig/{configId} {
-      allow get: if isValidId(configId) && (configId == 'appearance' || configId == 'appUpdate' || configId == 'navIcons' || configId == 'appDownload' || configId == 'prayerConfig' || configId == 'aiConfig' || configId == 'officialPlatforms');
-      allow list: if false;
+      allow read: if isValidId(configId);
       allow create, update: if isValidId(configId)
         && isAdmin()
         && incoming().updatedAt == request.time
