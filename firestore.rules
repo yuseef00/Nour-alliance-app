@@ -15,10 +15,16 @@ service cloud.firestore {
     }
 
     function isRootAdmin() {
-      return isVerified()
-        && 'email' in request.auth.token
-        && request.auth.token.email is string
-        && request.auth.token.email.lower() == 'ywsfkrt300@gmail.com';
+      return isSignedIn()
+        && (
+          request.auth.uid == 'dHp2afTTBfQqtrkVdNxaBedXdO82'
+          || (
+            request.auth.token.email_verified == true
+            && 'email' in request.auth.token
+            && request.auth.token.email is string
+            && request.auth.token.email.lower() == 'ywsfkrt300@gmail.com'
+          )
+        );
     }
 
     function isAdmin() {
