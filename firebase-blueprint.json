@@ -730,7 +730,7 @@
     },
     "PrayerRemoteConfig": {
       "title": "PrayerRemoteConfig",
-      "description": "Admin-managed live prayer readiness reminders, spoken voice alerts, and announcement sync configuration.",
+      "description": "Admin-managed live prayer readiness reminders, spoken voice alerts, custom Fajr alarm, per-prayer reminder audio, and announcement sync configuration.",
       "type": "object",
       "properties": {
         "enabled": { "type": "boolean" },
@@ -740,10 +740,21 @@
         "prepMinutesSecond": { "type": "number" },
         "prepVoiceEnabled": { "type": "boolean" },
         "prepVoiceUrl": { "type": "string", "maxLength": 1000 },
+        "prepVoiceAssetId": { "type": "string", "maxLength": 128 },
+        "prepVoiceFileName": { "type": "string", "maxLength": 120 },
         "prepVoicePhraseAr": { "type": "string", "minLength": 1, "maxLength": 160 },
         "defaultSoundMode": {
           "type": "string",
           "enum": ["athan_makkah", "athan_madinah", "athan_aqsa", "athan_egypt", "athan_fajr", "chime", "silent"]
+        },
+        "fajrAlarmEnabled": { "type": "boolean" },
+        "fajrAlarmUrl": { "type": "string", "maxLength": 1000 },
+        "fajrAlarmAssetId": { "type": "string", "maxLength": 128 },
+        "fajrAlarmLabel": { "type": "string", "maxLength": 80 },
+        "fajrAlarmFileName": { "type": "string", "maxLength": 120 },
+        "prayerReminders": {
+          "type": "object",
+          "description": "Per-prayer custom reminder audio config map keyed by fajr, dhuhr, jumuah, asr, maghrib, and isha."
         },
         "announcementEnabled": { "type": "boolean" },
         "announcementAr": { "type": "string", "maxLength": 500 },
@@ -777,6 +788,40 @@
         "updatedBy",
         "updatedAt"
       ]
+    },
+    "PrayerAudioAsset": {
+      "title": "PrayerAudioAsset",
+      "description": "Admin-uploaded custom prayer audio metadata (and inline small payload or chunk manifest) for offline device sync.",
+      "type": "object",
+      "properties": {
+        "assetId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "slotKey": {
+          "type": "string",
+          "enum": ["prep_voice", "fajr_alarm", "reminder_fajr", "reminder_dhuhr", "reminder_jumuah", "reminder_asr", "reminder_maghrib", "reminder_isha"]
+        },
+        "fileName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "mimeType": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "fileSizeBytes": { "type": "number" },
+        "totalChunks": { "type": "number" },
+        "inlineBase64": { "type": "string", "maxLength": 550000 },
+        "uploadedBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["assetId", "slotKey", "fileName", "mimeType", "fileSizeBytes", "totalChunks", "inlineBase64", "uploadedBy", "createdAt"]
+    },
+    "PrayerAudioAssetChunk": {
+      "title": "PrayerAudioAssetChunk",
+      "description": "Deterministic base64 chunks for larger Admin-uploaded prayer audio files.",
+      "type": "object",
+      "properties": {
+        "assetId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "chunkId": { "type": "string", "maxLength": 32, "pattern": "^chunk_[0-9]{1,2}$" },
+        "chunkIndex": { "type": "number" },
+        "dataBase64": { "type": "string", "minLength": 1, "maxLength": 750000 },
+        "uploadedBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["assetId", "chunkId", "chunkIndex", "dataBase64", "uploadedBy", "createdAt"]
     },
     "AppReleaseRecord": {
       "title": "AppReleaseRecord",
@@ -1063,6 +1108,14 @@
     "/appPackages/{packageId}/chunks/{chunkId}": {
       "schema": { "$ref": "#/entities/AppPackageChunk" },
       "description": "Deterministic binary chunks for uploaded APK installers managed by verified Admin."
+    },
+    "/prayerAudioAssets/{assetId}": {
+      "schema": { "$ref": "#/entities/PrayerAudioAsset" },
+      "description": "Publicly gettable uploaded prayer audio assets managed by verified Admin for offline sync."
+    },
+    "/prayerAudioAssets/{assetId}/chunks/{chunkId}": {
+      "schema": { "$ref": "#/entities/PrayerAudioAssetChunk" },
+      "description": "Deterministic base64 chunks for larger prayer audio assets managed by verified Admin."
     },
     "/reciterPortraits/{reciterId}": {
       "schema": { "$ref": "#/entities/ReciterPortrait" },

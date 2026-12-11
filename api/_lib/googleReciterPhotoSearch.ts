@@ -1,4 +1,3 @@
-import { GoogleGenAI, ThinkingLevel } from '@google/genai';
 import dns from 'node:dns/promises';
 import net from 'node:net';
 
@@ -22,7 +21,15 @@ export interface ReciterSearchInputItem {
   customQuery?: string;
 }
 
-export type ServerCandidateSource = 'google' | 'wikidata' | 'arwiki' | 'enwiki' | 'commons';
+export type ServerCandidateSource =
+  | 'claude'
+  | 'cloudflare'
+  | 'google'
+  | 'assabile'
+  | 'wikidata'
+  | 'arwiki'
+  | 'enwiki'
+  | 'commons';
 
 export interface ServerReciterCandidate {
   url: string;
@@ -40,12 +47,16 @@ export interface ServerReciterSearchResult {
 
 export interface BatchSearchExecutionResult {
   googleConfigured: boolean;
+  claudeConfigured: boolean;
+  cloudflareConfigured: boolean;
+  aiWebSearchConfigured: boolean;
+  activeEngine: 'claude' | 'cloudflare' | 'google' | 'directory';
+  googleErrorCode?: 'auth' | 'quota' | 'upstream';
   results: ServerReciterSearchResult[];
   warning?: string;
 }
 
 const ROOT_ADMIN_EMAIL = 'ywsfkrt300@gmail.com';
-const GEMINI_SEARCH_MODEL = 'gemini-4-hydrogen';
 const FETCH_USER_AGENT = 'Mozilla/5.0 (compatible; NourQuranAdminBot/1.0; +https://nouralqran.vercel.app)';
 const MAX_HTML_BYTES = 260 * 1024;
 const MAX_REDIRECT_HOPS = 5;
@@ -192,28 +203,41 @@ const NEGATIVE_PERSON_KEYWORDS = [
   'province',
 ];
 
-let cachedAiClient: { apiKey: string; client: GoogleGenAI } | null = null;
-
-function getGeminiClient(): GoogleGenAI | null {
-  const apiKey = (process.env.GEMINI_API_KEY || '').trim();
-  if (!apiKey) return null;
-  if (cachedAiClient && cachedAiClient.apiKey === apiKey) {
-    return cachedAiClient.client;
-  }
-  const client = new GoogleGenAI({
-    apiKey,
-    httpOptions: {
-      headers: {
-        'User-Agent': 'aistudio-build',
-      },
-    },
-  });
-  cachedAiClient = { apiKey, client };
-  return client;
+function resolveAnthropicApiKey(): string {
+  return (
+    (process.env.ANTHROPIC_API_KEY || '').trim() ||
+    (process.env.CLAUDE_API_KEY || '').trim()
+  );
 }
 
-export function isGoogleSearchConfigured(): boolean {
-  return Boolean((process.env.GEMINI_API_KEY || '').trim());
+export function isClaudeSearchConfigured(): boolean {
+  return Boolean(resolveAnthropicApiKey());
+}
+
+const DEFAULT_CF_SEARCH_MODEL = '@cf/google/gemma-4-26b-a4b-it';
+const FALLBACK_CF_SEARCH_MODEL = '@cf/meta/llama-3.1-8b-instruct';
+const CF_ACCOUNT_ID_REGEX = /^[a-f0-9]{32}$/i;
+const CF_MODEL_REGEX = /^(?:@cf|@hf)\/[a-zA-Z0-9._-]+\/[a-zA-Z0-9._-]+$/;
+
+interface CloudflareWorkersConfig {
+  accountId: string;
+  apiToken: string;
+  modelId: string;
+}
+
+function resolveCloudflareConfig(): CloudflareWorkersConfig | null {
+  const accountId = (process.env.CLOUDFLARE_ACCOUNT_ID || '').trim();
+  const apiToken = (process.env.CLOUDFLARE_API_TOKEN || '').trim();
+  if (!accountId || !apiToken || !CF_ACCOUNT_ID_REGEX.test(accountId)) {
+    return null;
+  }
+  const rawModel = (process.env.CLOUDFLARE_AI_MODEL || DEFAULT_CF_SEARCH_MODEL).trim();
+  const modelId = CF_MODEL_REGEX.test(rawModel) ? rawModel : DEFAULT_CF_SEARCH_MODEL;
+  return { accountId, apiToken, modelId };
+}
+
+export function isCloudflareSearchConfigured(): boolean {
+  return Boolean(resolveCloudflareConfig());
 }
 
 function stripArabicDiacritics(input: string): string {
@@ -253,6 +277,22 @@ function tokenizeClean(raw: string): string[] {
   return normalizeMatchText(raw)
     .split(' ')
     .filter((tok) => tok.length >= 2);
+}
+
+function normalizeTokenComparison(tok: string): string {
+  if (tok.length >= 5 && tok.startsWith('ال')) {
+    return tok.slice(2);
+  }
+  return tok;
+}
+
+function tokensOverlap(a: string, b: string): boolean {
+  if (a === b) return true;
+  const na = normalizeTokenComparison(a);
+  const nb = normalizeTokenComparison(b);
+  if (na === nb) return true;
+  if (na.length >= 4 && (nb.includes(na) || na.includes(nb))) return true;
+  return false;
 }
 
 function isPrivateOrBlockedIp(ip: string): boolean {
@@ -736,18 +776,23 @@ async function verifyLiveImageUrl(rawUrl: string): Promise<{ ok: boolean; finalU
   return { ok: false, finalUrl };
 }
 
-interface GeminiGroundingSuggestion {
+interface AiWebSearchSuggestion {
   wikiTitleAr?: string;
   wikiTitleEn?: string;
+  altNames?: string[];
   pageUrls: string[];
   directImageUrls: string[];
   summary?: string;
+  errorKind?: 'auth' | 'quota' | 'upstream';
+  errorDetail?: string;
 }
 
-async function runGeminiGoogleSearch(
-  ai: GoogleGenAI,
+const CLAUDE_WEB_SEARCH_MODEL = 'claude-sonnet-4-20250514';
+
+async function runClaudeWebSearch(
+  apiKey: string,
   input: ReciterSearchInputItem
-): Promise<GeminiGroundingSuggestion> {
+): Promise<AiWebSearchSuggestion> {
   const cleanAr = cleanQueryText(input.nameAr);
   const cleanEn = cleanQueryText(input.nameEn || '');
   const manual = cleanQueryText(input.customQuery || '');
@@ -759,9 +804,9 @@ async function runGeminiGoogleSearch(
     : `"${cleanAr}" قارئ القرآن الكريم`;
 
   const prompt = [
-    `Use Google Search to find the real Muslim Quran reciter (قارئ القرآن): ${queryLabel}.`,
+    `Use web_search to find the real Muslim Quran reciter (قارئ القرآن): ${queryLabel}.`,
     'Find official biographical pages, Islamic audio portal pages (Assabile, TVQuran, MP3Quran, Islamweb, Mawdoo3, Wikipedia AR/EN, Wikimedia Commons, or official YouTube channel), and any direct verified HTTPS portrait image URLs belonging specifically to THIS reciter.',
-    'STRICT RULE: Never invent or guess any URL. Include ONLY exact URLs directly seen in your search results.',
+    'STRICT RULE: Never invent or guess any URL. Include ONLY exact HTTPS URLs directly returned in web_search results.',
     'Return ONLY a compact JSON object with keys:',
     '{"wikiTitleAr":"exact Arabic Wikipedia title if found or empty string","wikiTitleEn":"exact English Wikipedia title if found or empty string","summary":"short 1-line bio in Arabic or English","pageUrls":["https://..."],"directImageUrls":["https://..."]}',
   ].join('\n');
@@ -772,27 +817,86 @@ async function runGeminiGoogleSearch(
   let wikiTitleEn = '';
   let summary = '';
 
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 14_000);
+
   try {
-    const response = await ai.models.generateContent({
-      model: GEMINI_SEARCH_MODEL,
-      contents: prompt,
-      config: {
-        tools: [{ googleSearch: {} }],
-        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-        temperature: 0.1,
+    const res = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: {
+        'x-api-key': apiKey,
+        'anthropic-version': '2023-06-01',
+        'content-type': 'application/json',
       },
+      body: JSON.stringify({
+        model: CLAUDE_WEB_SEARCH_MODEL,
+        max_tokens: 700,
+        tools: [
+          {
+            type: 'web_search_20250305',
+            name: 'web_search',
+            max_uses: 3,
+          },
+        ],
+        messages: [{ role: 'user', content: prompt }],
+      }),
+      signal: controller.signal,
     });
 
-    const candidate = response.candidates?.[0];
-    const chunks = candidate?.groundingMetadata?.groundingChunks || [];
-    for (const chunk of chunks) {
-      const uri = chunk?.web?.uri;
-      if (typeof uri === 'string' && uri.startsWith('https://')) {
-        pageUrls.push(uri);
+    if (!res.ok) {
+      const errText = await res.text().catch(() => `HTTP ${res.status}`);
+      if (res.status === 401 || res.status === 403) {
+        return {
+          pageUrls: [],
+          directImageUrls: [],
+          errorKind: 'auth',
+          errorDetail: 'Claude API key (ANTHROPIC_API_KEY) is invalid or unauthorized.',
+        };
+      }
+      if (res.status === 429) {
+        return {
+          pageUrls: [],
+          directImageUrls: [],
+          errorKind: 'quota',
+          errorDetail: 'Claude API rate limit or quota reached temporarily.',
+        };
+      }
+      return {
+        pageUrls: [],
+        directImageUrls: [],
+        errorKind: 'upstream',
+        errorDetail: `Claude API HTTP ${res.status}: ${errText.slice(0, 120)}`,
+      };
+    }
+
+    const json = (await res.json().catch(() => null)) as {
+      content?: Array<{
+        type?: string;
+        text?: string;
+        citations?: Array<{ url?: string }>;
+        content?: Array<{ type?: string; url?: string }>;
+      }>;
+    } | null;
+
+    const textParts: string[] = [];
+    for (const block of json?.content || []) {
+      if (block.type === 'text' && typeof block.text === 'string') {
+        textParts.push(block.text);
+        for (const cit of block.citations || []) {
+          if (typeof cit?.url === 'string' && cit.url.startsWith('https://')) {
+            pageUrls.push(cit.url);
+          }
+        }
+      } else if (block.type === 'web_search_tool_result' && Array.isArray(block.content)) {
+        for (const item of block.content) {
+          if (typeof item?.url === 'string' && item.url.startsWith('https://')) {
+            pageUrls.push(item.url);
+          }
+        }
       }
     }
 
-    const rawText = (response.text || '').trim();
+    const rawText = textParts.join('\n').trim();
     const jsonMatch = rawText.match(/\{[\s\S]*\}/);
     if (jsonMatch) {
       try {
@@ -817,7 +921,7 @@ async function runGeminiGoogleSearch(
           }
         }
       } catch {
-        // Fallback to URL extraction below if JSON had minor formatting noise
+        // Fallback to regex URL extraction below
       }
     }
 
@@ -831,7 +935,14 @@ async function runGeminiGoogleSearch(
       }
     }
   } catch (err) {
-    console.warn('Gemini Google Search error:', err instanceof Error ? err.message : 'Unknown');
+    return {
+      pageUrls: [],
+      directImageUrls: [],
+      errorKind: 'upstream',
+      errorDetail: err instanceof Error ? err.message.slice(0, 140) : 'Claude request error',
+    };
+  } finally {
+    clearTimeout(timer);
   }
 
   return {
@@ -841,6 +952,378 @@ async function runGeminiGoogleSearch(
     pageUrls: Array.from(new Set(pageUrls)).slice(0, 10),
     directImageUrls: Array.from(new Set(directImageUrls)).slice(0, 6),
   };
+}
+
+async function runCloudflareWebSearchIfAvailable(
+  cfCfg: CloudflareWorkersConfig,
+  query: string
+): Promise<string[]> {
+  const endpoint = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(
+    cfCfg.accountId
+  )}/ai/websearch/`;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 4500);
+  try {
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${cfCfg.apiToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ query, limit: 5 }),
+      signal: controller.signal,
+    });
+    if (!res.ok) return [];
+    const json = (await res.json().catch(() => null)) as {
+      result?: unknown;
+      results?: unknown;
+    } | null;
+    const rawItems = Array.isArray(json?.results)
+      ? json.results
+      : Array.isArray(json?.result)
+      ? json.result
+      : Array.isArray((json?.result as { results?: unknown } | undefined)?.results)
+      ? (json?.result as { results?: unknown[] }).results
+      : [];
+    const urls: string[] = [];
+    for (const item of rawItems || []) {
+      if (item && typeof item === 'object') {
+        const u = (item as { url?: unknown }).url;
+        if (typeof u === 'string' && u.startsWith('https://')) {
+          urls.push(u);
+        }
+      }
+    }
+    return Array.from(new Set(urls)).slice(0, 6);
+  } catch {
+    return [];
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function callCloudflareWorkersAiJson(
+  cfCfg: CloudflareWorkersConfig,
+  modelId: string,
+  prompt: string
+): Promise<{ status: number; text: string; errorMsg?: string }> {
+  const endpoint = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(
+    cfCfg.accountId
+  )}/ai/run/${modelId}`;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 11_000);
+  try {
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${cfCfg.apiToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        messages: [
+          {
+            role: 'system',
+            content:
+              'You are an Islamic scholar encyclopedia disambiguation assistant. Output strictly a single compact JSON object and nothing else. Never fabricate URLs.',
+          },
+          { role: 'user', content: prompt },
+        ],
+        max_tokens: 380,
+        temperature: 0.1,
+      }),
+      signal: controller.signal,
+    });
+    const json = (await res.json().catch(() => ({}))) as {
+      success?: boolean;
+      errors?: { message?: string }[];
+      result?: {
+        response?: string;
+        choices?: { message?: { content?: string } }[];
+      };
+      choices?: { message?: { content?: string } }[];
+    };
+    if (!res.ok || json.success === false) {
+      return {
+        status: res.status,
+        text: '',
+        errorMsg: json.errors?.[0]?.message || `Cloudflare HTTP ${res.status}`,
+      };
+    }
+    const text = (
+      json.result?.response ??
+      json.result?.choices?.[0]?.message?.content ??
+      json.choices?.[0]?.message?.content ??
+      ''
+    ).trim();
+    return { status: res.status, text };
+  } catch (err) {
+    return {
+      status: 502,
+      text: '',
+      errorMsg: err instanceof Error ? err.message.slice(0, 140) : 'Cloudflare connection error',
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function runCloudflareWorkersAiSearch(
+  cfCfg: CloudflareWorkersConfig,
+  input: ReciterSearchInputItem
+): Promise<AiWebSearchSuggestion> {
+  const cleanAr = cleanQueryText(input.nameAr);
+  const cleanEn = cleanQueryText(input.nameEn || '');
+  const manual = cleanQueryText(input.customQuery || '');
+  const displayTarget = manual || (cleanEn ? `${cleanAr} (${cleanEn})` : cleanAr);
+
+  const aiPrompt = [
+    `Identify the Muslim Quran reciter (قارئ القرآن): "${displayTarget}".`,
+    'Provide ONLY verified encyclopedia titles and name spellings used for this reciter on Arabic/English Wikipedia, Wikidata, or Assabile.',
+    'Do NOT invent or guess any URLs.',
+    'Return ONLY JSON with keys:',
+    '{"wikiTitleAr":"exact Arabic Wikipedia article title if well-known or empty string","wikiTitleEn":"exact English Wikipedia article title if well-known or empty string","altNames":["up to 3 common Arabic or English full/short spellings"],"summary":"short 1-line bio in Arabic or English"}',
+  ].join('\n');
+
+  const webQuery = manual
+    ? `"${manual}" قارئ القرآن`
+    : cleanEn
+    ? `"${cleanAr}" OR "${cleanEn}" قارئ القرآن`
+    : `"${cleanAr}" قارئ القرآن`;
+
+  const [webSearchUrls, primaryAi] = await Promise.all([
+    runCloudflareWebSearchIfAvailable(cfCfg, webQuery),
+    callCloudflareWorkersAiJson(cfCfg, cfCfg.modelId, aiPrompt),
+  ]);
+
+  let aiRes = primaryAi;
+  if (!aiRes.text && aiRes.status >= 400 && aiRes.status !== 401 && aiRes.status !== 403 && cfCfg.modelId !== FALLBACK_CF_SEARCH_MODEL) {
+    aiRes = await callCloudflareWorkersAiJson(cfCfg, FALLBACK_CF_SEARCH_MODEL, aiPrompt);
+  }
+
+  if (!aiRes.text && webSearchUrls.length === 0) {
+    if (aiRes.status === 401 || aiRes.status === 403) {
+      return {
+        pageUrls: [],
+        directImageUrls: [],
+        errorKind: 'auth',
+        errorDetail: 'Cloudflare Workers AI credentials (CLOUDFLARE_ACCOUNT_ID / CLOUDFLARE_API_TOKEN) are invalid.',
+      };
+    }
+    if (aiRes.status === 429) {
+      return {
+        pageUrls: [],
+        directImageUrls: [],
+        errorKind: 'quota',
+        errorDetail: 'Cloudflare Workers AI rate limit reached temporarily.',
+      };
+    }
+    return {
+      pageUrls: [],
+      directImageUrls: [],
+      errorKind: 'upstream',
+      errorDetail: aiRes.errorMsg || 'Cloudflare Workers AI request failed.',
+    };
+  }
+
+  let wikiTitleAr = '';
+  let wikiTitleEn = '';
+  let summary = '';
+  const altNames: string[] = [];
+
+  const jsonMatch = aiRes.text.match(/\{[\s\S]*\}/);
+  if (jsonMatch) {
+    try {
+      const parsed = JSON.parse(jsonMatch[0]) as {
+        wikiTitleAr?: unknown;
+        wikiTitleEn?: unknown;
+        altNames?: unknown;
+        summary?: unknown;
+      };
+      if (typeof parsed.wikiTitleAr === 'string') wikiTitleAr = parsed.wikiTitleAr.trim().slice(0, 120);
+      if (typeof parsed.wikiTitleEn === 'string') wikiTitleEn = parsed.wikiTitleEn.trim().slice(0, 120);
+      if (typeof parsed.summary === 'string') summary = parsed.summary.trim().slice(0, 200);
+      if (Array.isArray(parsed.altNames)) {
+        for (const n of parsed.altNames) {
+          if (typeof n === 'string') {
+            const cleanAlt = cleanQueryText(n);
+            if (cleanAlt && cleanAlt.length >= 3) altNames.push(cleanAlt);
+          }
+        }
+      }
+    } catch {
+      // Ignore malformed JSON from LLM
+    }
+  }
+
+  return {
+    wikiTitleAr,
+    wikiTitleEn,
+    altNames: Array.from(new Set(altNames)).slice(0, 4),
+    summary,
+    pageUrls: webSearchUrls,
+    directImageUrls: [],
+  };
+}
+
+interface AssabileDirectoryEntry {
+  slug: string;
+  nameAr: string;
+  nameEn: string;
+  tokens: string[];
+  imageUrl: string;
+  profileUrl: string;
+}
+
+let assabileCache: { entries: AssabileDirectoryEntry[]; expiresAt: number } | null = null;
+let assabileInFlight: Promise<AssabileDirectoryEntry[]> | null = null;
+
+async function getAssabileDirectory(): Promise<AssabileDirectoryEntry[]> {
+  const now = Date.now();
+  if (assabileCache && now < assabileCache.expiresAt) {
+    return assabileCache.entries;
+  }
+  if (assabileInFlight) {
+    return assabileInFlight;
+  }
+
+  assabileInFlight = (async () => {
+    const bySlug = new Map<string, AssabileDirectoryEntry>();
+    const pages = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+
+    for (let i = 0; i < pages.length; i += 5) {
+      const slice = pages.slice(i, i + 5);
+      await Promise.all(
+        slice.map(async (pageNum) => {
+          const fetched = await safeExternalFetch(`https://ar.assabile.com/quran?page=${pageNum}`, {
+            method: 'GET',
+            headers: { Accept: 'text/html', 'Accept-Language': 'ar,en;q=0.9' },
+            timeoutMs: 4200,
+          });
+          if (!fetched || !fetched.response.ok) {
+            await fetched?.response.body?.cancel().catch(() => {});
+            return;
+          }
+          const html = await readBoundedText(fetched.response, 420 * 1024);
+          const trackRegex = /data-track='([^']+)'/g;
+          let m: RegExpExecArray | null;
+          while ((m = trackRegex.exec(html)) !== null) {
+            try {
+              const rawJson = decodeHtmlEntities(m[1]);
+              const track = JSON.parse(rawJson) as {
+                subtitle?: string;
+                cover?: string;
+                url?: string;
+              };
+              const cover = (track.cover || '').trim();
+              const portraitMatch = cover.match(/^\/media\/portraits\/(\d+)-\d+\.(webp|jpe?g|png)$/i);
+              if (!portraitMatch) continue;
+
+              const reciterPath = (track.url || '').trim();
+              const slug = reciterPath.split('/').filter(Boolean)[0] || `p-${portraitMatch[1]}`;
+              if (bySlug.has(slug)) continue;
+
+              const rawSub = (track.subtitle || '').split(',')[0].trim();
+              if (!rawSub) continue;
+
+              const nameEn = slug.replace(/-/g, ' ');
+              const tokens = Array.from(
+                new Set([...tokenizeClean(rawSub), ...tokenizeClean(nameEn)])
+              );
+              if (tokens.length === 0) continue;
+
+              bySlug.set(slug, {
+                slug,
+                nameAr: rawSub,
+                nameEn,
+                tokens,
+                imageUrl: `https://ar.assabile.com/media/portraits/${portraitMatch[1]}-200.${portraitMatch[2].toLowerCase()}`,
+                profileUrl: `https://ar.assabile.com/${slug}`,
+              });
+            } catch {
+              // Skip malformed track JSON
+            }
+          }
+        })
+      );
+    }
+
+    const entries = Array.from(bySlug.values());
+    if (entries.length > 0) {
+      assabileCache = {
+        entries,
+        expiresAt: Date.now() + 30 * 60_000,
+      };
+    }
+    return entries;
+  })();
+
+  try {
+    return await assabileInFlight;
+  } finally {
+    assabileInFlight = null;
+  }
+}
+
+async function searchAssabilePortrait(
+  input: ReciterSearchInputItem
+): Promise<ServerReciterCandidate[]> {
+  const directory = await getAssabileDirectory();
+  if (directory.length === 0) return [];
+
+  const targetTokens = Array.from(
+    new Set([
+      ...tokenizeClean(input.customQuery || ''),
+      ...tokenizeClean(input.nameAr),
+      ...tokenizeClean(input.nameEn || ''),
+    ])
+  );
+  if (targetTokens.length === 0) return [];
+
+  const requiredMatches = targetTokens.length >= 2 ? 2 : 1;
+  const scored: ServerReciterCandidate[] = [];
+
+  for (const entry of directory) {
+    let matched = 0;
+    for (const tok of targetTokens) {
+      if (entry.tokens.some((et) => tokensOverlap(tok, et))) {
+        matched += 1;
+      }
+    }
+    if (matched < requiredMatches) continue;
+
+    // Prefer tighter token match (full name ratio)
+    const arTokens = tokenizeClean(input.nameAr);
+    let arMatched = 0;
+    for (const tok of arTokens) {
+      if (entry.tokens.some((et) => tokensOverlap(tok, et))) {
+        arMatched += 1;
+      }
+    }
+    if (arTokens.length >= 2 && arMatched < 2 && !input.customQuery) {
+      // Avoid accidental cross-language single-word match unless English also overlaps 2+
+      const enTokens = tokenizeClean(input.nameEn || '');
+      let enMatched = 0;
+      for (const tok of enTokens) {
+        if (entry.tokens.some((et) => tokensOverlap(tok, et))) {
+          enMatched += 1;
+        }
+      }
+      if (enTokens.length < 2 || enMatched < 2) continue;
+    }
+
+    const ratioBonus = Math.round((matched / Math.max(targetTokens.length, entry.tokens.length)) * 30);
+    const score = matched * 28 + ratioBonus + 30;
+    scored.push({
+      url: entry.imageUrl,
+      title: entry.nameAr,
+      description: 'السبيل — Assabile',
+      source: 'assabile',
+      score,
+      sourcePageUrl: entry.profileUrl,
+    });
+  }
+
+  return scored.sort((a, b) => b.score - a.score).slice(0, 3);
 }
 
 async function searchWikidataPortrait(
@@ -1000,7 +1483,8 @@ function rankPageUrlPriority(urlStr: string): number {
 async function inspectGroundedPage(
   pageUrl: string,
   input: ReciterSearchInputItem,
-  summaryFallback: string
+  summaryFallback: string,
+  aiSource: 'claude' | 'cloudflare' | 'google' = 'google'
 ): Promise<ServerReciterCandidate[]> {
   const fetched = await safeExternalFetch(pageUrl, {
     method: 'GET',
@@ -1026,8 +1510,14 @@ async function inspectGroundedPage(
         {
           url: finalUrl,
           title: cleanQueryText(input.customQuery || input.nameAr),
-          description: summaryFallback || 'Google Search',
-          source: 'google',
+          description:
+            summaryFallback ||
+            (aiSource === 'claude'
+              ? 'Claude Web Search'
+              : aiSource === 'cloudflare'
+              ? 'Cloudflare Workers AI'
+              : 'Google Search'),
+          source: aiSource,
           score: 75,
           sourcePageUrl: finalUrl,
         },
@@ -1058,17 +1548,19 @@ async function inspectGroundedPage(
       img.boost
     );
     if (score >= 42) {
-      let hostLabel = 'Google';
+      let hostLabel =
+        aiSource === 'claude' ? 'Claude' : aiSource === 'cloudflare' ? 'Cloudflare' : 'Google';
       try {
         hostLabel = new URL(finalUrl).hostname.replace(/^www\./, '');
       } catch {
-        hostLabel = 'Google';
+        hostLabel =
+          aiSource === 'claude' ? 'Claude' : aiSource === 'cloudflare' ? 'Cloudflare' : 'Google';
       }
       scored.push({
         url: img.url,
         title: extracted.title || cleanQueryText(input.nameAr),
         description: extracted.description || summaryFallback || hostLabel,
-        source: 'google',
+        source: aiSource,
         score,
         sourcePageUrl: finalUrl,
       });
@@ -1078,54 +1570,115 @@ async function inspectGroundedPage(
   return scored.sort((a, b) => b.score - a.score).slice(0, 3);
 }
 
-async function searchSingleReciterWithGoogle(
-  ai: GoogleGenAI | null,
+async function searchSingleReciterMultiSource(
+  options: {
+    claudeKey: string;
+    cloudflareCfg: CloudflareWorkersConfig | null;
+  },
   input: ReciterSearchInputItem
-): Promise<ServerReciterCandidate[]> {
+): Promise<{
+  candidates: ServerReciterCandidate[];
+  usedAiEngine?: 'claude' | 'cloudflare';
+  errorKind?: 'auth' | 'quota' | 'upstream';
+  errorDetail?: string;
+}> {
   const candidates: ServerReciterCandidate[] = [];
 
-  const [geminiResult, wikidataHits] = await Promise.all([
-    ai ? runGeminiGoogleSearch(ai, input) : Promise.resolve<GeminiGroundingSuggestion>({ pageUrls: [], directImageUrls: [] }),
+  const aiSource: 'claude' | 'cloudflare' = options.claudeKey ? 'claude' : 'cloudflare';
+
+  const aiTask: Promise<AiWebSearchSuggestion> = options.claudeKey
+    ? runClaudeWebSearch(options.claudeKey, input)
+    : options.cloudflareCfg
+    ? runCloudflareWorkersAiSearch(options.cloudflareCfg, input)
+    : Promise.resolve({ pageUrls: [], directImageUrls: [] });
+
+  const [aiSuggestion, assabileHits, wikidataHits] = await Promise.all([
+    aiTask,
+    searchAssabilePortrait(input),
     searchWikidataPortrait(input),
   ]);
-  candidates.push(...wikidataHits);
+
+  candidates.push(...assabileHits, ...wikidataHits);
 
   const extraTasks: Promise<void>[] = [];
 
-  if (geminiResult.wikiTitleAr) {
+  if (aiSuggestion.wikiTitleAr) {
     extraTasks.push(
-      fetchWikipediaSummaryByExactTitle('ar', geminiResult.wikiTitleAr, input).then((hit) => {
+      fetchWikipediaSummaryByExactTitle('ar', aiSuggestion.wikiTitleAr, input).then((hit) => {
         if (hit) candidates.push(hit);
       })
     );
   }
-  if (geminiResult.wikiTitleEn) {
+  if (aiSuggestion.wikiTitleEn) {
     extraTasks.push(
-      fetchWikipediaSummaryByExactTitle('en', geminiResult.wikiTitleEn, input).then((hit) => {
+      fetchWikipediaSummaryByExactTitle('en', aiSuggestion.wikiTitleEn, input).then((hit) => {
         if (hit) candidates.push(hit);
       })
     );
   }
 
-  for (const directUrl of geminiResult.directImageUrls) {
+  // If AI suggested alternative spellings/aliases, re-query Assabile & Wikidata & Wikipedia for better coverage
+  for (const altName of (aiSuggestion.altNames || []).slice(0, 3)) {
+    const altInput: ReciterSearchInputItem = {
+      ...input,
+      customQuery: altName,
+    };
+    extraTasks.push(
+      searchAssabilePortrait(altInput).then((hits) => {
+        for (const h of hits) {
+          candidates.push({
+            ...h,
+            source: aiSource === 'cloudflare' ? 'cloudflare' : h.source,
+            description: aiSuggestion.summary || h.description,
+          });
+        }
+      })
+    );
+    extraTasks.push(
+      searchWikidataPortrait(altInput).then((hits) => {
+        candidates.push(...hits);
+      })
+    );
+    if (!/[a-zA-Z]/.test(altName) && altName !== aiSuggestion.wikiTitleAr) {
+      extraTasks.push(
+        fetchWikipediaSummaryByExactTitle('ar', altName, altInput).then((hit) => {
+          if (hit) candidates.push(hit);
+        })
+      );
+    } else if (/[a-zA-Z]/.test(altName) && altName !== aiSuggestion.wikiTitleEn) {
+      extraTasks.push(
+        fetchWikipediaSummaryByExactTitle('en', altName, altInput).then((hit) => {
+          if (hit) candidates.push(hit);
+        })
+      );
+    }
+  }
+
+  for (const directUrl of aiSuggestion.directImageUrls) {
     if (isAcceptableCandidateUrl(directUrl)) {
       candidates.push({
         url: directUrl,
         title: cleanQueryText(input.customQuery || input.nameAr),
-        description: geminiResult.summary || 'Google Search',
-        source: 'google',
+        description:
+          aiSuggestion.summary ||
+          (aiSource === 'claude'
+            ? 'Claude Web Search'
+            : aiSource === 'cloudflare'
+            ? 'Cloudflare Workers AI'
+            : 'Google Search'),
+        source: aiSource,
         score: 78,
       });
     }
   }
 
-  const prioritizedPages = [...geminiResult.pageUrls]
+  const prioritizedPages = [...aiSuggestion.pageUrls]
     .sort((a, b) => rankPageUrlPriority(b) - rankPageUrlPriority(a))
     .slice(0, 6);
 
   for (const pageUrl of prioritizedPages) {
     extraTasks.push(
-      inspectGroundedPage(pageUrl, input, geminiResult.summary || '').then((pageCands) => {
+      inspectGroundedPage(pageUrl, input, aiSuggestion.summary || '', aiSource).then((pageCands) => {
         candidates.push(...pageCands);
       })
     );
@@ -1161,7 +1714,15 @@ async function searchSingleReciterWithGoogle(
     finalVerified.push(item);
   }
 
-  return finalVerified.sort((a, b) => b.score - a.score).slice(0, 6);
+  return {
+    candidates: finalVerified.sort((a, b) => b.score - a.score).slice(0, 6),
+    usedAiEngine:
+      !aiSuggestion.errorKind && (options.claudeKey || options.cloudflareCfg)
+        ? aiSource
+        : undefined,
+    errorKind: aiSuggestion.errorKind,
+    errorDetail: aiSuggestion.errorDetail,
+  };
 }
 
 export async function verifyAdminCallerFromBearer(
@@ -1271,28 +1832,64 @@ export function sanitizeReciterSearchItems(rawItems: unknown, maxItems: number):
 export async function executeBatchGoogleReciterSearch(
   items: ReciterSearchInputItem[]
 ): Promise<BatchSearchExecutionResult> {
-  const ai = getGeminiClient();
-  const googleConfigured = Boolean(ai);
+  const claudeKey = resolveAnthropicApiKey();
+  const cloudflareCfg = claudeKey ? null : resolveCloudflareConfig();
 
-  // Process up to 2 items concurrently to stay respectful & fast within HTTP timeouts
+  let claudeConfigured = Boolean(claudeKey);
+  let cloudflareConfigured = Boolean(cloudflareCfg);
+  let googleErrorCode: 'auth' | 'quota' | 'upstream' | undefined;
+  let warning: string | undefined;
+
+  // Warm Assabile directory cache once before processing batch
+  await getAssabileDirectory().catch(() => []);
+
   const results: ServerReciterSearchResult[] = [];
-  const CONCURRENCY = 2;
+  const CONCURRENCY = claudeConfigured || cloudflareConfigured ? 2 : 4;
+  let disableAiForRest = false;
+
   for (let i = 0; i < items.length; i += CONCURRENCY) {
     const chunk = items.slice(i, i + CONCURRENCY);
     const chunkResults = await Promise.all(
-      chunk.map(async (item) => ({
-        reciterId: item.id,
-        candidates: await searchSingleReciterWithGoogle(ai, item),
-      }))
+      chunk.map(async (item) => {
+        const res = await searchSingleReciterMultiSource(
+          {
+            claudeKey: disableAiForRest ? '' : claudeKey,
+            cloudflareCfg: disableAiForRest ? null : cloudflareCfg,
+          },
+          item
+        );
+        if (res.errorKind && !googleErrorCode) {
+          googleErrorCode = res.errorKind;
+          warning = res.errorDetail;
+          if (res.errorKind === 'auth' || res.errorKind === 'quota') {
+            claudeConfigured = false;
+            cloudflareConfigured = false;
+            disableAiForRest = true;
+          }
+        }
+        return {
+          reciterId: item.id,
+          candidates: res.candidates,
+        };
+      })
     );
     results.push(...chunkResults);
   }
 
+  const activeEngine: 'claude' | 'cloudflare' | 'directory' = claudeConfigured
+    ? 'claude'
+    : cloudflareConfigured
+    ? 'cloudflare'
+    : 'directory';
+
   return {
-    googleConfigured,
+    googleConfigured: false,
+    claudeConfigured,
+    cloudflareConfigured,
+    aiWebSearchConfigured: claudeConfigured || cloudflareConfigured,
+    activeEngine,
+    googleErrorCode,
     results,
-    warning: !googleConfigured
-      ? 'GEMINI_API_KEY is not configured on the server; used Wikidata knowledge fallback.'
-      : undefined,
+    warning,
   };
 }

@@ -284,6 +284,18 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidPrayerSlotReminder(slot) {
+      return slot is map
+        && slot.keys().hasAll(['enabled', 'audioUrl', 'assetId', 'fileName', 'phraseAr'])
+        && slot.keys().hasOnly(['enabled', 'audioUrl', 'assetId', 'fileName', 'phraseAr'])
+        && slot.enabled is bool
+        && slot.audioUrl is string && slot.audioUrl.size() <= 1000
+        && (slot.audioUrl == '' || slot.audioUrl.matches('^https://.*'))
+        && slot.assetId is string && (slot.assetId == '' || isValidId(slot.assetId))
+        && slot.fileName is string && slot.fileName.size() <= 120
+        && slot.phraseAr is string && slot.phraseAr.size() <= 160;
+    }
+
     function isValidPrayerConfig(data) {
       return data.keys().hasAll([
           'enabled', 'autoSyncEnabled', 'prepRemindersEnabled', 'prepMinutesFirst',
@@ -293,8 +305,11 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'enabled', 'autoSyncEnabled', 'prepRemindersEnabled', 'prepMinutesFirst',
-          'prepMinutesSecond', 'prepVoiceEnabled', 'prepVoiceUrl', 'prepVoicePhraseAr',
-          'defaultSoundMode', 'announcementEnabled', 'announcementAr', 'announcementEn',
+          'prepMinutesSecond', 'prepVoiceEnabled', 'prepVoiceUrl', 'prepVoiceAssetId',
+          'prepVoiceFileName', 'prepVoicePhraseAr', 'defaultSoundMode',
+          'fajrAlarmEnabled', 'fajrAlarmUrl', 'fajrAlarmAssetId', 'fajrAlarmLabel',
+          'fajrAlarmFileName', 'prayerReminders',
+          'announcementEnabled', 'announcementAr', 'announcementEn',
           'customPrePrayerDuaAr', 'customPrePrayerDuaEn', 'configRevision', 'updatedBy', 'updatedAt'
         ])
         && data.enabled is bool
@@ -305,8 +320,25 @@ service cloud.firestore {
         && data.prepVoiceEnabled is bool
         && data.prepVoiceUrl is string && data.prepVoiceUrl.size() <= 1000
         && (data.prepVoiceUrl == '' || data.prepVoiceUrl.matches('^https://.*'))
+        && (!data.keys().hasAny(['prepVoiceAssetId']) || (data.prepVoiceAssetId is string && (data.prepVoiceAssetId == '' || isValidId(data.prepVoiceAssetId))))
+        && (!data.keys().hasAny(['prepVoiceFileName']) || (data.prepVoiceFileName is string && data.prepVoiceFileName.size() <= 120))
         && data.prepVoicePhraseAr is string && data.prepVoicePhraseAr.size() >= 1 && data.prepVoicePhraseAr.size() <= 160
         && data.defaultSoundMode in ['athan_makkah', 'athan_madinah', 'athan_aqsa', 'athan_egypt', 'athan_fajr', 'chime', 'silent']
+        && (!data.keys().hasAny(['fajrAlarmEnabled']) || data.fajrAlarmEnabled is bool)
+        && (!data.keys().hasAny(['fajrAlarmUrl']) || (data.fajrAlarmUrl is string && data.fajrAlarmUrl.size() <= 1000 && (data.fajrAlarmUrl == '' || data.fajrAlarmUrl.matches('^https://.*'))))
+        && (!data.keys().hasAny(['fajrAlarmAssetId']) || (data.fajrAlarmAssetId is string && (data.fajrAlarmAssetId == '' || isValidId(data.fajrAlarmAssetId))))
+        && (!data.keys().hasAny(['fajrAlarmLabel']) || (data.fajrAlarmLabel is string && data.fajrAlarmLabel.size() <= 80))
+        && (!data.keys().hasAny(['fajrAlarmFileName']) || (data.fajrAlarmFileName is string && data.fajrAlarmFileName.size() <= 120))
+        && (!data.keys().hasAny(['prayerReminders']) || (
+          data.prayerReminders is map
+          && data.prayerReminders.keys().hasOnly(['fajr', 'dhuhr', 'jumuah', 'asr', 'maghrib', 'isha'])
+          && (!data.prayerReminders.keys().hasAny(['fajr']) || isValidPrayerSlotReminder(data.prayerReminders.fajr))
+          && (!data.prayerReminders.keys().hasAny(['dhuhr']) || isValidPrayerSlotReminder(data.prayerReminders.dhuhr))
+          && (!data.prayerReminders.keys().hasAny(['jumuah']) || isValidPrayerSlotReminder(data.prayerReminders.jumuah))
+          && (!data.prayerReminders.keys().hasAny(['asr']) || isValidPrayerSlotReminder(data.prayerReminders.asr))
+          && (!data.prayerReminders.keys().hasAny(['maghrib']) || isValidPrayerSlotReminder(data.prayerReminders.maghrib))
+          && (!data.prayerReminders.keys().hasAny(['isha']) || isValidPrayerSlotReminder(data.prayerReminders.isha))
+        ))
         && data.announcementEnabled is bool
         && data.announcementAr is string && data.announcementAr.size() <= 500
         && data.announcementEn is string && data.announcementEn.size() <= 500
@@ -315,6 +347,38 @@ service cloud.firestore {
         && data.configRevision is int && data.configRevision >= 1 && data.configRevision <= 1000000
         && data.updatedBy is string && data.updatedBy == request.auth.uid && isValidId(data.updatedBy)
         && data.updatedAt is timestamp;
+    }
+
+    function isValidPrayerAudioAsset(data, assetId) {
+      return data.keys().hasAll([
+          'assetId', 'slotKey', 'fileName', 'mimeType', 'fileSizeBytes',
+          'totalChunks', 'inlineBase64', 'uploadedBy', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'assetId', 'slotKey', 'fileName', 'mimeType', 'fileSizeBytes',
+          'totalChunks', 'inlineBase64', 'uploadedBy', 'createdAt'
+        ])
+        && data.assetId is string && data.assetId == assetId && isValidId(data.assetId)
+        && data.slotKey in ['prep_voice', 'fajr_alarm', 'reminder_fajr', 'reminder_dhuhr', 'reminder_jumuah', 'reminder_asr', 'reminder_maghrib', 'reminder_isha']
+        && data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 120
+        && data.mimeType is string && data.mimeType.size() >= 1 && data.mimeType.size() <= 120
+        && data.fileSizeBytes is int && data.fileSizeBytes >= 1 && data.fileSizeBytes <= 5000000
+        && data.totalChunks is int && data.totalChunks >= 1 && data.totalChunks <= 12
+        && data.inlineBase64 is string && data.inlineBase64.size() <= 550000
+        && (data.totalChunks > 1 || data.inlineBase64.size() >= 1)
+        && data.uploadedBy is string && data.uploadedBy == request.auth.uid && isValidId(data.uploadedBy)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidPrayerAudioChunk(data, assetId, chunkId) {
+      return data.keys().hasAll(['assetId', 'chunkId', 'chunkIndex', 'dataBase64', 'uploadedBy', 'createdAt'])
+        && data.keys().hasOnly(['assetId', 'chunkId', 'chunkIndex', 'dataBase64', 'uploadedBy', 'createdAt'])
+        && data.assetId is string && data.assetId == assetId && isValidId(data.assetId)
+        && data.chunkId is string && data.chunkId == chunkId && chunkId.matches('^chunk_[0-9]{1,2}$')
+        && data.chunkIndex is int && data.chunkIndex >= 0 && data.chunkIndex <= 11
+        && data.dataBase64 is string && data.dataBase64.size() >= 1 && data.dataBase64.size() <= 750000
+        && data.uploadedBy is string && data.uploadedBy == request.auth.uid && isValidId(data.uploadedBy)
+        && data.createdAt is timestamp;
     }
 
     function isValidAppRelease(data, releaseId) {
@@ -696,6 +760,31 @@ service cloud.firestore {
           && get(/databases/$(database)/documents/appPackages/$(packageId)).data.uploadedBy == request.auth.uid;
         allow update: if false;
         allow delete: if isValidId(packageId) && isValidId(chunkId) && isAdmin();
+      }
+    }
+
+    match /prayerAudioAssets/{assetId} {
+      allow get: if isValidId(assetId);
+      allow list: if false;
+      allow create: if isValidId(assetId)
+        && isAdmin()
+        && isValidPrayerAudioAsset(incoming(), assetId)
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(assetId) && isAdmin();
+
+      match /chunks/{chunkId} {
+        allow get: if isValidId(assetId) && isValidId(chunkId) && chunkId.matches('^chunk_[0-9]{1,2}$');
+        allow list: if false;
+        allow create: if isValidId(assetId)
+          && isValidId(chunkId)
+          && isAdmin()
+          && isValidPrayerAudioChunk(incoming(), assetId, chunkId)
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/prayerAudioAssets/$(assetId))
+          && get(/databases/$(database)/documents/prayerAudioAssets/$(assetId)).data.uploadedBy == request.auth.uid;
+        allow update: if false;
+        allow delete: if isValidId(assetId) && isValidId(chunkId) && isAdmin();
       }
     }
 

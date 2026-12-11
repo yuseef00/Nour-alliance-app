@@ -4,7 +4,8 @@ import fs from 'fs';
 import path from 'path';
 import {
   executeBatchGoogleReciterSearch,
-  isGoogleSearchConfigured,
+  isClaudeSearchConfigured,
+  isCloudflareSearchConfigured,
   sanitizeReciterSearchItems,
   verifyAdminCallerFromBearer,
 } from './api/_lib/googleReciterPhotoSearch.ts';
@@ -813,16 +814,20 @@ async function startServer() {
 
   app.get('/api/health', (_req: Request, res: Response) => {
     const cfReady = Boolean(getCloudflareAiConfig());
-    const googleSearchReady = isGoogleSearchConfigured();
+    const claudeSearchReady = isClaudeSearchConfigured();
+    const cfSearchReady = isCloudflareSearchConfigured();
     res.json({
       ok: true,
       provider: 'cloudflare',
       providers: {
         cloudflare: cfReady,
-        googleSearch: googleSearchReady,
+        cloudflareWorkersAiSearch: cfSearchReady,
+        claudeWebSearch: claudeSearchReady,
+        assabileDirectory: true,
       },
       aiConfigured: cfReady,
-      googleSearchConfigured: googleSearchReady,
+      cloudflareSearchConfigured: cfSearchReady,
+      claudeWebSearchConfigured: claudeSearchReady,
     });
   });
 
@@ -835,7 +840,7 @@ async function startServer() {
 
     const body = (req.body || {}) as { mode?: unknown; items?: unknown };
     const mode = body.mode === 'batch' ? 'batch' : 'single';
-    const maxItems = mode === 'batch' ? 4 : 1;
+    const maxItems = mode === 'batch' ? 6 : 1;
     const items = sanitizeReciterSearchItems(body.items, maxItems);
     if (items.length === 0) {
       res.status(400).json({ error: 'Missing valid reciter search items' });

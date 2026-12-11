@@ -15,6 +15,8 @@ import {
   AppUpdateConfig,
   Language,
   OfficialPlatformsConfig,
+  PrayerAudioSlotKey,
+  PrayerReminderSlotKey,
   PrayerRemoteConfig,
   RegisteredUserSummary,
   RemotePrayerSoundMode,
@@ -39,6 +41,8 @@ import {
   DEFAULT_NAV_ICONS,
   DEFAULT_OFFICIAL_PLATFORMS_CONFIG,
   DEFAULT_PRAYER_REMOTE_CONFIG,
+  PRAYER_REMINDER_SLOT_KEYS,
+  createEmptyPrayerReminders,
   deleteApkPackageFromFirestore,
   deleteAppRelease,
   deleteCustomIcon,
@@ -88,6 +92,7 @@ import {
   updateAppUpdateConfig,
   updateSupportTicketStatus,
   uploadApkFileToFirestore,
+  uploadPrayerAudioAsset,
   upsertReciterPortrait,
 } from '../services/firebase';
 import {
@@ -96,7 +101,16 @@ import {
   CURRENT_BUILD_NUMBER,
   doesAppRequireUpdate,
 } from '../config/appVersion';
-import { playPrePrayerVoiceAlert, PRAYER_SOUND_OPTIONS } from '../services/prayerNotificationService';
+import {
+  cacheLocalPrayerAudioFileForAdmin,
+  getPrayerLabel,
+  getSyncedPrayerAudioSlotsStatus,
+  playFajrAlarmPreview,
+  playPrePrayerVoiceAlert,
+  PRAYER_AUDIO_ASSETS_SYNCED_EVENT,
+  PRAYER_SOUND_OPTIONS,
+  stopPrayerAlertSound,
+} from '../services/prayerNotificationService';
 import { fetchReciters } from '../services/mp3QuranApi';
 import { getCustomReciterPortraitsMap, setCustomReciterPortraitsMap } from '../services/reciterPortraits';
 import {
@@ -600,6 +614,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   );
   const [savingPrayerCfg, setSavingPrayerCfg] = useState(false);
   const [testingPrayerVoice, setTestingPrayerVoice] = useState(false);
+  const [testingFajrAlarm, setTestingFajrAlarm] = useState(false);
+  const [testingReminderSlot, setTestingReminderSlot] = useState<PrayerReminderSlotKey | null>(null);
+  const [uploadingAudioSlot, setUploadingAudioSlot] = useState<PrayerAudioSlotKey | null>(null);
+  const [uploadAudioPct, setUploadAudioPct] = useState(0);
+  const [localPreviewBlobs, setLocalPreviewBlobs] = useState<Partial<Record<PrayerAudioSlotKey, Blob>>>({});
+  const [syncedOfflineSlots, setSyncedOfflineSlots] = useState(() => getSyncedPrayerAudioSlotsStatus());
   const [prayerCfgNotice, setPrayerCfgNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   // AI Assistant Directives & Typography State
@@ -644,8 +664,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   const formatCandidateSourceLabel = (source: ReciterCandidateSource | undefined, uiLang: string) => {
     switch (source) {
+      case 'claude':
+        return uiLang === 'ar' ? 'كلود ويب' : 'Claude';
+      case 'cloudflare':
+        return 'Cloudflare AI';
       case 'google':
         return uiLang === 'ar' ? 'جوجل' : 'Google';
+      case 'assabile':
+        return uiLang === 'ar' ? 'السبيل' : 'Assabile';
       case 'wikidata':
         return uiLang === 'ar' ? 'ويكي بيانات' : 'Wikidata';
       case 'arwiki':
@@ -694,6 +720,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   useEffect(() => {
     setDraftPrayerCfg(currentPrayerConfig || DEFAULT_PRAYER_REMOTE_CONFIG);
   }, [currentPrayerConfig]);
+
+  useEffect(() => {
+    const refreshSynced = () => setSyncedOfflineSlots(getSyncedPrayerAudioSlotsStatus());
+    window.addEventListener(PRAYER_AUDIO_ASSETS_SYNCED_EVENT, refreshSynced);
+    return () => window.removeEventListener(PRAYER_AUDIO_ASSETS_SYNCED_EVENT, refreshSynced);
+  }, []);
 
   useEffect(() => {
     setDraftAiConfig(currentAiConfig || DEFAULT_AI_CONFIG);
@@ -1250,13 +1282,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     try {
       const saved = await updatePrayerRemoteConfig(target);
       setDraftPrayerCfg(saved);
+      setSyncedOfflineSlots(getSyncedPrayerAudioSlotsStatus());
       setPrayerCfgNotice({
         type: 'ok',
         text:
           customSuccessMsg ||
           (lang === 'ar'
-            ? `تم حفظ ومزامنة إعدادات وصوت الصلاة (المراجعة #${formatNumber(saved.configRevision, lang)}) لجميع الأجهزة فوراً.`
-            : `Prayer alert & voice settings (Rev #${saved.configRevision}) synced to all devices.`),
+            ? `تم حفظ ومزامنة إعدادات وصوت الصلاة (المراجعة #${formatNumber(saved.configRevision, lang)}) لجميع الأجهزة للعمل بدون إنترنت.`
+            : `Prayer alert & offline audio settings (Rev #${saved.configRevision}) synced to all devices.`),
       });
     } catch (err) {
       setPrayerCfgNotice({
@@ -1266,6 +1299,112 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     } finally {
       setSavingPrayerCfg(false);
     }
+  };
+
+  const applySlotAudioToConfig = (
+    cfg: PrayerRemoteConfig,
+    slotKey: PrayerAudioSlotKey,
+    assetId: string,
+    fileName: string
+  ): PrayerRemoteConfig => {
+    if (slotKey === 'prep_voice') {
+      return {
+        ...cfg,
+        prepVoiceEnabled: true,
+        prepVoiceAssetId: assetId,
+        prepVoiceFileName: fileName,
+        prepVoiceUrl: assetId ? '' : cfg.prepVoiceUrl,
+      };
+    }
+    if (slotKey === 'fajr_alarm') {
+      return {
+        ...cfg,
+        fajrAlarmEnabled: assetId ? true : cfg.fajrAlarmEnabled,
+        fajrAlarmAssetId: assetId,
+        fajrAlarmFileName: fileName,
+        fajrAlarmUrl: assetId ? '' : cfg.fajrAlarmUrl,
+      };
+    }
+    const pKey = slotKey.replace('reminder_', '') as PrayerReminderSlotKey;
+    const baseReminders = cfg.prayerReminders || createEmptyPrayerReminders();
+    const prevSlot = baseReminders[pKey] || { enabled: false, audioUrl: '', assetId: '', fileName: '', phraseAr: '' };
+    return {
+      ...cfg,
+      prayerReminders: {
+        ...baseReminders,
+        [pKey]: {
+          ...prevSlot,
+          enabled: assetId ? true : prevSlot.enabled,
+          assetId,
+          fileName,
+          audioUrl: assetId ? '' : prevSlot.audioUrl,
+        },
+      },
+    };
+  };
+
+  const handleUploadPrayerAudioFile = async (slotKey: PrayerAudioSlotKey, file: File | undefined) => {
+    if (!file) return;
+    setUploadingAudioSlot(slotKey);
+    setUploadAudioPct(5);
+    setPrayerCfgNotice(null);
+    try {
+      const uploaded = await uploadPrayerAudioAsset(file, slotKey, (pct) => setUploadAudioPct(pct));
+      await cacheLocalPrayerAudioFileForAdmin(slotKey, file, uploaded.assetId);
+      setLocalPreviewBlobs((prev) => ({ ...prev, [slotKey]: file }));
+      setSyncedOfflineSlots(getSyncedPrayerAudioSlotsStatus());
+
+      const updatedDraft = applySlotAudioToConfig(draftPrayerCfg, slotKey, uploaded.assetId, uploaded.fileName);
+      setDraftPrayerCfg(updatedDraft);
+      const saved = await updatePrayerRemoteConfig(updatedDraft);
+      setDraftPrayerCfg(saved);
+      setPrayerCfgNotice({
+        type: 'ok',
+        text:
+          lang === 'ar'
+            ? `تم رفع الملف الصوتي (${uploaded.fileName}) وحفظه ومزامنته لجميع الأجهزة للعمل بدون إنترنت.`
+            : `Uploaded (${uploaded.fileName}) and synced offline to all devices.`,
+      });
+    } catch (err) {
+      setPrayerCfgNotice({
+        type: 'err',
+        text:
+          err instanceof Error
+            ? err.message
+            : lang === 'ar'
+            ? 'تعذر رفع الملف الصوتي (الحد الأقصى ٥ ميجابايت).'
+            : 'Failed to upload audio file (max 5 MB).',
+      });
+    } finally {
+      setUploadingAudioSlot(null);
+      setUploadAudioPct(0);
+    }
+  };
+
+  const handleClearPrayerAudioSlot = (slotKey: PrayerAudioSlotKey) => {
+    setLocalPreviewBlobs((prev) => {
+      const copy = { ...prev };
+      delete copy[slotKey];
+      return copy;
+    });
+    const cleared = applySlotAudioToConfig(draftPrayerCfg, slotKey, '', '');
+    if (slotKey === 'prep_voice') {
+      cleared.prepVoiceUrl = '';
+    } else if (slotKey === 'fajr_alarm') {
+      cleared.fajrAlarmUrl = '';
+    } else {
+      const pKey = slotKey.replace('reminder_', '') as PrayerReminderSlotKey;
+      cleared.prayerReminders = {
+        ...(cleared.prayerReminders || createEmptyPrayerReminders()),
+        [pKey]: {
+          ...(cleared.prayerReminders?.[pKey] || { enabled: false, audioUrl: '', assetId: '', fileName: '', phraseAr: '' }),
+          audioUrl: '',
+          assetId: '',
+          fileName: '',
+        },
+      };
+    }
+    setDraftPrayerCfg(cleared);
   };
 
   const handlePublishForcedUpdateNow = () => {
@@ -1704,11 +1843,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           setAutoSearchProgress(prog);
         },
         onBackendStatus: (status) => {
-          if (!status.googleConfigured) {
+          const aiReady = Boolean(
+            status.aiWebSearchConfigured ??
+              (status.claudeConfigured || status.cloudflareConfigured)
+          );
+          if (!aiReady) {
             setGoogleSearchWarning(
-              lang === 'ar'
-                ? 'تنبيه: محرك جوجل على الخادم غير مهيأ حالياً (GEMINI_API_KEY غير مضبوط)؛ يتم الاعتماد على ويكيبيديا وكومنز.'
-                : 'Note: Server-side Google Search (GEMINI_API_KEY) is not active; using Wikipedia & Commons fallback.'
+              status.googleErrorCode === 'quota'
+                ? lang === 'ar'
+                  ? 'تم استهلاك حصة البحث الذكي مؤقتاً؛ يعمل البحث الآن مباشرة عبر دليل قراء القرآن (السبيل) وويكيبيديا وويكي بيانات.'
+                  : 'AI search quota temporarily reached; searching directly via Assabile Quran Directory, Wikipedia & Wikidata.'
+                : lang === 'ar'
+                ? 'يعمل البحث الآن مباشرة عبر دليل قراء القرآن (السبيل) وويكيبيديا وويكي بيانات. ولتفعيل التوسع الذكي عبر Cloudflare Workers AI أضف CLOUDFLARE_ACCOUNT_ID و CLOUDFLARE_API_TOKEN في Settings > Secrets (أو ANTHROPIC_API_KEY لـ Claude).'
+                : 'Searching directly via Assabile Quran Directory, Wikipedia & Wikidata. To enable Cloudflare Workers AI expansion, add CLOUDFLARE_ACCOUNT_ID & CLOUDFLARE_API_TOKEN in Settings > Secrets (or ANTHROPIC_API_KEY for Claude).'
             );
           }
         },
@@ -1726,11 +1873,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         text:
           matches.length > 0
             ? lang === 'ar'
-              ? `تم العثور على ${formatNumber(matches.length, lang)} صورة مقترحة من جوجل والمصادر الموثوقة! راجعها بالأسفل ثم اضغط «اعتماد وحفظ المحدد».`
-              : `Found ${matches.length} suggested portraits via Google & trusted sources! Review below and click Save Selected.`
+              ? `تم العثور على ${formatNumber(matches.length, lang)} صورة مقترحة من دليل القراء والمصادر الموثوقة! راجعها بالأسفل ثم اضغط «اعتماد وحفظ المحدد».`
+              : `Found ${matches.length} suggested portraits via reciter directory & trusted sources! Review below and click Save Selected.`
             : lang === 'ar'
-            ? 'لم يُعثر على صور إضافية تلقائياً للقراء المتبقين؛ يمكنك استخدام «بحث جوجل» الفردي مع تعديل الاسم.'
-            : 'No additional portraits found automatically. Try individual Google search with a refined name.',
+            ? 'لم يُعثر على صور إضافية تلقائياً للقراء المتبقين؛ يمكنك استخدام «بحث شامل» الفردي مع تعديل الاسم.'
+            : 'No additional portraits found automatically. Try individual Search with a refined name.',
       });
     } catch {
       setReciterNotice({
@@ -1821,11 +1968,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         undefined,
         reciter.id
       );
-      if (!backendStatus.googleConfigured) {
+      const aiReady = Boolean(
+        backendStatus.aiWebSearchConfigured ??
+          (backendStatus.claudeConfigured || backendStatus.cloudflareConfigured || backendStatus.googleConfigured)
+      );
+      if (!aiReady) {
         setGoogleSearchWarning(
-          lang === 'ar'
-            ? 'تنبيه: محرك جوجل على الخادم غير مهيأ حالياً (GEMINI_API_KEY غير مضبوط)؛ النتائج الظاهرة من ويكيبيديا وكومنز.'
-            : 'Note: Server-side Google Search (GEMINI_API_KEY) is not active; showing Wikipedia & Commons results.'
+          backendStatus.googleErrorCode === 'quota'
+            ? lang === 'ar'
+              ? 'تم استهلاك حصة البحث الذكي مؤقتاً؛ النتائج الظاهرة من دليل السبيل وويكيبيديا وويكي بيانات.'
+              : 'AI search quota temporarily reached; showing Assabile, Wikipedia & Wikidata results.'
+            : lang === 'ar'
+            ? 'النتائج الظاهرة من دليل قراء السبيل وويكيبيديا وويكي بيانات مباشرة. لتفعيل Cloudflare Workers AI أضف CLOUDFLARE_ACCOUNT_ID و CLOUDFLARE_API_TOKEN في Settings > Secrets.'
+            : 'Showing results directly from Assabile Quran Directory, Wikipedia & Wikidata. Add CLOUDFLARE_ACCOUNT_ID & CLOUDFLARE_API_TOKEN in Settings > Secrets to enable Cloudflare Workers AI.'
         );
       }
       setSingleAutoCandidates((prev) => ({ ...prev, [reciter.id]: candidates }));
@@ -2986,8 +3141,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     <span className="material-symbols-outlined text-[16px]" aria-hidden="true">travel_explore</span>
                     <span>
                       {lang === 'ar'
-                        ? 'بحث جوجل التلقائي عن الصور المفقودة'
-                        : 'Google Auto-Search Missing Photos'}
+                        ? 'بحث تلقائي شامل عن الصور المفقودة'
+                        : 'Auto-Search Missing Photos'}
                     </span>
                   </button>
                 )}
@@ -3044,13 +3199,21 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       ? lang === 'ar'
                         ? 'المرحلة ١: المطابقة السريعة في الموسوعة...'
                         : 'Phase 1: Fast encyclopedia batch lookup...'
+                      : autoSearchProgress.phase === 'claude'
+                      ? lang === 'ar'
+                        ? 'المرحلة ٢: البحث عبر Claude Web ودليل السبيل عن القراء المتبقين...'
+                        : 'Phase 2: Claude Web Search & Assabile directory for remaining reciters...'
+                      : autoSearchProgress.phase === 'cloudflare'
+                      ? lang === 'ar'
+                        ? 'المرحلة ٢: البحث عبر Cloudflare Workers AI ودليل السبيل عن القراء المتبقين...'
+                        : 'Phase 2: Cloudflare Workers AI & Assabile directory for remaining reciters...'
                       : autoSearchProgress.phase === 'google'
                       ? lang === 'ar'
-                        ? 'المرحلة ٢: البحث عبر جوجل والمصادر الإسلامية عن القراء المتبقين...'
-                        : 'Phase 2: Google Search & Islamic portals for remaining reciters...'
+                        ? 'المرحلة ٢: البحث عبر جوجل ودليل السبيل عن القراء المتبقين...'
+                        : 'Phase 2: Google Search & Assabile directory for remaining reciters...'
                       : lang === 'ar'
-                      ? 'المرحلة ٢: البحث العميق في المصادر المتاحة...'
-                      : 'Phase 2: Deep search across available sources...'}
+                      ? 'المرحلة ٢: البحث في دليل السبيل وويكيبيديا وويكي بيانات...'
+                      : 'Phase 2: Searching Assabile directory, Wikipedia & Wikidata...'}
                   </span>
                   <span className="tabular-nums text-[#276866] dark:text-[#93D2CF]">
                     {lang === 'ar'
@@ -3073,7 +3236,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             )}
 
             {googleSearchWarning && (
-              <div className="rounded-2xl px-4 py-2.5 text-xs font-semibold border bg-[#FFF3CD]/75 dark:bg-[#5E4200]/35 border-[#D6A100]/40 text-[#6B4A00] dark:text-[#FFE082]">
+              <div className="rounded-2xl px-4 py-2.5 text-xs font-semibold border bg-[#F7F2F3] dark:bg-[#201F20] border-[#276866]/35 dark:border-[#93D2CF]/30 text-[#1C1B1C] dark:text-[#E6E1E2]">
                 {googleSearchWarning}
               </div>
             )}
@@ -3330,7 +3493,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             }`}
                           >
                             <span className="material-symbols-outlined text-[15px]" aria-hidden="true">travel_explore</span>
-                            <span>{lang === 'ar' ? 'بحث جوجل' : 'Google'}</span>
+                            <span>{lang === 'ar' ? 'بحث شامل' : 'Search'}</span>
                           </button>
 
                           <label
@@ -3422,8 +3585,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             {isSingleSearching ? (
                               <p className="text-[11px] text-[#554245] dark:text-[#DBC0C3] py-2 text-center">
                                 {lang === 'ar'
-                                  ? 'جاري البحث عبر جوجل والمصادر الإسلامية...'
-                                  : 'Searching Google & trusted Islamic sources...'}
+                                  ? 'جاري البحث عبر دليل السبيل والويب والموسوعة...'
+                                  : 'Searching Assabile, web & encyclopedias...'}
                               </p>
                             ) : singleCandidates.length === 0 ? (
                               <p className="text-[11px] text-[#554245] dark:text-[#DBC0C3] py-2 text-center">
@@ -4504,34 +4667,105 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   </div>
                 </div>
 
-                {/* Voice Phrase + Audio Test + Custom URL */}
-                <div className="rounded-2xl bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/55 dark:border-white/12 p-4 space-y-3">
+                {/* Voice Phrase + Direct Audio File Upload + Custom URL */}
+                <div className="rounded-2xl bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/55 dark:border-white/12 p-4 space-y-3.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-xs font-bold text-[#6C1530] dark:text-[#FFB2BF]">
-                      {lang === 'ar' ? 'ملف وعبارة منبه الاستعداد البشري' : 'Human Readiness Voice & Phrase'}
-                    </span>
-                    <button
-                      type="button"
-                      disabled={testingPrayerVoice}
-                      onClick={async () => {
-                        setTestingPrayerVoice(true);
-                        try {
-                          await playPrePrayerVoiceAlert(
-                            lang,
-                            draftPrayerCfg.prepVoiceUrl,
-                            draftPrayerCfg.prepVoicePhraseAr
-                          );
-                        } finally {
-                          setTestingPrayerVoice(false);
-                        }
-                      }}
-                      className="min-h-[34px] px-4 rounded-full bg-[#276866] hover:bg-[#1e5351] dark:bg-[#93D2CF] dark:text-[#003736] text-white text-[11px] font-bold inline-flex items-center gap-1.5 whitespace-nowrap"
-                    >
-                      <span className="material-symbols-outlined text-[16px]" aria-hidden="true">volume_up</span>
-                      <span>
-                        {lang === 'ar' ? 'تشغيل ومعاينة الصوت الآن' : 'Preview Spoken Alert'}
+                    <div className="space-y-0.5">
+                      <span className="text-xs font-bold text-[#6C1530] dark:text-[#FFB2BF] block">
+                        {lang === 'ar'
+                          ? 'التغيير الدائم لصوت الاستعداد (تجهزوا للصلاة يا عباد الله)'
+                          : 'Permanent Readiness Voice Replacement'}
                       </span>
-                    </button>
+                      <span className="text-[11px] text-[#554245] dark:text-[#DBC0C3] block">
+                        {lang === 'ar'
+                          ? 'ارفع ملفاً صوتياً مباشراً (MP3 / M4A / WAV حتى ٥ ميجا) ليحلّ محل الصوت الافتراضي ويعمل بدون إنترنت.'
+                          : 'Upload an audio file (up to 5 MB) to replace the default readiness voice offline.'}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={testingPrayerVoice}
+                        onClick={async () => {
+                          setTestingPrayerVoice(true);
+                          try {
+                            await playPrePrayerVoiceAlert(
+                              lang,
+                              draftPrayerCfg.prepVoiceUrl,
+                              draftPrayerCfg.prepVoicePhraseAr,
+                              undefined,
+                              localPreviewBlobs.prep_voice
+                            );
+                          } finally {
+                            setTestingPrayerVoice(false);
+                          }
+                        }}
+                        className="min-h-[44px] px-4 rounded-xl bg-[#276866] hover:bg-[#1e5351] dark:bg-[#93D2CF] dark:text-[#003736] text-white text-[11px] font-bold inline-flex items-center gap-1.5 whitespace-nowrap"
+                      >
+                        <span className="material-symbols-outlined text-[16px]" aria-hidden="true">volume_up</span>
+                        <span>{lang === 'ar' ? 'معاينة الصوت' : 'Preview Voice'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => stopPrayerAlertSound('manual')}
+                        className="min-h-[44px] px-3.5 rounded-xl bg-white dark:bg-[#141314] border border-[#DBC0C3]/65 dark:border-white/15 text-[11px] font-bold text-[#554245] dark:text-[#DBC0C3] inline-flex items-center gap-1"
+                      >
+                        <span className="material-symbols-outlined text-[16px]" aria-hidden="true">stop_circle</span>
+                        <span>{lang === 'ar' ? 'إيقاف' : 'Stop'}</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Direct Upload Box for Global Readiness Voice */}
+                  <div className="rounded-xl bg-white dark:bg-[#141314] border border-[#DBC0C3]/65 dark:border-white/12 p-3 flex flex-wrap items-center justify-between gap-2.5">
+                    <div className="min-w-0 space-y-0.5">
+                      <p className="text-[11px] font-bold text-[#1C1B1C] dark:text-[#E6E1E2] truncate">
+                        {draftPrayerCfg.prepVoiceAssetId
+                          ? lang === 'ar'
+                            ? `الملف المرفوع: ${draftPrayerCfg.prepVoiceFileName || 'صوت مخصص'} · محفوظ بدون إنترنت`
+                            : `Uploaded: ${draftPrayerCfg.prepVoiceFileName || 'Custom voice'} · Offline ready`
+                          : draftPrayerCfg.prepVoiceUrl
+                          ? lang === 'ar'
+                            ? 'يستخدم رابط HTTPS خارجي (يُخزّن تلقائياً بدون إنترنت)'
+                            : 'Using external HTTPS URL (cached offline)'
+                          : lang === 'ar'
+                          ? 'يستخدم حالياً الصوت المدمج الافتراضي (/audio/prep_prayer.mp3)'
+                          : 'Currently using built-in readiness audio'}
+                      </p>
+                      {uploadingAudioSlot === 'prep_voice' && (
+                        <p className="text-[11px] font-semibold text-[#276866] dark:text-[#93D2CF] tabular-nums">
+                          {lang === 'ar'
+                            ? `جاري الرفع والمزامنة... ${formatNumber(uploadAudioPct, lang)}%`
+                            : `Uploading & syncing... ${uploadAudioPct}%`}
+                        </p>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label className="min-h-[44px] px-4 rounded-xl bg-[#6C1530] hover:bg-[#8A2D46] dark:bg-[#FFB2BF] dark:text-[#620C29] text-white text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer">
+                        <span className="material-symbols-outlined text-[16px]" aria-hidden="true">upload_file</span>
+                        <span>{lang === 'ar' ? 'رفع ملف صوتي جديد' : 'Upload Audio File'}</span>
+                        <input
+                          type="file"
+                          accept="audio/*,.mp3,.m4a,.wav,.ogg,.aac,.flac"
+                          disabled={uploadingAudioSlot !== null}
+                          onChange={(e) => {
+                            const file = e.target.files?.[0];
+                            e.currentTarget.value = '';
+                            void handleUploadPrayerAudioFile('prep_voice', file);
+                          }}
+                          className="sr-only"
+                        />
+                      </label>
+                      {(draftPrayerCfg.prepVoiceAssetId || draftPrayerCfg.prepVoiceUrl) && (
+                        <button
+                          type="button"
+                          onClick={() => handleClearPrayerAudioSlot('prep_voice')}
+                          className="min-h-[44px] px-3 rounded-xl border border-[#BA1A1A]/35 text-[#93000A] dark:text-[#FFB4AB] text-[11px] font-bold hover:bg-[#FFDAD6]/40"
+                        >
+                          {lang === 'ar' ? 'إزالة المخصص' : 'Clear'}
+                        </button>
+                      )}
+                    </div>
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -4546,22 +4780,26 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         onChange={(e) =>
                           setDraftPrayerCfg((prev) => ({ ...prev, prepVoicePhraseAr: e.target.value }))
                         }
-                        className="w-full min-h-[40px] px-3.5 rounded-xl bg-white dark:bg-[#141314] border border-[#DBC0C3]/65 dark:border-white/15 text-xs text-[#1C1B1C] dark:text-[#E6E1E2] focus:outline-none focus:ring-2 focus:ring-[#6C1530]/20"
+                        className="w-full min-h-[44px] px-3.5 rounded-xl bg-white dark:bg-[#141314] border border-[#DBC0C3]/65 dark:border-white/15 text-xs text-[#1C1B1C] dark:text-[#E6E1E2] focus:outline-none focus:ring-2 focus:ring-[#6C1530]/20"
                       />
                     </label>
                     <label className="space-y-1.5 text-xs">
                       <span className="font-bold text-[#554245] dark:text-[#DBC0C3] block">
-                        {lang === 'ar' ? 'رابط صوت MP3 مخصص (اختياري HTTPS)' : 'Custom Voice MP3 URL (Optional)'}
+                        {lang === 'ar' ? 'أو رابط صوت MP3 مباشر (HTTPS اختياري)' : 'Or HTTPS MP3 URL (Optional)'}
                       </span>
                       <input
                         type="url"
                         dir="ltr"
                         value={draftPrayerCfg.prepVoiceUrl}
                         onChange={(e) =>
-                          setDraftPrayerCfg((prev) => ({ ...prev, prepVoiceUrl: e.target.value }))
+                          setDraftPrayerCfg((prev) => ({
+                            ...prev,
+                            prepVoiceUrl: e.target.value,
+                            prepVoiceAssetId: e.target.value.trim() ? '' : prev.prepVoiceAssetId,
+                          }))
                         }
-                        placeholder={lang === 'ar' ? 'اتركه فارغاً للصوت المدمج تجهزوا للصلاة' : 'Leave blank for built-in voice'}
-                        className="w-full min-h-[40px] px-3.5 rounded-xl bg-white dark:bg-[#141314] border border-[#DBC0C3]/65 dark:border-white/15 text-xs text-[#1C1B1C] dark:text-[#E6E1E2] focus:outline-none focus:ring-2 focus:ring-[#6C1530]/20"
+                        placeholder={lang === 'ar' ? 'https://... أو استخدم زر الرفع أعلاه' : 'https://... or upload above'}
+                        className="w-full min-h-[44px] px-3.5 rounded-xl bg-white dark:bg-[#141314] border border-[#DBC0C3]/65 dark:border-white/15 text-xs text-[#1C1B1C] dark:text-[#E6E1E2] focus:outline-none focus:ring-2 focus:ring-[#6C1530]/20"
                       />
                     </label>
                   </div>
@@ -4579,7 +4817,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           setDraftPrayerCfg((prev) => ({ ...prev, customPrePrayerDuaAr: e.target.value }))
                         }
                         placeholder={lang === 'ar' ? 'يستخدم دعاء كل صلاة الافتراضي إن ترك فارغاً' : 'Optional override'}
-                        className="w-full min-h-[40px] px-3.5 rounded-xl bg-white dark:bg-[#141314] border border-[#DBC0C3]/65 dark:border-white/15 text-xs text-[#1C1B1C] dark:text-[#E6E1E2] focus:outline-none focus:ring-2 focus:ring-[#6C1530]/20"
+                        className="w-full min-h-[44px] px-3.5 rounded-xl bg-white dark:bg-[#141314] border border-[#DBC0C3]/65 dark:border-white/15 text-xs text-[#1C1B1C] dark:text-[#E6E1E2] focus:outline-none focus:ring-2 focus:ring-[#6C1530]/20"
                       />
                     </label>
                     <label className="space-y-1.5 text-xs">
@@ -4595,9 +4833,328 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           setDraftPrayerCfg((prev) => ({ ...prev, customPrePrayerDuaEn: e.target.value }))
                         }
                         placeholder="Optional English Dua override"
-                        className="w-full min-h-[40px] px-3.5 rounded-xl bg-white dark:bg-[#141314] border border-[#DBC0C3]/65 dark:border-white/15 text-xs text-[#1C1B1C] dark:text-[#E6E1E2] focus:outline-none focus:ring-2 focus:ring-[#6C1530]/20"
+                        className="w-full min-h-[44px] px-3.5 rounded-xl bg-white dark:bg-[#141314] border border-[#DBC0C3]/65 dark:border-white/15 text-xs text-[#1C1B1C] dark:text-[#E6E1E2] focus:outline-none focus:ring-2 focus:ring-[#6C1530]/20"
                       />
                     </label>
+                  </div>
+                </div>
+
+                {/* Custom Fajr Alarm Section */}
+                <div className="rounded-2xl bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/55 dark:border-white/12 p-4 space-y-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2.5">
+                    <label className="flex items-center gap-2.5 cursor-pointer min-h-[44px]">
+                      <input
+                        type="checkbox"
+                        checked={draftPrayerCfg.fajrAlarmEnabled}
+                        onChange={(e) =>
+                          setDraftPrayerCfg((prev) => ({ ...prev, fajrAlarmEnabled: e.target.checked }))
+                        }
+                        className="w-5 h-5 rounded accent-[#6C1530] dark:accent-[#FFB2BF] shrink-0"
+                      />
+                      <div>
+                        <span className="text-xs font-bold text-[#6C1530] dark:text-[#FFB2BF] block">
+                          {lang === 'ar' ? 'منبه صلاة الفجر المخصص (أي نغمة أو أذان)' : 'Custom Fajr Alarm Tone'}
+                        </span>
+                        <span className="text-[11px] text-[#554245] dark:text-[#DBC0C3] block">
+                          {lang === 'ar'
+                            ? 'يرن بهذه النغمة تلقائياً عند دخول وقت الفجر على جميع الأجهزة بدون إنترنت.'
+                            : 'Plays this custom ringtone automatically for Fajr across all devices offline.'}
+                        </span>
+                      </div>
+                    </label>
+
+                    <button
+                      type="button"
+                      disabled={testingFajrAlarm}
+                      onClick={async () => {
+                        setTestingFajrAlarm(true);
+                        try {
+                          await playFajrAlarmPreview(draftPrayerCfg.fajrAlarmUrl, localPreviewBlobs.fajr_alarm);
+                        } finally {
+                          setTestingFajrAlarm(false);
+                        }
+                      }}
+                      className="min-h-[44px] px-4 rounded-xl bg-[#276866] hover:bg-[#1e5351] dark:bg-[#93D2CF] dark:text-[#003736] text-white text-[11px] font-bold inline-flex items-center gap-1.5"
+                    >
+                      <span className="material-symbols-outlined text-[16px]" aria-hidden="true">alarm</span>
+                      <span>{lang === 'ar' ? 'تجربة منبه الفجر' : 'Test Fajr Tone'}</span>
+                    </button>
+                  </div>
+
+                  <div className="rounded-xl bg-white dark:bg-[#141314] border border-[#DBC0C3]/65 dark:border-white/12 p-3 flex flex-wrap items-center justify-between gap-2.5">
+                    <div className="min-w-0 space-y-0.5">
+                      <p className="text-[11px] font-bold text-[#1C1B1C] dark:text-[#E6E1E2] truncate">
+                        {draftPrayerCfg.fajrAlarmAssetId
+                          ? lang === 'ar'
+                            ? `نغمة الفجر: ${draftPrayerCfg.fajrAlarmFileName || 'نغمة مخصصة'} · محفوظة بدون إنترنت`
+                            : `Fajr Tone: ${draftPrayerCfg.fajrAlarmFileName || 'Custom'} · Offline ready`
+                          : draftPrayerCfg.fajrAlarmUrl
+                          ? lang === 'ar'
+                            ? 'تستخدم رابط HTTPS مخصص لنغمة الفجر'
+                            : 'Using external HTTPS Fajr ringtone URL'
+                          : lang === 'ar'
+                          ? 'لم يُرفع ملف بعد — ارفع أي نغمة منبه أو تلاوة لصلاة الفجر'
+                          : 'No custom tone uploaded yet — upload any alarm audio for Fajr'}
+                      </p>
+                      {uploadingAudioSlot === 'fajr_alarm' && (
+                        <p className="text-[11px] font-semibold text-[#276866] dark:text-[#93D2CF] tabular-nums">
+                          {lang === 'ar'
+                            ? `جاري الرفع والمزامنة... ${formatNumber(uploadAudioPct, lang)}%`
+                            : `Uploading... ${uploadAudioPct}%`}
+                        </p>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label className="min-h-[44px] px-4 rounded-xl bg-[#6C1530] hover:bg-[#8A2D46] dark:bg-[#FFB2BF] dark:text-[#620C29] text-white text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer">
+                        <span className="material-symbols-outlined text-[16px]" aria-hidden="true">music_note</span>
+                        <span>{lang === 'ar' ? 'رفع نغمة الفجر' : 'Upload Fajr Tone'}</span>
+                        <input
+                          type="file"
+                          accept="audio/*,.mp3,.m4a,.wav,.ogg,.aac,.flac"
+                          disabled={uploadingAudioSlot !== null}
+                          onChange={(e) => {
+                            const file = e.target.files?.[0];
+                            e.currentTarget.value = '';
+                            void handleUploadPrayerAudioFile('fajr_alarm', file);
+                          }}
+                          className="sr-only"
+                        />
+                      </label>
+                      {(draftPrayerCfg.fajrAlarmAssetId || draftPrayerCfg.fajrAlarmUrl) && (
+                        <button
+                          type="button"
+                          onClick={() => handleClearPrayerAudioSlot('fajr_alarm')}
+                          className="min-h-[44px] px-3 rounded-xl border border-[#BA1A1A]/35 text-[#93000A] dark:text-[#FFB4AB] text-[11px] font-bold hover:bg-[#FFDAD6]/40"
+                        >
+                          {lang === 'ar' ? 'إزالة' : 'Clear'}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <label className="space-y-1.5 text-xs">
+                      <span className="font-bold text-[#554245] dark:text-[#DBC0C3] block">
+                        {lang === 'ar' ? 'اسم / عنوان منبه الفجر' : 'Fajr Alarm Title'}
+                      </span>
+                      <input
+                        type="text"
+                        maxLength={80}
+                        value={draftPrayerCfg.fajrAlarmLabel}
+                        onChange={(e) =>
+                          setDraftPrayerCfg((prev) => ({ ...prev, fajrAlarmLabel: e.target.value }))
+                        }
+                        placeholder={lang === 'ar' ? 'منبه صلاة الفجر' : 'Fajr Alarm'}
+                        className="w-full min-h-[44px] px-3.5 rounded-xl bg-white dark:bg-[#141314] border border-[#DBC0C3]/65 dark:border-white/15 text-xs text-[#1C1B1C] dark:text-[#E6E1E2] focus:outline-none focus:ring-2 focus:ring-[#6C1530]/20"
+                      />
+                    </label>
+                    <label className="space-y-1.5 text-xs">
+                      <span className="font-bold text-[#554245] dark:text-[#DBC0C3] block">
+                        {lang === 'ar' ? 'أو رابط نغمة الفجر (HTTPS اختياري)' : 'Or Fajr Tone HTTPS URL'}
+                      </span>
+                      <input
+                        type="url"
+                        dir="ltr"
+                        value={draftPrayerCfg.fajrAlarmUrl}
+                        onChange={(e) =>
+                          setDraftPrayerCfg((prev) => ({
+                            ...prev,
+                            fajrAlarmUrl: e.target.value,
+                            fajrAlarmAssetId: e.target.value.trim() ? '' : prev.fajrAlarmAssetId,
+                          }))
+                        }
+                        placeholder="https://..."
+                        className="w-full min-h-[44px] px-3.5 rounded-xl bg-white dark:bg-[#141314] border border-[#DBC0C3]/65 dark:border-white/15 text-xs text-[#1C1B1C] dark:text-[#E6E1E2] focus:outline-none focus:ring-2 focus:ring-[#6C1530]/20"
+                      />
+                    </label>
+                  </div>
+                </div>
+
+                {/* Per-Prayer Custom Offline Reminders (Fajr, Dhuhr, Jumu'ah, Asr, Maghrib, Isha) */}
+                <div className="rounded-2xl bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/55 dark:border-white/12 p-4 space-y-3">
+                  <div className="space-y-0.5">
+                    <h3 className="text-xs font-bold text-[#6C1530] dark:text-[#FFB2BF]">
+                      {lang === 'ar'
+                        ? 'أصوات التذكير المخصصة لكل صلاة (تُحفظ للعمل بدون إنترنت)'
+                        : 'Per-Prayer Custom Offline Reminder Audio'}
+                    </h3>
+                    <p className="text-[11px] text-[#554245] dark:text-[#DBC0C3]">
+                      {lang === 'ar'
+                        ? 'يتحوّل اسم الظهر تلقائياً إلى «صلاة الجمعة» يوم الجمعة، ويُشغَّل صوت تذكير الجمعة إن تم تخصيصه.'
+                        : 'Dhuhr automatically becomes Jumu’ah on Fridays, triggering the custom Jumu’ah reminder when enabled.'}
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-2.5">
+                    {PRAYER_REMINDER_SLOT_KEYS.map((slotPrayerKey) => {
+                      const remindersMap = draftPrayerCfg.prayerReminders || createEmptyPrayerReminders();
+                      const slotCfg = remindersMap[slotPrayerKey] || {
+                        enabled: false,
+                        audioUrl: '',
+                        assetId: '',
+                        fileName: '',
+                        phraseAr: '',
+                      };
+                      const audioSlotKey = `reminder_${slotPrayerKey}` as PrayerAudioSlotKey;
+                      const offlineReady = Boolean(syncedOfflineSlots[audioSlotKey]?.cachedOffline);
+                      const slotTitleAr: Record<PrayerReminderSlotKey, string> = {
+                        fajr: 'تذكير صلاة الفجر',
+                        dhuhr: 'تذكير صلاة الظهر (السبت – الخميس)',
+                        jumuah: 'تذكير صلاة الجمعة (يوم الجمعة تلقائياً)',
+                        asr: 'تذكير صلاة العصر',
+                        maghrib: 'تذكير صلاة المغرب',
+                        isha: 'تذكير صلاة العشاء',
+                      };
+                      const slotTitleEn: Record<PrayerReminderSlotKey, string> = {
+                        fajr: 'Fajr Reminder',
+                        dhuhr: 'Dhuhr Reminder (Sat–Thu)',
+                        jumuah: "Jumu'ah Reminder (Fridays automatically)",
+                        asr: 'Asr Reminder',
+                        maghrib: 'Maghrib Reminder',
+                        isha: 'Isha Reminder',
+                      };
+
+                      const updateSlot = (patch: Partial<typeof slotCfg>) => {
+                        setDraftPrayerCfg((prev) => {
+                          const base = prev.prayerReminders || createEmptyPrayerReminders();
+                          return {
+                            ...prev,
+                            prayerReminders: {
+                              ...base,
+                              [slotPrayerKey]: {
+                                ...base[slotPrayerKey],
+                                ...patch,
+                              },
+                            },
+                          };
+                        });
+                      };
+
+                      return (
+                        <div
+                          key={slotPrayerKey}
+                          className="rounded-xl bg-white dark:bg-[#141314] border border-[#DBC0C3]/65 dark:border-white/12 p-3 space-y-2.5"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <label className="flex items-center gap-2 cursor-pointer min-h-[36px]">
+                              <input
+                                type="checkbox"
+                                checked={slotCfg.enabled}
+                                onChange={(e) => updateSlot({ enabled: e.target.checked })}
+                                className="w-4 h-4 rounded accent-[#6C1530] dark:accent-[#FFB2BF]"
+                              />
+                              <span className="text-xs font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">
+                                {lang === 'ar' ? slotTitleAr[slotPrayerKey] : slotTitleEn[slotPrayerKey]}
+                              </span>
+                            </label>
+
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {offlineReady && (
+                                <span className="text-[11px] font-semibold text-[#276866] dark:text-[#93D2CF]">
+                                  {lang === 'ar' ? 'محفوظ بدون إنترنت ·' : 'Offline ready ·'}
+                                </span>
+                              )}
+                              <button
+                                type="button"
+                                disabled={testingReminderSlot === slotPrayerKey}
+                                onClick={async () => {
+                                  setTestingReminderSlot(slotPrayerKey);
+                                  try {
+                                    await playPrePrayerVoiceAlert(
+                                      lang,
+                                      slotCfg.audioUrl || draftPrayerCfg.prepVoiceUrl,
+                                      slotCfg.phraseAr || draftPrayerCfg.prepVoicePhraseAr,
+                                      slotPrayerKey,
+                                      localPreviewBlobs[audioSlotKey]
+                                    );
+                                  } finally {
+                                    setTestingReminderSlot(null);
+                                  }
+                                }}
+                                className="min-h-[36px] px-3 rounded-lg bg-[#276866] hover:bg-[#1e5351] dark:bg-[#93D2CF] dark:text-[#003736] text-white text-[11px] font-bold inline-flex items-center gap-1"
+                              >
+                                <span className="material-symbols-outlined text-[15px]" aria-hidden="true">play_arrow</span>
+                                <span>{lang === 'ar' ? 'تشغيل' : 'Play'}</span>
+                              </button>
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                            <span className="text-[#554245] dark:text-[#DBC0C3] truncate">
+                              {slotCfg.assetId
+                                ? `${slotCfg.fileName || slotPrayerKey} (${lang === 'ar' ? 'ملف مرفوع' : 'Uploaded'})`
+                                : slotCfg.audioUrl
+                                ? lang === 'ar'
+                                  ? 'رابط HTTPS مخصص'
+                                  : 'Custom HTTPS URL'
+                                : lang === 'ar'
+                                ? 'يستخدم صوت الاستعداد العام عند عدم التخصيص'
+                                : 'Uses global readiness voice'}
+                            </span>
+                            <div className="flex items-center gap-1.5">
+                              <label className="min-h-[36px] px-3 rounded-lg bg-[#6C1530] hover:bg-[#8A2D46] dark:bg-[#FFB2BF] dark:text-[#620C29] text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer">
+                                <span className="material-symbols-outlined text-[14px]" aria-hidden="true">upload_file</span>
+                                <span>
+                                  {uploadingAudioSlot === audioSlotKey
+                                    ? `${formatNumber(uploadAudioPct, lang)}%`
+                                    : lang === 'ar'
+                                    ? 'رفع صوت'
+                                    : 'Upload'}
+                                </span>
+                                <input
+                                  type="file"
+                                  accept="audio/*,.mp3,.m4a,.wav,.ogg,.aac,.flac"
+                                  disabled={uploadingAudioSlot !== null}
+                                  onChange={(e) => {
+                                    const file = e.target.files?.[0];
+                                    e.currentTarget.value = '';
+                                    void handleUploadPrayerAudioFile(audioSlotKey, file);
+                                  }}
+                                  className="sr-only"
+                                />
+                              </label>
+                              {(slotCfg.assetId || slotCfg.audioUrl) && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleClearPrayerAudioSlot(audioSlotKey)}
+                                  className="min-h-[36px] px-2.5 rounded-lg border border-[#BA1A1A]/35 text-[#93000A] dark:text-[#FFB4AB] text-[11px] font-bold"
+                                >
+                                  {lang === 'ar' ? 'حذف' : 'Remove'}
+                                </button>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            <input
+                              type="text"
+                              maxLength={160}
+                              value={slotCfg.phraseAr}
+                              onChange={(e) => updateSlot({ phraseAr: e.target.value })}
+                              placeholder={
+                                lang === 'ar'
+                                  ? 'عبارة تذكير مخصصة لهذه الصلاة (اختياري)'
+                                  : 'Optional reminder phrase'
+                              }
+                              className="w-full min-h-[40px] px-3 rounded-lg bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/60 dark:border-white/12 text-xs text-[#1C1B1C] dark:text-[#E6E1E2] focus:outline-none"
+                            />
+                            <input
+                              type="url"
+                              dir="ltr"
+                              value={slotCfg.audioUrl}
+                              onChange={(e) =>
+                                updateSlot({
+                                  audioUrl: e.target.value,
+                                  assetId: e.target.value.trim() ? '' : slotCfg.assetId,
+                                })
+                              }
+                              placeholder={lang === 'ar' ? 'أو رابط HTTPS (اختياري)' : 'Or HTTPS URL (optional)'}
+                              className="w-full min-h-[40px] px-3 rounded-lg bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/60 dark:border-white/12 text-xs text-[#1C1B1C] dark:text-[#E6E1E2] focus:outline-none"
+                            />
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
 
@@ -4649,7 +5206,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     type="button"
                     disabled={savingPrayerCfg}
                     onClick={() => void handleSavePrayerConfig()}
-                    className="min-h-[46px] px-6 rounded-full bg-[#6C1530] hover:bg-[#8A2D46] dark:bg-[#FFB2BF] dark:hover:bg-[#FFA8B9] text-white dark:text-[#620C29] text-xs font-bold inline-flex items-center gap-2 disabled:opacity-60 shadow-sm transition-colors"
+                    className="min-h-[46px] px-6 rounded-xl bg-[#6C1530] hover:bg-[#8A2D46] dark:bg-[#FFB2BF] dark:hover:bg-[#FFA8B9] text-white dark:text-[#620C29] text-xs font-bold inline-flex items-center gap-2 disabled:opacity-60 shadow-sm transition-colors"
                   >
                     <span className="material-symbols-outlined text-[18px]" aria-hidden="true">sync</span>
                     <span>
@@ -4658,15 +5215,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           ? 'جاري المزامنة...'
                           : 'Syncing...'
                         : lang === 'ar'
-                        ? 'حفظ ومزامنة فورية لجميع الأجهزة'
-                        : 'Save & Sync Live to All Devices'}
+                        ? 'حفظ ومزامنة فورية لجميع الأجهزة (بدون إنترنت)'
+                        : 'Save & Sync Offline to All Devices'}
                     </span>
                   </button>
 
                   <button
                     type="button"
                     onClick={() => setDraftPrayerCfg(DEFAULT_PRAYER_REMOTE_CONFIG)}
-                    className="min-h-[46px] px-5 rounded-full bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/65 dark:border-white/15 text-xs font-bold text-[#1C1B1C] dark:text-[#E6E1E2] inline-flex items-center gap-1.5 hover:border-[#6C1530]/40"
+                    className="min-h-[46px] px-5 rounded-xl bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/65 dark:border-white/15 text-xs font-bold text-[#1C1B1C] dark:text-[#E6E1E2] inline-flex items-center gap-1.5 hover:border-[#6C1530]/40"
                   >
                     <span className="material-symbols-outlined text-[16px]" aria-hidden="true">restart_alt</span>
                     <span>{lang === 'ar' ? 'استعادة الافتراضي' : 'Reset Default'}</span>
@@ -4692,10 +5249,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         <span className="text-[11px] font-bold text-[#6C1530] dark:text-[#FFB2BF] truncate">
                           {lang === 'ar' ? 'اقتربت الصلاة — باقي ' : 'Prayer Approaching — '}
                           {formatNumber(draftPrayerCfg.prepMinutesFirst, lang)}{' '}
-                          {lang === 'ar' ? 'دقيقة على صلاة الظهر' : 'min left'}
+                          {lang === 'ar'
+                            ? `دقيقة على صلاة ${getPrayerLabel('dhuhr', lang, new Date())}`
+                            : `min left for ${getPrayerLabel('dhuhr', lang, new Date())}`}
                         </span>
                       </div>
-                      <span className="px-2.5 py-0.5 rounded-full bg-[#AEEEEB] dark:bg-[#00504E] text-[#2E6E6C] dark:text-[#93D2CF] text-[10px] font-bold shrink-0">
+                      <span className="text-[10px] font-bold text-[#2E6E6C] dark:text-[#93D2CF] shrink-0">
                         {draftPrayerCfg.prepVoiceEnabled
                           ? lang === 'ar'
                             ? 'صوت بشري'
@@ -4716,6 +5275,22 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         ? `الدعاء: «${draftPrayerCfg.customPrePrayerDuaAr || 'اللهم أعنّي على ذكرك وشكرك وحسن عبادتك'}»`
                         : `Dua: "${draftPrayerCfg.customPrePrayerDuaEn || 'O Allah, help me remember You and worship You well.'}"`}
                     </p>
+                    <div className="pt-2 border-t border-[#DBC0C3]/35 dark:border-white/10 text-[11px] text-[#554245] dark:text-[#DBC0C3] flex flex-wrap items-center justify-between gap-2">
+                      <span>
+                        {lang === 'ar'
+                          ? `الجمعة تلقائياً: ${getPrayerLabel('jumuah', lang)}`
+                          : `Friday Auto: ${getPrayerLabel('jumuah', lang)}`}
+                      </span>
+                      <span>
+                        {draftPrayerCfg.fajrAlarmEnabled
+                          ? lang === 'ar'
+                            ? `منبه الفجر: ${draftPrayerCfg.fajrAlarmLabel || 'مفعّل'}`
+                            : `Fajr Alarm: ${draftPrayerCfg.fajrAlarmLabel || 'On'}`
+                          : lang === 'ar'
+                          ? 'منبه الفجر: افتراضي'
+                          : 'Fajr Alarm: Default'}
+                      </span>
+                    </div>
                   </div>
 
                   {draftPrayerCfg.announcementEnabled &&

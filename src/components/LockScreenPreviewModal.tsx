@@ -138,7 +138,7 @@ export const LockScreenPreviewModal: React.FC<LockScreenPreviewModalProps> = ({
     | 'asr'
     | 'maghrib'
     | 'isha';
-  const nextLabel = getPrayerLabel(activeOrNextKey, lang);
+  const nextLabel = getPrayerLabel(activeOrNextKey, lang, schedule.nextPrayerTime);
   const nextTimeStr = fmt(schedule.nextPrayerTime);
   const cityLabel = isAr ? location.labelAr : location.labelEn;
 
@@ -405,7 +405,7 @@ export const LockScreenPreviewModal: React.FC<LockScreenPreviewModalProps> = ({
                                   : 'text-[#554245] dark:text-[#DBC0C3]'
                               }`}
                             >
-                              {getPrayerLabel(p.key, lang)}
+                              {getPrayerLabel(p.key, lang, p.time)}
                             </p>
                             <p className="font-mono text-[10px] sm:text-[11px] font-bold tabular-nums mt-0.5">
                               {fmt(p.time)}
@@ -483,7 +483,8 @@ export const LockScreenPreviewModal: React.FC<LockScreenPreviewModalProps> = ({
                           stopPrayerAlertSound('manual');
                         } else if (!nextMuted && !audioPlaying) {
                           void playPrayerAlertSound(
-                            getPrayerSoundMode() === 'silent' ? 'athan_makkah' : getPrayerSoundMode()
+                            getPrayerSoundMode() === 'silent' ? 'athan_makkah' : getPrayerSoundMode(),
+                            activeOrNextKey
                           );
                         }
                       }}

@@ -67,7 +67,7 @@
       ]
     },
     {
-      "source": "/sw.js",
+      "source": "/sw-prayer.js",
       "headers": [
         {
           "key": "Cache-Control",

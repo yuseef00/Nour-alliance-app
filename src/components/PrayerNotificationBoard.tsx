@@ -55,7 +55,7 @@ interface PrayerNotificationBoardProps {
   onOpenWorship: () => void;
 }
 
-export const PrayerNotificationBoard: React.FC<PrayerNotificationBoardProps> = ({
+export const PrayerNotificationBoard: React.FC<PrayerNotificationBoardProps> = React.memo(({
   lang,
   visible,
   onHide,
@@ -97,9 +97,11 @@ export const PrayerNotificationBoard: React.FC<PrayerNotificationBoardProps> = (
   }, []);
 
   useEffect(() => {
+    if (!visible) return;
+    setNowMs(Date.now());
     const id = window.setInterval(() => setNowMs(Date.now()), 1000);
     return () => window.clearInterval(id);
-  }, []);
+  }, [visible]);
 
   useEffect(() => {
     const onAudioState = (e: Event) => {
@@ -147,9 +149,9 @@ export const PrayerNotificationBoard: React.FC<PrayerNotificationBoardProps> = (
       minute: '2-digit',
     });
 
-  const nextLabel = getPrayerLabel(schedule.nextPrayerName, lang);
+  const nextLabel = getPrayerLabel(schedule.nextPrayerName, lang, schedule.nextPrayerTime);
   const activeNowLabel = schedule.activePrayerNowName
-    ? getPrayerLabel(schedule.activePrayerNowName, lang)
+    ? getPrayerLabel(schedule.activePrayerNowName, lang, new Date(nowMs))
     : null;
   const remaining = formatShortCountdown(
     schedule.nextPrayerTime,
@@ -159,11 +161,11 @@ export const PrayerNotificationBoard: React.FC<PrayerNotificationBoardProps> = (
   );
 
   const items = [
-    { key: 'fajr', label: getPrayerLabel('fajr', lang), time: schedule.fajr },
-    { key: 'dhuhr', label: getPrayerLabel('dhuhr', lang), time: schedule.dhuhr },
-    { key: 'asr', label: getPrayerLabel('asr', lang), time: schedule.asr },
-    { key: 'maghrib', label: getPrayerLabel('maghrib', lang), time: schedule.maghrib },
-    { key: 'isha', label: getPrayerLabel('isha', lang), time: schedule.isha },
+    { key: 'fajr', label: getPrayerLabel('fajr', lang, schedule.fajr), time: schedule.fajr },
+    { key: 'dhuhr', label: getPrayerLabel('dhuhr', lang, schedule.dhuhr), time: schedule.dhuhr },
+    { key: 'asr', label: getPrayerLabel('asr', lang, schedule.asr), time: schedule.asr },
+    { key: 'maghrib', label: getPrayerLabel('maghrib', lang, schedule.maghrib), time: schedule.maghrib },
+    { key: 'isha', label: getPrayerLabel('isha', lang, schedule.isha), time: schedule.isha },
   ];
 
   const handleToggleOsBoard = async () => {
@@ -453,4 +455,4 @@ export const PrayerNotificationBoard: React.FC<PrayerNotificationBoardProps> = (
       />
     </section>
   );
-};
+});

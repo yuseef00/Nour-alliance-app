@@ -143,7 +143,7 @@ async function scheduleTimestampTriggers(payload) {
           vibrate: [180, 90, 180],
           dir: isAr ? 'rtl' : 'ltr',
           lang: isAr ? 'ar' : 'en',
-          data: { url: '/prayer-times', playPrepVoice: true },
+          data: { url: '/prayer-times', prayerKey: prep.key, playPrepVoice: true },
         });
       } catch {
         // Ignore trigger permission warnings
@@ -177,7 +177,7 @@ async function checkBackgroundPrayersNow() {
           vibrate: [180, 90, 180],
           dir: isAr ? 'rtl' : 'ltr',
           lang: isAr ? 'ar' : 'en',
-          data: { url: '/prayer-times', playPrepVoice: true },
+          data: { url: '/prayer-times', prayerKey: prep.key, playPrepVoice: true },
         });
       }
     }

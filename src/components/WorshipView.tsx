@@ -114,6 +114,7 @@ interface WorshipViewProps {
   onOpenSurahAyah?: (surahNumber: number, ayahNumber: number) => void;
   navIcons?: NavIconsConfig;
   customIcons?: CustomIconRecord[];
+  isActive?: boolean;
 }
 
 interface TasbihPersisted {
@@ -123,7 +124,7 @@ interface TasbihPersisted {
   phraseIdx: number;
 }
 
-export const WorshipView: React.FC<WorshipViewProps> = ({
+export const WorshipView: React.FC<WorshipViewProps> = React.memo(({
   uid,
   lang,
   initialSection = null,
@@ -133,6 +134,7 @@ export const WorshipView: React.FC<WorshipViewProps> = ({
   onOpenSurahAyah,
   navIcons,
   customIcons,
+  isActive = true,
 }) => {
   const copy = t(lang);
   const [activeSection, setActiveSection] = useState<WorshipSectionTab>(
@@ -274,6 +276,7 @@ export const WorshipView: React.FC<WorshipViewProps> = ({
   };
 
   useEffect(() => {
+    if (!isActive || activeSection !== 'qibla') return;
     const onOrientation = (e: DeviceOrientationEvent) => {
       const iosHeading = (e as unknown as { webkitCompassHeading?: number }).webkitCompassHeading;
       if (typeof iosHeading === 'number' && Number.isFinite(iosHeading)) {
@@ -286,7 +289,7 @@ export const WorshipView: React.FC<WorshipViewProps> = ({
     };
     window.addEventListener('deviceorientation', onOrientation);
     return () => window.removeEventListener('deviceorientation', onOrientation);
-  }, []);
+  }, [isActive, activeSection]);
 
   const enableCompass = async () => {
     const DOE = DeviceOrientationEvent as unknown as {
@@ -319,9 +322,11 @@ export const WorshipView: React.FC<WorshipViewProps> = ({
   }, [uid, tasbihState]);
 
   useEffect(() => {
+    if (!isActive) return;
+    setNowMs(Date.now());
     const id = window.setInterval(() => setNowMs(Date.now()), 1000);
     return () => window.clearInterval(id);
-  }, []);
+  }, [isActive]);
 
   useEffect(() => {
     const onAudioState = (e: Event) => {
@@ -508,12 +513,12 @@ export const WorshipView: React.FC<WorshipViewProps> = ({
   }, [lang, Math.floor(nowMs / 86400000)]);
 
   const prayerRows = [
-    { key: 'fajr', label: lang === 'ar' ? 'الفجر' : 'Fajr', time: schedule.fajr },
-    { key: 'sunrise', label: lang === 'ar' ? 'الشروق' : 'Sunrise', time: schedule.sunrise },
-    { key: 'dhuhr', label: lang === 'ar' ? 'الظهر' : 'Dhuhr', time: schedule.dhuhr },
-    { key: 'asr', label: lang === 'ar' ? 'العصر' : 'Asr', time: schedule.asr },
-    { key: 'maghrib', label: lang === 'ar' ? 'المغرب' : 'Maghrib', time: schedule.maghrib },
-    { key: 'isha', label: lang === 'ar' ? 'العشاء' : 'Isha', time: schedule.isha },
+    { key: 'fajr', label: getPrayerLabel('fajr', lang, schedule.fajr), time: schedule.fajr },
+    { key: 'sunrise', label: getPrayerLabel('sunrise', lang, schedule.sunrise), time: schedule.sunrise },
+    { key: 'dhuhr', label: getPrayerLabel('dhuhr', lang, schedule.dhuhr), time: schedule.dhuhr },
+    { key: 'asr', label: getPrayerLabel('asr', lang, schedule.asr), time: schedule.asr },
+    { key: 'maghrib', label: getPrayerLabel('maghrib', lang, schedule.maghrib), time: schedule.maghrib },
+    { key: 'isha', label: getPrayerLabel('isha', lang, schedule.isha), time: schedule.isha },
   ];
 
   const adhkarCategories = useMemo(() => {
@@ -1135,7 +1140,16 @@ export const WorshipView: React.FC<WorshipViewProps> = ({
                     </button>
                     <button
                       type="button"
-                      onClick={() => void playPrePrayerVoiceAlert(lang)}
+                      onClick={() =>
+                        void playPrePrayerVoiceAlert(
+                          lang,
+                          undefined,
+                          undefined,
+                          activePrepPreview?.prayerKey || schedule.nextPrayerName,
+                          undefined,
+                          schedule.nextPrayerTime
+                        )
+                      }
                       className="min-h-[34px] px-3.5 rounded-full bg-[#AEEEEB]/70 dark:bg-[#00504E]/65 border border-[#276866]/25 dark:border-[#93D2CF]/30 text-[11px] font-bold text-[#2E6E6C] dark:text-[#93D2CF] inline-flex items-center gap-1.5 hover:opacity-90 transition-all"
                     >
                       <Volume2 className="w-3.5 h-3.5" />
@@ -1817,4 +1831,4 @@ export const WorshipView: React.FC<WorshipViewProps> = ({
       />
     </div>
   );
-};
+});

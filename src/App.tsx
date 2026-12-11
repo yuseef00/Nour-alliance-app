@@ -3,10 +3,10 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { LocalNotifications } from '@capacitor/local-notifications';
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence } from 'motion/react';
 import { Bell, CheckCircle2, ClipboardList, Compass, Download, ExternalLink, HeartHandshake, Loader2, MailCheck, Menu, Moon, RefreshCw, Rocket, Share2, ShieldCheck, Smartphone, Square, Sun, Volume2, X } from 'lucide-react';
 import {
   AiConfig,
@@ -98,28 +98,49 @@ import {
 import { buildSurahAudioUrl, downloadSurahToDevice, extractRadioReciterHint, fetchReciters, resolveAudioPlaybackUrl } from './services/mp3QuranApi';
 import { warmIslamicLibraryOnLaunch } from './services/islamicLibraryService';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { AuthFlow } from './components/AuthFlow';
 import { LaunchSplash } from './components/LaunchSplash';
-import { AuthActionPage, AuthActionPageState } from './components/AuthActionPage';
-import { AppDownloadPage } from './components/AppDownloadPage';
+import type { AuthActionPageState } from './components/AuthActionPage';
 import { AppBackdrop } from './components/AppBackdrop';
 import { HomeView } from './components/HomeView';
-import { MushafView } from './components/MushafView';
-import { ListenView } from './components/ListenView';
-import { LibraryView } from './components/LibraryView';
-import { WorshipSectionTab, WorshipView } from './components/WorshipView';
-import { ProfileView } from './components/ProfileView';
+import type { WorshipSectionTab } from './components/WorshipView';
 import { AudioPlayerBar } from './components/AudioPlayerBar';
-import { AdminDashboard, AdminTab } from './components/AdminDashboard';
+import type { AdminTab } from './components/AdminDashboard';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { PrayerNotificationBoard } from './components/PrayerNotificationBoard';
-import { PrivacyPolicyView } from './components/PrivacyPolicyView';
-import { NourAiAssistantModal, NourAssistantTab } from './components/NourAiAssistantModal';
-import { MobileGoogleAuthBridge } from './components/MobileGoogleAuthBridge';
-import { SurveyResponderModal } from './components/SurveyResponderModal';
-import { DeleteAccountModal } from './components/DeleteAccountModal';
+import type { NourAssistantTab } from './components/NourAiAssistantModal';
 import { CrystalSlotIcon } from './components/CrystalSymbolIcon';
 import { BrandLogoMorphPill } from './components/BrandLogoMorphPill';
+
+const AuthFlow = lazy(() => import('./components/AuthFlow').then((m) => ({ default: m.AuthFlow })));
+const AuthActionPage = lazy(() =>
+  import('./components/AuthActionPage').then((m) => ({ default: m.AuthActionPage }))
+);
+const AppDownloadPage = lazy(() =>
+  import('./components/AppDownloadPage').then((m) => ({ default: m.AppDownloadPage }))
+);
+const MushafView = lazy(() => import('./components/MushafView').then((m) => ({ default: m.MushafView })));
+const ListenView = lazy(() => import('./components/ListenView').then((m) => ({ default: m.ListenView })));
+const LibraryView = lazy(() => import('./components/LibraryView').then((m) => ({ default: m.LibraryView })));
+const WorshipView = lazy(() => import('./components/WorshipView').then((m) => ({ default: m.WorshipView })));
+const ProfileView = lazy(() => import('./components/ProfileView').then((m) => ({ default: m.ProfileView })));
+const AdminDashboard = lazy(() =>
+  import('./components/AdminDashboard').then((m) => ({ default: m.AdminDashboard }))
+);
+const PrivacyPolicyView = lazy(() =>
+  import('./components/PrivacyPolicyView').then((m) => ({ default: m.PrivacyPolicyView }))
+);
+const NourAiAssistantModal = lazy(() =>
+  import('./components/NourAiAssistantModal').then((m) => ({ default: m.NourAiAssistantModal }))
+);
+const MobileGoogleAuthBridge = lazy(() =>
+  import('./components/MobileGoogleAuthBridge').then((m) => ({ default: m.MobileGoogleAuthBridge }))
+);
+const SurveyResponderModal = lazy(() =>
+  import('./components/SurveyResponderModal').then((m) => ({ default: m.SurveyResponderModal }))
+);
+const DeleteAccountModal = lazy(() =>
+  import('./components/DeleteAccountModal').then((m) => ({ default: m.DeleteAccountModal }))
+);
 import { NOUR_SHARE_FEEDBACK_EVENT, shareNourApp } from './utils/shareApp';
 import {
   applyRemotePrayerConfig,
@@ -358,12 +379,18 @@ function NourRoot() {
     const matched = matchPublicRoute(window.location.pathname);
     return matched ? matched.tab : 'home';
   });
+  const [visitedTabs, setVisitedTabs] = useState<Set<AppTab>>(() => {
+    if (typeof window === 'undefined') return new Set(['home']);
+    const matched = matchPublicRoute(window.location.pathname);
+    return new Set([matched ? matched.tab : 'home']);
+  });
   const [isTafsirRoute, setIsTafsirRoute] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
     return normalizePathname(window.location.pathname) === '/tafsir';
   });
   const [moreDrawerOpen, setMoreDrawerOpen] = useState(false);
   const [aiModalOpen, setAiModalOpen] = useState(false);
+  const [aiModalMounted, setAiModalMounted] = useState(false);
   const [aiModalInitialTab, setAiModalInitialTab] = useState<{
     tab: NourAssistantTab;
     nonce: number;
@@ -444,7 +471,6 @@ function NourRoot() {
   const [isPlaying, setIsPlaying] = useState(false);
   const [isBuffering, setIsBuffering] = useState(false);
   const [audioError, setAudioError] = useState<string | null>(null);
-  const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [speed, setSpeed] = useState(1);
   const [repeat, setRepeat] = useState(false);
@@ -546,6 +572,46 @@ function NourRoot() {
     applyRouteDocumentMeta(window.location.pathname, isAdminRoute, isNotFoundRoute);
   }, [activeTab, isAdminRoute, isNotFoundRoute, isDownloadRoute, pendingAuthAction]);
 
+  useEffect(() => {
+    setVisitedTabs((prev) => {
+      if (prev.has(activeTab)) return prev;
+      const next = new Set(prev);
+      next.add(activeTab);
+      return next;
+    });
+  }, [activeTab]);
+
+  useEffect(() => {
+    if (aiModalOpen) setAiModalMounted(true);
+  }, [aiModalOpen]);
+
+  // Idle preload tab bundles so switching tabs after launch is instantaneous
+  useEffect(() => {
+    if (stage !== 'app' || showLaunchSplash || typeof window === 'undefined') return;
+    let cancelled = false;
+    const warmTabs = () => {
+      if (cancelled) return;
+      void import('./components/MushafView');
+      void import('./components/ListenView');
+      void import('./components/WorshipView');
+      void import('./components/LibraryView');
+      void import('./components/ProfileView');
+    };
+    const ric = (window as unknown as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number }).requestIdleCallback;
+    if (typeof ric === 'function') {
+      const id = ric(warmTabs, { timeout: 1200 });
+      return () => {
+        cancelled = true;
+        (window as unknown as { cancelIdleCallback?: (id: number) => void }).cancelIdleCallback?.(id);
+      };
+    }
+    const timer = window.setTimeout(warmTabs, 320);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [stage, showLaunchSplash]);
+
   const navigateToTab = useCallback((tab: AppTab, targetPath?: string) => {
     const nextPath = targetPath || getTabDefaultPath(tab);
     setIsAdminRoute(false);
@@ -554,6 +620,12 @@ function NourRoot() {
     setIsNotFoundRoute(false);
     setMoreDrawerOpen(false);
     setIsTafsirRoute(nextPath === '/tafsir');
+    setVisitedTabs((prev) => {
+      if (prev.has(tab)) return prev;
+      const next = new Set(prev);
+      next.add(tab);
+      return next;
+    });
     setActiveTab(tab);
     setStage('app');
     if (typeof window !== 'undefined') {
@@ -565,9 +637,9 @@ function NourRoot() {
       if (nextPath === '/adhkar') {
         window.setTimeout(() => {
           document.getElementById('adhkar-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        }, 180);
+        }, 120);
       } else {
-        window.scrollTo({ top: 0, behavior: 'smooth' });
+        window.scrollTo(0, 0);
       }
     }
   }, []);
@@ -1366,9 +1438,15 @@ function NourRoot() {
     await safePauseAudio();
     if (token !== playTokenRef.current) return;
 
+    const emitAudioTime = (time: number) => {
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('nour:audio-time', { detail: { time } }));
+      }
+    };
+
     setAudioError(null);
     setIsBuffering(true);
-    setCurrentTime(0);
+    emitAudioTime(0);
     setDuration(0);
     setActiveTrack(track);
 
@@ -1423,8 +1501,8 @@ function NourRoot() {
     audio.muted = isMuted;
 
     audio.ontimeupdate = () => {
-      if (token === playTokenRef.current) {
-        setCurrentTime(audio.currentTime || 0);
+      if (token === playTokenRef.current && typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('nour:audio-time', { detail: { time: audio.currentTime || 0 } }));
       }
     };
     audio.onloadedmetadata = () => {
@@ -1536,7 +1614,9 @@ function NourRoot() {
     if (!audio || !Number.isFinite(time)) return;
     const clamped = Math.max(0, duration > 0 ? Math.min(duration, time) : time);
     audio.currentTime = clamped;
-    setCurrentTime(clamped);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('nour:audio-time', { detail: { time: clamped } }));
+    }
   };
 
   // Sync volume and mute to active audio element
@@ -1546,6 +1626,25 @@ function NourRoot() {
       audioRef.current.muted = isMuted;
     }
   }, [volume, isMuted]);
+
+  const audioActionsRef = useRef({
+    handleTogglePlayPause: () => {},
+    handleSeekAudio: (_time: number) => {},
+    playAdjacentAyah: async (
+      _verseKey: string,
+      _delta: 1 | -1,
+      _overrideReciter?: { mp3QuranId?: number; qdcId: number; name: string }
+    ) => {},
+    getNextSurahTrack: (_track: AudioTrack, _delta: 1 | -1): AudioTrack | null => null,
+    handlePlayTrack: async (_track: AudioTrack) => {},
+  });
+  audioActionsRef.current = {
+    handleTogglePlayPause,
+    handleSeekAudio,
+    playAdjacentAyah,
+    getNextSurahTrack,
+    handlePlayTrack,
+  };
 
   // Media Session API for lock-screen, notification, and hardware media keys across devices
   useEffect(() => {
@@ -1595,8 +1694,8 @@ function NourRoot() {
       }
     };
 
-    setHandler('play', () => void handleTogglePlayPause());
-    setHandler('pause', () => void handleTogglePlayPause());
+    setHandler('play', () => void audioActionsRef.current.handleTogglePlayPause());
+    setHandler('pause', () => void audioActionsRef.current.handleTogglePlayPause());
     setHandler(
       'previoustrack',
       activeTrack.type === 'radio'
@@ -1611,10 +1710,10 @@ function NourRoot() {
                       name: activeTrack.reciterName || activeTrack.subtitle,
                     }
                   : undefined;
-              void playAdjacentAyah(activeTrack.verseKey, -1, recOverride);
+              void audioActionsRef.current.playAdjacentAyah(activeTrack.verseKey, -1, recOverride);
             } else {
-              const prev = getNextSurahTrack(activeTrack, -1);
-              if (prev) void handlePlayTrack(prev);
+              const prev = audioActionsRef.current.getNextSurahTrack(activeTrack, -1);
+              if (prev) void audioActionsRef.current.handlePlayTrack(prev);
             }
           }
     );
@@ -1632,10 +1731,10 @@ function NourRoot() {
                       name: activeTrack.reciterName || activeTrack.subtitle,
                     }
                   : undefined;
-              void playAdjacentAyah(activeTrack.verseKey, 1, recOverride);
+              void audioActionsRef.current.playAdjacentAyah(activeTrack.verseKey, 1, recOverride);
             } else {
-              const next = getNextSurahTrack(activeTrack, 1);
-              if (next) void handlePlayTrack(next);
+              const next = audioActionsRef.current.getNextSurahTrack(activeTrack, 1);
+              if (next) void audioActionsRef.current.handlePlayTrack(next);
             }
           }
     );
@@ -1644,7 +1743,7 @@ function NourRoot() {
       activeTrack.type === 'radio'
         ? null
         : (details) => {
-            if (typeof details.seekTime === 'number') handleSeekAudio(details.seekTime);
+            if (typeof details.seekTime === 'number') audioActionsRef.current.handleSeekAudio(details.seekTime);
           }
     );
 
@@ -1655,7 +1754,7 @@ function NourRoot() {
       setHandler('nexttrack', null);
       setHandler('seekto', null);
     };
-  });
+  }, [activeTrack, isPlaying, duration, lang, portraitsVersion, navIcons, customIcons]);
 
   // Sync Quran audio with Android MediaSession Reciter Card so recitation & artwork appear in notification shade
   useEffect(() => {
@@ -1772,22 +1871,22 @@ function NourRoot() {
       }
       if (e.code === 'Space') {
         e.preventDefault();
-        void handleTogglePlayPause();
+        void audioActionsRef.current.handleTogglePlayPause();
       } else if (e.key === 'm' || e.key === 'M') {
         setIsMuted((prev) => !prev);
       } else if (e.code === 'ArrowRight' && activeTrack.type !== 'radio') {
         e.preventDefault();
         const delta = lang === 'ar' ? -10 : 10;
-        handleSeekAudio((audioRef.current?.currentTime || 0) + delta);
+        audioActionsRef.current.handleSeekAudio((audioRef.current?.currentTime || 0) + delta);
       } else if (e.code === 'ArrowLeft' && activeTrack.type !== 'radio') {
         e.preventDefault();
         const delta = lang === 'ar' ? 10 : -10;
-        handleSeekAudio((audioRef.current?.currentTime || 0) + delta);
+        audioActionsRef.current.handleSeekAudio((audioRef.current?.currentTime || 0) + delta);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  });
+  }, [stage, activeTrack, lang]);
 
   const handlePlayFromVerse = async (verse: Verse) => {
     try {
@@ -2410,94 +2509,108 @@ function NourRoot() {
     }
   };
 
+  const routeSpinner = (
+    <div className="min-h-dvh flex items-center justify-center bg-[#FDF8F9] dark:bg-[#141314]">
+      <Loader2 className="w-7 h-7 animate-spin text-[#6C1530] dark:text-[#FFB2BF]" />
+    </div>
+  );
+
   if (isAdminRoute) {
     return (
-      <AdminDashboard
-        lang={lang}
-        currentAppearance={appearance}
-        currentAppUpdate={appUpdateConfig}
-        currentAppDownload={appDownloadConfig}
-        currentPrayerConfig={prayerRemoteConfig}
-        currentAiConfig={aiConfig}
-        currentOfficialPlatforms={officialPlatforms}
-        initialTab={adminInitialTab}
-        onExitAdmin={() => {
-          window.history.pushState(null, '', '/');
-          setIsAdminRoute(false);
-          setAdminInitialTab('analytics');
-          setIsNotFoundRoute(false);
-          setActiveTab('home');
-          applyRouteDocumentMeta('/', false, false);
-        }}
-      />
+      <Suspense fallback={routeSpinner}>
+        <AdminDashboard
+          lang={lang}
+          currentAppearance={appearance}
+          currentAppUpdate={appUpdateConfig}
+          currentAppDownload={appDownloadConfig}
+          currentPrayerConfig={prayerRemoteConfig}
+          currentAiConfig={aiConfig}
+          currentOfficialPlatforms={officialPlatforms}
+          initialTab={adminInitialTab}
+          onExitAdmin={() => {
+            window.history.pushState(null, '', '/');
+            setIsAdminRoute(false);
+            setAdminInitialTab('analytics');
+            setIsNotFoundRoute(false);
+            setActiveTab('home');
+            applyRouteDocumentMeta('/', false, false);
+          }}
+        />
+      </Suspense>
     );
   }
 
   if (pendingAuthAction) {
     return (
-      <AuthActionPage
-        action={pendingAuthAction}
-        lang={lang}
-        theme={theme}
-        logoScale={appearance.appLogoScale}
-        navIcons={navIcons}
-        customIcons={customIcons}
-        onToggleLang={toggleLanguage}
-        onToggleTheme={toggleTheme}
-        onClose={() => {
-          setPendingAuthAction(null);
-          if (typeof window !== 'undefined' && getAuthRouteActionKind(window.location.pathname)) {
-            window.history.replaceState(null, '', '/');
-            applyRouteDocumentMeta('/', false, false);
-          }
-        }}
-        onVerified={async () => {
-          await handleRefreshVerification(true);
-        }}
-        onResetSuccess={(email) => {
-          setResetPrefillEmail(email);
-        }}
-      />
+      <Suspense fallback={routeSpinner}>
+        <AuthActionPage
+          action={pendingAuthAction}
+          lang={lang}
+          theme={theme}
+          logoScale={appearance.appLogoScale}
+          navIcons={navIcons}
+          customIcons={customIcons}
+          onToggleLang={toggleLanguage}
+          onToggleTheme={toggleTheme}
+          onClose={() => {
+            setPendingAuthAction(null);
+            if (typeof window !== 'undefined' && getAuthRouteActionKind(window.location.pathname)) {
+              window.history.replaceState(null, '', '/');
+              applyRouteDocumentMeta('/', false, false);
+            }
+          }}
+          onVerified={async () => {
+            await handleRefreshVerification(true);
+          }}
+          onResetSuccess={(email) => {
+            setResetPrefillEmail(email);
+          }}
+        />
+      </Suspense>
     );
   }
 
   if (isDownloadRoute) {
     return (
-      <AppDownloadPage
-        lang={lang}
-        appDownloadConfig={appDownloadConfig}
-        downloadingApp={downloadingApp}
-        downloadAppProgress={downloadAppProgress}
-        downloadAppError={downloadAppError}
-        logoScale={appearance.appLogoScale}
-        navIcons={navIcons}
-        customIcons={customIcons}
-        onDownloadApp={() => void handleDownloadAndroidApp()}
-        onEnterWebApp={() => navigateToTab('home', '/')}
-      />
+      <Suspense fallback={routeSpinner}>
+        <AppDownloadPage
+          lang={lang}
+          appDownloadConfig={appDownloadConfig}
+          downloadingApp={downloadingApp}
+          downloadAppProgress={downloadAppProgress}
+          downloadAppError={downloadAppError}
+          logoScale={appearance.appLogoScale}
+          navIcons={navIcons}
+          customIcons={customIcons}
+          onDownloadApp={() => void handleDownloadAndroidApp()}
+          onEnterWebApp={() => navigateToTab('home', '/')}
+        />
+      </Suspense>
     );
   }
 
   if (linkedSurveyId) {
     return (
-      <SurveyResponderModal
-        lang={lang}
-        survey={linkedSurvey}
-        loading={loadingLinkedSurvey}
-        notFound={linkedSurveyNotFound}
-        mode="link"
-        defaultUserName={profile.isGuest ? '' : profile.displayName}
-        onSubmitted={markSurveyCompleted}
-        onClose={() => {
-          setLinkedSurveyId(null);
-          if (typeof window !== 'undefined') {
-            window.history.replaceState(null, '', '/');
-          }
-          setIsNotFoundRoute(false);
-          setActiveTab('home');
-          applyRouteDocumentMeta('/', false, false);
-        }}
-      />
+      <Suspense fallback={routeSpinner}>
+        <SurveyResponderModal
+          lang={lang}
+          survey={linkedSurvey}
+          loading={loadingLinkedSurvey}
+          notFound={linkedSurveyNotFound}
+          mode="link"
+          defaultUserName={profile.isGuest ? '' : profile.displayName}
+          onSubmitted={markSurveyCompleted}
+          onClose={() => {
+            setLinkedSurveyId(null);
+            if (typeof window !== 'undefined') {
+              window.history.replaceState(null, '', '/');
+            }
+            setIsNotFoundRoute(false);
+            setActiveTab('home');
+            applyRouteDocumentMeta('/', false, false);
+          }}
+        />
+      </Suspense>
     );
   }
 
@@ -2653,34 +2766,36 @@ function NourRoot() {
         {forceUpdateOverlay}
         {stage !== 'splash' && <AppBackdrop appearance={appearance} />}
         <div className="relative z-10">
-          <AuthFlow
-            stage={stage}
-            lang={lang}
-            theme={theme}
-            logoScale={appearance.appLogoScale}
-            navIcons={navIcons}
-            customIcons={customIcons}
-            initialEmail={resetPrefillEmail}
-            initialAuthMode={authInitialMode}
-            initialAuthError={googleRedirectError}
-            onToggleLang={toggleLanguage}
-            onToggleTheme={toggleTheme}
-            onChangeStage={setStage}
-            onGuestContinue={handleGuestContinue}
-            onOpenPasswordResetPage={(prefillEmail) => {
-              setPendingAuthAction({ kind: 'resetPassword', email: prefillEmail });
-            }}
-            onOpenPrivacyPolicy={() => {
-              if (typeof window !== 'undefined') {
-                window.history.pushState(null, '', '/privacy-policy');
-              }
-              setIsPrivacyPolicyRoute(true);
-              setIsAdminRoute(false);
-              setIsNotFoundRoute(false);
-              setStage('app');
-              applyRouteDocumentMeta('/privacy-policy', false, true);
-            }}
-          />
+          <Suspense fallback={routeSpinner}>
+            <AuthFlow
+              stage={stage}
+              lang={lang}
+              theme={theme}
+              logoScale={appearance.appLogoScale}
+              navIcons={navIcons}
+              customIcons={customIcons}
+              initialEmail={resetPrefillEmail}
+              initialAuthMode={authInitialMode}
+              initialAuthError={googleRedirectError}
+              onToggleLang={toggleLanguage}
+              onToggleTheme={toggleTheme}
+              onChangeStage={setStage}
+              onGuestContinue={handleGuestContinue}
+              onOpenPasswordResetPage={(prefillEmail) => {
+                setPendingAuthAction({ kind: 'resetPassword', email: prefillEmail });
+              }}
+              onOpenPrivacyPolicy={() => {
+                if (typeof window !== 'undefined') {
+                  window.history.pushState(null, '', '/privacy-policy');
+                }
+                setIsPrivacyPolicyRoute(true);
+                setIsAdminRoute(false);
+                setIsNotFoundRoute(false);
+                setStage('app');
+                applyRouteDocumentMeta('/privacy-policy', false, true);
+              }}
+            />
+          </Suspense>
         </div>
       </div>
     );
@@ -3369,8 +3484,15 @@ function NourRoot() {
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
                   <button
                     type="button"
-                    onClick={() => void playPrePrayerVoiceAlert(lang)}
-                    className="min-h-[34px] px-3 rounded-full border border-[#DBC0C3]/45 dark:border-white/12 bg-white/85 dark:bg-white/10 text-[#6C1530] dark:text-[#FFB2BF] text-[11px] font-bold inline-flex items-center gap-1.5 hover:bg-[#F8DCDF]/50 transition-colors"
+                    onClick={() =>
+                      void playPrePrayerVoiceAlert(
+                        lang,
+                        undefined,
+                        undefined,
+                        prePrayerReminder.prayerKey
+                      )
+                    }
+                    className="min-h-[34px] px-3.5 rounded-full border border-[#DBC0C3]/45 dark:border-white/12 bg-white/85 dark:bg-white/10 text-[#6C1530] dark:text-[#FFB2BF] text-[11px] font-bold inline-flex items-center gap-1.5 hover:bg-[#F8DCDF]/50 transition-colors"
                   >
                     <Volume2 className="w-3.5 h-3.5" />
                     <span>{lang === 'ar' ? 'تجهزوا للصلاة' : 'Voice'}</span>
@@ -3568,10 +3690,18 @@ function NourRoot() {
             </div>
           )}
           {isPrivacyPolicyRoute ? (
-            <PrivacyPolicyView
-              lang={lang}
-              onNavigateHome={() => navigateToTab('home', '/')}
-            />
+            <Suspense
+              fallback={
+                <div className="py-20 flex items-center justify-center">
+                  <Loader2 className="w-6 h-6 animate-spin text-[#6C1530] dark:text-[#FFB2BF]" />
+                </div>
+              }
+            >
+              <PrivacyPolicyView
+                lang={lang}
+                onNavigateHome={() => navigateToTab('home', '/')}
+              />
+            </Suspense>
           ) : isNotFoundRoute ? (
             <section className="crystal-card rounded-[28px] border border-white/90 dark:border-white/12 p-8 sm:p-12 text-center space-y-5 max-w-2xl mx-auto my-8">
               {!appLogoSlot.hidden && (
@@ -3608,19 +3738,25 @@ function NourRoot() {
               </div>
             </section>
           ) : (
-            <motion.div
-              key={activeTab}
-              initial={{ opacity: 0, y: 3 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.1, ease: [0.22, 1, 0.36, 1] }}
+            <Suspense
+              fallback={
+                <div className="py-20 flex items-center justify-center">
+                  <Loader2 className="w-6 h-6 animate-spin text-[#6C1530] dark:text-[#FFB2BF]" />
+                </div>
+              }
             >
-                {activeTab === 'home' && (
+              {visitedTabs.has('home') && (
+                <div
+                  className={activeTab === 'home' ? 'tab-panel-active' : 'hidden'}
+                  aria-hidden={activeTab !== 'home'}
+                >
                   <HomeView
                     lang={lang}
                     profile={profile}
                     chapters={chapters}
                     memorizationItems={memorization}
                     lastListened={lastListened}
+                    isActive={activeTab === 'home'}
                     onOpenMushafPage={(p) => {
                       handleChangePage(p);
                       navigateToTab('quran', '/quran');
@@ -3666,9 +3802,14 @@ function NourRoot() {
                     navIcons={navIcons}
                     customIcons={customIcons}
                   />
-                )}
+                </div>
+              )}
 
-                {activeTab === 'quran' && (
+              {visitedTabs.has('quran') && (
+                <div
+                  className={activeTab === 'quran' ? 'tab-panel-active' : 'hidden'}
+                  aria-hidden={activeTab !== 'quran'}
+                >
                   <MushafView
                     lang={lang}
                     theme={theme}
@@ -3689,9 +3830,14 @@ function NourRoot() {
                     onPlaySurahFromMushaf={handlePlaySurahFromMushaf}
                     onDownloadSurahFromMushaf={handleDownloadSurahFromMushaf}
                   />
-                )}
+                </div>
+              )}
 
-                {activeTab === 'listen' && (
+              {visitedTabs.has('listen') && (
+                <div
+                  className={activeTab === 'listen' ? 'tab-panel-active' : 'hidden'}
+                  aria-hidden={activeTab !== 'listen'}
+                >
                   <ListenView
                     uid={profile.uid}
                     lang={lang}
@@ -3705,6 +3851,7 @@ function NourRoot() {
                     audioError={audioError}
                     initialOpenReciterId={openReciterId}
                     initialSubTab={listenSubTab}
+                    isActive={activeTab === 'listen'}
                     onPlayTrack={handlePlayTrack}
                     onTogglePlayPause={handleTogglePlayPause}
                     onToggleFavoriteRadio={handleToggleFavoriteRadio}
@@ -3720,9 +3867,14 @@ function NourRoot() {
                     onClearInitialReciter={() => setOpenReciterId(null)}
                     onClearInitialSubTab={() => setListenSubTab(null)}
                   />
-                )}
+                </div>
+              )}
 
-                {activeTab === 'library' && (
+              {visitedTabs.has('library') && (
+                <div
+                  className={activeTab === 'library' ? 'tab-panel-active' : 'hidden'}
+                  aria-hidden={activeTab !== 'library'}
+                >
                   <LibraryView
                     lang={lang}
                     chapters={chapters}
@@ -3754,9 +3906,14 @@ function NourRoot() {
                       navigateToTab('listen', '/recitations');
                     }}
                   />
-                )}
+                </div>
+              )}
 
-                {activeTab === 'worship' && (
+              {visitedTabs.has('worship') && (
+                <div
+                  className={activeTab === 'worship' ? 'tab-panel-active' : 'hidden'}
+                  aria-hidden={activeTab !== 'worship'}
+                >
                   <WorshipView
                     uid={profile.uid}
                     lang={lang}
@@ -3764,6 +3921,7 @@ function NourRoot() {
                     onClearInitialSection={() => setWorshipSectionTab(null)}
                     initialAdhkarTab={worshipAdhkarTab}
                     onClearInitialAdhkarTab={() => setWorshipAdhkarTab(null)}
+                    isActive={activeTab === 'worship'}
                     onOpenSurahAyah={(surahNum, ayahNum) => {
                       const fallbackPage = chapters.find((c) => c.id === surahNum)?.pages?.[0] || 1;
                       fetchVersePageNumber(`${surahNum}:${ayahNum}`)
@@ -3779,9 +3937,14 @@ function NourRoot() {
                     navIcons={navIcons}
                     customIcons={customIcons}
                   />
-                )}
+                </div>
+              )}
 
-                {activeTab === 'profile' && (
+              {visitedTabs.has('profile') && (
+                <div
+                  className={activeTab === 'profile' ? 'tab-panel-active' : 'hidden'}
+                  aria-hidden={activeTab !== 'profile'}
+                >
                   <ProfileView
                     lang={lang}
                     theme={theme}
@@ -3850,8 +4013,9 @@ function NourRoot() {
                     onLogout={handleLogout}
                     onDeleteAccount={handleDeleteAccount}
                   />
-                )}
-              </motion.div>
+                </div>
+              )}
+            </Suspense>
           )}
 
           {/* Semantic Desktop Navigation Footer (hidden on mobile to keep views uncluttered) */}
@@ -3923,7 +4087,6 @@ function NourRoot() {
             isPlaying={isPlaying}
             isBuffering={isBuffering}
             audioError={audioError}
-            currentTime={currentTime}
             duration={duration}
             speed={speed}
             repeat={repeat}
@@ -4125,115 +4288,125 @@ function NourRoot() {
       </div>
 
       <OfflineIndicator lang={lang} hasAudioBar={!!activeTrack} />
-      <NourAiAssistantModal
-        open={aiModalOpen}
-        lang={lang}
-        isGuest={Boolean(profile.isGuest) || profile.uid === 'guest'}
-        userUid={profile.uid}
-        userName={profile.displayName}
-        emailVerified={profile.emailVerified}
-        aiConfig={aiConfig}
-        navIcons={navIcons}
-        customIcons={customIcons}
-        initialTab={aiModalInitialTab?.tab}
-        initialTabNonce={aiModalInitialTab?.nonce}
-        onClose={() => setAiModalOpen(false)}
-        onOpenAuth={(mode) => {
-          setAiModalOpen(false);
-          setAuthInitialMode(mode);
-          setStage('auth');
-        }}
-        onNavigateRoute={(rawPath) => {
-          const norm = normalizePathname(rawPath);
-          if (norm === '/privacy-policy') {
-            if (typeof window !== 'undefined') {
-              window.history.pushState(null, '', '/privacy-policy');
-            }
-            setIsPrivacyPolicyRoute(true);
-            setIsAdminRoute(false);
-            setIsNotFoundRoute(false);
-            applyRouteDocumentMeta('/privacy-policy', false, false);
-            return;
-          }
-          if (norm === '/download') {
-            setIsDownloadRoute(true);
-            setIsPrivacyPolicyRoute(false);
-            setIsAdminRoute(false);
-            setIsNotFoundRoute(false);
-            applyRouteDocumentMeta('/download', false, false);
-            return;
-          }
-          if (norm === '/reset-password') {
-            setPendingAuthAction({ kind: 'resetPassword', email: profile.email });
-            return;
-          }
-          if (norm === '/verify-email') {
-            setPendingAuthAction({ kind: 'verifyEmail', email: profile.email });
-            return;
-          }
-          if (norm === '/profile') {
-            navigateToTab('profile');
-            return;
-          }
-          if (norm === '/quran' || norm === '/tafsir') {
-            navigateToTab('quran', norm);
-            return;
-          }
-          if (norm === '/recitations') {
-            navigateToTab('listen', '/recitations');
-            return;
-          }
-          if (norm === '/library') {
-            navigateToTab('library', '/library');
-            return;
-          }
-          if (norm === '/adhkar') {
-            navigateToTab('worship', '/adhkar');
-            return;
-          }
-          if (norm === '/prayer-times') {
-            navigateToTab('worship', '/prayer-times');
-            return;
-          }
-          navigateToTab('home', '/');
-        }}
-      />
-
-      <SurveyResponderModal
-        lang={lang}
-        survey={modalSurvey}
-        mode="app"
-        defaultUserName={profile.isGuest ? '' : profile.displayName}
-        onSubmitted={(srvId) => {
-          markSurveyCompleted(srvId);
-        }}
-        onClose={() => setModalSurvey(null)}
-      />
-
-      {(() => {
-        const authMethods = getCurrentUserAuthMethods();
-        return (
-          <DeleteAccountModal
-            open={deleteModalOpen}
+      {aiModalMounted && (
+        <Suspense fallback={null}>
+          <NourAiAssistantModal
+            open={aiModalOpen}
             lang={lang}
-            userEmail={authMethods.email || profile.email}
-            hasPasswordProvider={authMethods.hasPassword}
-            hasGoogleProvider={authMethods.hasGoogle}
-            requiresReauth={deleteModalRequiresReauth}
-            busy={deleteModalBusy}
-            errorMsg={deleteModalError}
-            infoMsg={deleteModalInfo}
-            onConfirmDirectDelete={handleConfirmDirectDelete}
-            onReauthPasswordAndDelete={handleReauthPasswordAndDelete}
-            onReauthGoogleAndDelete={handleReauthGoogleAndDelete}
-            onClose={() => {
-              if (!deleteModalBusy) {
-                setDeleteModalOpen(false);
-                setDeleteModalError(null);
-                setDeleteModalInfo(null);
+            isGuest={Boolean(profile.isGuest) || profile.uid === 'guest'}
+            userUid={profile.uid}
+            userName={profile.displayName}
+            emailVerified={profile.emailVerified}
+            aiConfig={aiConfig}
+            navIcons={navIcons}
+            customIcons={customIcons}
+            initialTab={aiModalInitialTab?.tab}
+            initialTabNonce={aiModalInitialTab?.nonce}
+            onClose={() => setAiModalOpen(false)}
+            onOpenAuth={(mode) => {
+              setAiModalOpen(false);
+              setAuthInitialMode(mode);
+              setStage('auth');
+            }}
+            onNavigateRoute={(rawPath) => {
+              const norm = normalizePathname(rawPath);
+              if (norm === '/privacy-policy') {
+                if (typeof window !== 'undefined') {
+                  window.history.pushState(null, '', '/privacy-policy');
+                }
+                setIsPrivacyPolicyRoute(true);
+                setIsAdminRoute(false);
+                setIsNotFoundRoute(false);
+                applyRouteDocumentMeta('/privacy-policy', false, false);
+                return;
               }
+              if (norm === '/download') {
+                setIsDownloadRoute(true);
+                setIsPrivacyPolicyRoute(false);
+                setIsAdminRoute(false);
+                setIsNotFoundRoute(false);
+                applyRouteDocumentMeta('/download', false, false);
+                return;
+              }
+              if (norm === '/reset-password') {
+                setPendingAuthAction({ kind: 'resetPassword', email: profile.email });
+                return;
+              }
+              if (norm === '/verify-email') {
+                setPendingAuthAction({ kind: 'verifyEmail', email: profile.email });
+                return;
+              }
+              if (norm === '/profile') {
+                navigateToTab('profile');
+                return;
+              }
+              if (norm === '/quran' || norm === '/tafsir') {
+                navigateToTab('quran', norm);
+                return;
+              }
+              if (norm === '/recitations') {
+                navigateToTab('listen', '/recitations');
+                return;
+              }
+              if (norm === '/library') {
+                navigateToTab('library', '/library');
+                return;
+              }
+              if (norm === '/adhkar') {
+                navigateToTab('worship', '/adhkar');
+                return;
+              }
+              if (norm === '/prayer-times') {
+                navigateToTab('worship', '/prayer-times');
+                return;
+              }
+              navigateToTab('home', '/');
             }}
           />
+        </Suspense>
+      )}
+
+      {modalSurvey && (
+        <Suspense fallback={null}>
+          <SurveyResponderModal
+            lang={lang}
+            survey={modalSurvey}
+            mode="app"
+            defaultUserName={profile.isGuest ? '' : profile.displayName}
+            onSubmitted={(srvId) => {
+              markSurveyCompleted(srvId);
+            }}
+            onClose={() => setModalSurvey(null)}
+          />
+        </Suspense>
+      )}
+
+      {deleteModalOpen && (() => {
+        const authMethods = getCurrentUserAuthMethods();
+        return (
+          <Suspense fallback={null}>
+            <DeleteAccountModal
+              open={deleteModalOpen}
+              lang={lang}
+              userEmail={authMethods.email || profile.email}
+              hasPasswordProvider={authMethods.hasPassword}
+              hasGoogleProvider={authMethods.hasGoogle}
+              requiresReauth={deleteModalRequiresReauth}
+              busy={deleteModalBusy}
+              errorMsg={deleteModalError}
+              infoMsg={deleteModalInfo}
+              onConfirmDirectDelete={handleConfirmDirectDelete}
+              onReauthPasswordAndDelete={handleReauthPasswordAndDelete}
+              onReauthGoogleAndDelete={handleReauthGoogleAndDelete}
+              onClose={() => {
+                if (!deleteModalBusy) {
+                  setDeleteModalOpen(false);
+                  setDeleteModalError(null);
+                  setDeleteModalInfo(null);
+                }
+              }}
+            />
+          </Suspense>
         );
       })()}
 
@@ -4264,7 +4437,15 @@ export default function App() {
   if (isMobileAuthBridge) {
     return (
       <ErrorBoundary>
-        <MobileGoogleAuthBridge />
+        <Suspense
+          fallback={
+            <div className="min-h-dvh flex items-center justify-center bg-[#FDF8F9] dark:bg-[#141314]">
+              <Loader2 className="w-7 h-7 animate-spin text-[#6C1530] dark:text-[#FFB2BF]" />
+            </div>
+          }
+        >
+          <MobileGoogleAuthBridge />
+        </Suspense>
       </ErrorBoundary>
     );
   }

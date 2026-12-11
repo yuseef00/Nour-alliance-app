@@ -20,7 +20,7 @@ public class NourAdhanAlarmReceiver extends BroadcastReceiver {
     private static final String KEY_ALARMS_JSON = "alarms_json";
     private static final String KEY_FLIP_ENABLED = "flip_enabled";
     private static final int ALARM_REQUEST_BASE = 4100;
-    private static final int MAX_ALARM_SLOTS = 60;
+    private static final int MAX_ALARM_SLOTS = 120;
 
     @Override
     public void onReceive(Context context, Intent intent) {
@@ -33,9 +33,13 @@ public class NourAdhanAlarmReceiver extends BroadcastReceiver {
             String city = intent.getStringExtra(NourAdhanOverlayActivity.EXTRA_CITY);
             String dua = intent.getStringExtra(NourAdhanOverlayActivity.EXTRA_DUA);
             String soundKey = intent.getStringExtra(NourAdhanAudioService.EXTRA_SOUND_KEY);
+            String customSlotKey = intent.getStringExtra(NourAdhanAudioService.EXTRA_CUSTOM_SLOT_KEY);
+            boolean isPrepReminder = intent.getBooleanExtra(NourAdhanAudioService.EXTRA_IS_PREP_REMINDER, false);
             boolean flipEnabled = intent.getBooleanExtra(NourAdhanOverlayActivity.EXTRA_FLIP_ENABLED, true);
 
-            wakeScreenBriefly(context);
+            if (!isPrepReminder) {
+                wakeScreenBriefly(context);
+            }
 
             Intent serviceIntent = new Intent(context, NourAdhanAudioService.class);
             serviceIntent.setAction(NourAdhanAudioService.ACTION_START);
@@ -44,6 +48,8 @@ public class NourAdhanAlarmReceiver extends BroadcastReceiver {
             serviceIntent.putExtra(NourAdhanOverlayActivity.EXTRA_CITY, city);
             serviceIntent.putExtra(NourAdhanOverlayActivity.EXTRA_DUA, dua);
             serviceIntent.putExtra(NourAdhanAudioService.EXTRA_SOUND_KEY, soundKey);
+            serviceIntent.putExtra(NourAdhanAudioService.EXTRA_CUSTOM_SLOT_KEY, customSlotKey);
+            serviceIntent.putExtra(NourAdhanAudioService.EXTRA_IS_PREP_REMINDER, isPrepReminder);
             serviceIntent.putExtra(NourAdhanOverlayActivity.EXTRA_FLIP_ENABLED, flipEnabled);
             try {
                 ContextCompat.startForegroundService(context, serviceIntent);
@@ -51,7 +57,9 @@ public class NourAdhanAlarmReceiver extends BroadcastReceiver {
                 // Fallback to direct overlay launch below
             }
 
-            launchOverlayActivity(context, title, timeStr, city, dua, soundKey, flipEnabled);
+            if (!isPrepReminder) {
+                launchOverlayActivity(context, title, timeStr, city, dua, soundKey, flipEnabled);
+            }
             return;
         }
 
@@ -247,6 +255,8 @@ public class NourAdhanAlarmReceiver extends BroadcastReceiver {
                 String city = obj.optString("city", "نور");
                 String dua = obj.optString("dua", "");
                 String soundKey = obj.optString("soundKey", "athan_makkah");
+                String customSlotKey = obj.optString("customSlotKey", "");
+                boolean isPrepReminder = obj.optBoolean("isPrepReminder", false);
 
                 Intent fireIntent = new Intent(context, NourAdhanAlarmReceiver.class);
                 fireIntent.setAction(ACTION_FIRE_ADHAN_OVERLAY);
@@ -255,6 +265,8 @@ public class NourAdhanAlarmReceiver extends BroadcastReceiver {
                 fireIntent.putExtra(NourAdhanOverlayActivity.EXTRA_CITY, city);
                 fireIntent.putExtra(NourAdhanOverlayActivity.EXTRA_DUA, dua);
                 fireIntent.putExtra(NourAdhanAudioService.EXTRA_SOUND_KEY, soundKey);
+                fireIntent.putExtra(NourAdhanAudioService.EXTRA_CUSTOM_SLOT_KEY, customSlotKey);
+                fireIntent.putExtra(NourAdhanAudioService.EXTRA_IS_PREP_REMINDER, isPrepReminder);
                 fireIntent.putExtra(NourAdhanOverlayActivity.EXTRA_FLIP_ENABLED, flipEnabled);
 
                 PendingIntent firePending = PendingIntent.getBroadcast(
@@ -264,12 +276,16 @@ public class NourAdhanAlarmReceiver extends BroadcastReceiver {
                     PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
                 );
 
-                Intent showIntent = new Intent(context, NourAdhanOverlayActivity.class);
-                showIntent.putExtra(NourAdhanOverlayActivity.EXTRA_TITLE, title);
-                showIntent.putExtra(NourAdhanOverlayActivity.EXTRA_TIME, timeStr);
-                showIntent.putExtra(NourAdhanOverlayActivity.EXTRA_CITY, city);
-                showIntent.putExtra(NourAdhanOverlayActivity.EXTRA_DUA, dua);
-                showIntent.putExtra(NourAdhanOverlayActivity.EXTRA_FLIP_ENABLED, flipEnabled);
+                Intent showIntent = isPrepReminder
+                    ? new Intent(context, MainActivity.class)
+                    : new Intent(context, NourAdhanOverlayActivity.class);
+                if (!isPrepReminder) {
+                    showIntent.putExtra(NourAdhanOverlayActivity.EXTRA_TITLE, title);
+                    showIntent.putExtra(NourAdhanOverlayActivity.EXTRA_TIME, timeStr);
+                    showIntent.putExtra(NourAdhanOverlayActivity.EXTRA_CITY, city);
+                    showIntent.putExtra(NourAdhanOverlayActivity.EXTRA_DUA, dua);
+                    showIntent.putExtra(NourAdhanOverlayActivity.EXTRA_FLIP_ENABLED, flipEnabled);
+                }
                 PendingIntent showPending = PendingIntent.getActivity(
                     context,
                     ALARM_REQUEST_BASE + 200 + i,

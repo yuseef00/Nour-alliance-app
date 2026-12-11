@@ -31,7 +31,6 @@ interface AudioPlayerBarProps {
   isPlaying: boolean;
   isBuffering: boolean;
   audioError: string | null;
-  currentTime: number;
   duration: number;
   speed: number;
   repeat: boolean;
@@ -178,7 +177,7 @@ const CompactSeekTrack: React.FC<{
   );
 };
 
-export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
+export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = React.memo(({
   lang,
   track,
   chapters = [],
@@ -186,7 +185,6 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
   isPlaying,
   isBuffering,
   audioError,
-  currentTime,
   duration,
   speed,
   repeat,
@@ -224,7 +222,23 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
   const [manualAyahIdx, setManualAyahIdx] = useState<number | null>(null);
   const [deviceDlPct, setDeviceDlPct] = useState<number | null>(null);
   const [deviceDlMsg, setDeviceDlMsg] = useState<string | null>(null);
+  const [currentTime, setCurrentTime] = useState(0);
   const [, setPortraitTick] = useState(0);
+
+  useEffect(() => {
+    setCurrentTime(0);
+  }, [track.id]);
+
+  useEffect(() => {
+    const onAudioTime = (e: Event) => {
+      const sec = (e as CustomEvent<{ time?: number }>).detail?.time;
+      if (typeof sec === 'number' && Number.isFinite(sec)) {
+        setCurrentTime(sec);
+      }
+    };
+    window.addEventListener('nour:audio-time', onAudioTime);
+    return () => window.removeEventListener('nour:audio-time', onAudioTime);
+  }, []);
 
   useEffect(() => {
     const onPortraitsUpdated = () => setPortraitTick((n) => n + 1);
@@ -1233,4 +1247,4 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
       </div>
     </>
   );
-};
+});

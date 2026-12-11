@@ -22,6 +22,7 @@ import android.os.Build;
 import android.os.Environment;
 import android.os.SystemClock;
 import android.provider.Settings;
+import android.util.Base64;
 import android.view.View;
 import android.widget.RemoteViews;
 
@@ -34,8 +35,15 @@ import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 @CapacitorPlugin(name = "NourNative")
 public class NourNativePlugin extends Plugin implements SensorEventListener {
@@ -785,6 +793,134 @@ public class NourNativePlugin extends Plugin implements SensorEventListener {
         call.resolve();
     }
 
+    private static final ExecutorService AUDIO_IO_EXECUTOR = Executors.newSingleThreadExecutor();
+
+    public static String sanitizeAudioSlotKey(String raw) {
+        if (raw == null) return "";
+        String clean = raw.replaceAll("[^a-zA-Z0-9_-]", "");
+        if (clean.length() > 40) clean = clean.substring(0, 40);
+        return clean;
+    }
+
+    public static File getCustomPrayerAudioFile(Context ctx, String slotKey) {
+        if (ctx == null) return null;
+        String safeSlot = sanitizeAudioSlotKey(slotKey);
+        if (safeSlot.isEmpty()) return null;
+        File dir = new File(ctx.getFilesDir(), "nour_prayer_audio");
+        return new File(dir, safeSlot + ".audio");
+    }
+
+    @PluginMethod
+    public void savePrayerAudioFile(PluginCall call) {
+        Context ctx = getContext();
+        if (ctx == null) {
+            call.reject("Android context unavailable");
+            return;
+        }
+        String slotKey = sanitizeAudioSlotKey(call.getString("slotKey", ""));
+        if (slotKey.isEmpty()) {
+            call.reject("Invalid prayer audio slot key");
+            return;
+        }
+        String base64Data = call.getString("base64Data", "");
+        String downloadUrl = call.getString("downloadUrl", "");
+        File destFile = getCustomPrayerAudioFile(ctx, slotKey);
+        if (destFile == null) {
+            call.reject("Unable to resolve local destination");
+            return;
+        }
+
+        AUDIO_IO_EXECUTOR.execute(() -> {
+            try {
+                File parent = destFile.getParentFile();
+                if (parent != null && !parent.exists()) {
+                    //noinspection ResultOfMethodCallIgnored
+                    parent.mkdirs();
+                }
+
+                byte[] audioBytes = null;
+                if (base64Data != null && !base64Data.isEmpty()) {
+                    audioBytes = Base64.decode(base64Data, Base64.DEFAULT);
+                } else if (downloadUrl != null && downloadUrl.startsWith("https://")) {
+                    HttpURLConnection conn = (HttpURLConnection) new URL(downloadUrl).openConnection();
+                    conn.setConnectTimeout(15000);
+                    conn.setReadTimeout(30000);
+                    conn.setInstanceFollowRedirects(true);
+                    int status = conn.getResponseCode();
+                    if (status < 200 || status >= 300) {
+                        conn.disconnect();
+                        call.reject("Audio download HTTP error: " + status);
+                        return;
+                    }
+                    try (InputStream is = conn.getInputStream();
+                         ByteArrayOutputStream baos = new ByteArrayOutputStream()) {
+                        byte[] buf = new byte[8192];
+                        int read;
+                        int total = 0;
+                        while ((read = is.read(buf)) != -1) {
+                            total += read;
+                            if (total > 8 * 1024 * 1024) {
+                                call.reject("Audio file exceeds 8MB offline limit");
+                                conn.disconnect();
+                                return;
+                            }
+                            baos.write(buf, 0, read);
+                        }
+                        audioBytes = baos.toByteArray();
+                    } finally {
+                        conn.disconnect();
+                    }
+                }
+
+                if (audioBytes == null || audioBytes.length == 0) {
+                    call.reject("No audio payload provided");
+                    return;
+                }
+
+                File tempFile = new File(destFile.getParentFile(), destFile.getName() + ".tmp");
+                try (FileOutputStream fos = new FileOutputStream(tempFile)) {
+                    fos.write(audioBytes);
+                    fos.flush();
+                }
+                if (destFile.exists()) {
+                    //noinspection ResultOfMethodCallIgnored
+                    destFile.delete();
+                }
+                if (!tempFile.renameTo(destFile)) {
+                    try (FileOutputStream fos = new FileOutputStream(destFile)) {
+                        fos.write(audioBytes);
+                        fos.flush();
+                    }
+                    //noinspection ResultOfMethodCallIgnored
+                    tempFile.delete();
+                }
+
+                JSObject ret = new JSObject();
+                ret.put("saved", true);
+                ret.put("path", destFile.getAbsolutePath());
+                call.resolve(ret);
+            } catch (Exception ex) {
+                call.reject("Failed saving offline prayer audio", ex);
+            }
+        });
+    }
+
+    @PluginMethod
+    public void clearPrayerAudioFile(PluginCall call) {
+        Context ctx = getContext();
+        String slotKey = sanitizeAudioSlotKey(call.getString("slotKey", ""));
+        boolean cleared = false;
+        if (ctx != null && !slotKey.isEmpty()) {
+            File target = getCustomPrayerAudioFile(ctx, slotKey);
+            if (target != null && target.exists()) {
+                cleared = target.delete();
+            }
+        }
+        JSObject ret = new JSObject();
+        ret.put("cleared", cleared);
+        call.resolve(ret);
+    }
+
     @PluginMethod
     public void testAdhanOverlay(PluginCall call) {
         Context ctx = getActivity() != null ? getActivity() : getContext();
@@ -797,6 +933,7 @@ public class NourNativePlugin extends Plugin implements SensorEventListener {
         String city = call.getString("city", "مكة المكرمة");
         String dua = call.getString("dua", "اللَّهُمَّ رَبَّ هَذِهِ الدَّعْوَةِ التَّامَّةِ وَالصَّلَاةِ الْقَائِمَةِ آتِ مُحَمَّدًا الْوَسِيلَةَ وَالْفَضِيلَةَ");
         String soundKey = call.getString("soundKey", "athan_makkah");
+        String customSlotKey = sanitizeAudioSlotKey(call.getString("customSlotKey", ""));
         boolean flipEnabled = Boolean.TRUE.equals(call.getBoolean("flipEnabled", true));
 
         Intent serviceIntent = new Intent(ctx, NourAdhanAudioService.class);
@@ -806,6 +943,8 @@ public class NourNativePlugin extends Plugin implements SensorEventListener {
         serviceIntent.putExtra(NourAdhanOverlayActivity.EXTRA_CITY, city);
         serviceIntent.putExtra(NourAdhanOverlayActivity.EXTRA_DUA, dua);
         serviceIntent.putExtra(NourAdhanAudioService.EXTRA_SOUND_KEY, soundKey);
+        serviceIntent.putExtra(NourAdhanAudioService.EXTRA_CUSTOM_SLOT_KEY, customSlotKey);
+        serviceIntent.putExtra(NourAdhanAudioService.EXTRA_IS_PREP_REMINDER, false);
         serviceIntent.putExtra(NourAdhanOverlayActivity.EXTRA_FLIP_ENABLED, flipEnabled);
         try {
             ContextCompat.startForegroundService(ctx, serviceIntent);

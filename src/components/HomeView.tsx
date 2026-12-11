@@ -55,7 +55,7 @@ import {
   SavedLocation,
   saveUserLocation,
 } from '../services/worshipService';
-import { formatFullCountdown } from '../services/prayerNotificationService';
+import { formatFullCountdown, getPrayerLabel } from '../services/prayerNotificationService';
 import { formatApkSizeMb, isAppDownloadAvailable, resolveAppIconSlot } from '../services/firebase';
 import { readUserScoped, writeUserScoped } from '../utils/userStorage';
 import { shareNourApp } from '../utils/shareApp';
@@ -88,11 +88,12 @@ interface HomeViewProps {
   onDownloadApp?: () => void;
   navIcons?: NavIconsConfig;
   customIcons?: CustomIconRecord[];
+  isActive?: boolean;
 }
 
 const WELCOME_DISMISSED_KEY = 'nour_welcome_dismissed_v1';
 
-export const HomeView: React.FC<HomeViewProps> = ({
+export const HomeView: React.FC<HomeViewProps> = React.memo(({
   lang,
   profile,
   chapters,
@@ -116,6 +117,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   onDownloadApp,
   navIcons,
   customIcons,
+  isActive = true,
 }) => {
   const copy = t(lang);
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -163,9 +165,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
   }, [profile.uid]);
 
   useEffect(() => {
+    if (!isActive) return;
+    setNowMs(Date.now());
     const id = window.setInterval(() => setNowMs(Date.now()), 1000);
     return () => window.clearInterval(id);
-  }, []);
+  }, [isActive]);
 
   useEffect(() => {
     const onLocUpdated = () => setSavedLocation(loadSavedLocation());
@@ -333,12 +337,12 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const hour = new Date(nowMs).getHours();
   const greeting = hour < 15 ? copy.greetingMorning : copy.greetingEvening;
   const prayerLabelMap: Record<string, string> = {
-    fajr: lang === 'ar' ? 'الفجر' : 'Fajr',
-    sunrise: lang === 'ar' ? 'الشروق' : 'Sunrise',
-    dhuhr: lang === 'ar' ? 'الظهر' : 'Dhuhr',
-    asr: lang === 'ar' ? 'العصر' : 'Asr',
-    maghrib: lang === 'ar' ? 'المغرب' : 'Maghrib',
-    isha: lang === 'ar' ? 'العشاء' : 'Isha',
+    fajr: getPrayerLabel('fajr', lang, prayerInfo.fajr),
+    sunrise: getPrayerLabel('sunrise', lang, prayerInfo.sunrise),
+    dhuhr: getPrayerLabel('dhuhr', lang, prayerInfo.dhuhr),
+    asr: getPrayerLabel('asr', lang, prayerInfo.asr),
+    maghrib: getPrayerLabel('maghrib', lang, prayerInfo.maghrib),
+    isha: getPrayerLabel('isha', lang, prayerInfo.isha),
   };
 
   const handleLinkNav = (e: React.MouseEvent<HTMLAnchorElement>, tab: AppTab, path?: string) => {
@@ -1334,5 +1338,5 @@ export const HomeView: React.FC<HomeViewProps> = ({
       </section>
     </div>
   );
-};
+});
 

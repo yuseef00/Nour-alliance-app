@@ -142,7 +142,7 @@ export default async function handler(req: ReqLike, res: ServerResponse): Promis
     }
 
     const mode = body.mode === 'batch' ? 'batch' : 'single';
-    const maxItems = mode === 'batch' ? 4 : 1;
+    const maxItems = mode === 'batch' ? 6 : 1;
     const items = sanitizeReciterSearchItems(body.items, maxItems);
     if (items.length === 0) {
       sendJson(res, 400, { error: 'Missing valid reciter search items' });

@@ -72,7 +72,11 @@ import {
   Language,
   MemorizationItem,
   OfficialPlatformsConfig,
+  PrayerAudioSlotKey,
+  PrayerReminderSlotKey,
+  PrayerRemindersMap,
   PrayerRemoteConfig,
+  PrayerSlotReminderConfig,
   RegisteredUserSummary,
   RemotePrayerSoundMode,
   SupportMessage,
@@ -3138,6 +3142,34 @@ const VALID_REMOTE_SOUND_MODES: ReadonlySet<RemotePrayerSoundMode> = new Set([
   'silent',
 ]);
 
+export const PRAYER_REMINDER_SLOT_KEYS: readonly PrayerReminderSlotKey[] = [
+  'fajr',
+  'dhuhr',
+  'jumuah',
+  'asr',
+  'maghrib',
+  'isha',
+];
+
+const EMPTY_SLOT_REMINDER: PrayerSlotReminderConfig = {
+  enabled: false,
+  audioUrl: '',
+  assetId: '',
+  fileName: '',
+  phraseAr: '',
+};
+
+export function createEmptyPrayerReminders(): PrayerRemindersMap {
+  return {
+    fajr: { ...EMPTY_SLOT_REMINDER },
+    dhuhr: { ...EMPTY_SLOT_REMINDER },
+    jumuah: { ...EMPTY_SLOT_REMINDER },
+    asr: { ...EMPTY_SLOT_REMINDER },
+    maghrib: { ...EMPTY_SLOT_REMINDER },
+    isha: { ...EMPTY_SLOT_REMINDER },
+  };
+}
+
 export const DEFAULT_PRAYER_REMOTE_CONFIG: PrayerRemoteConfig = {
   enabled: true,
   autoSyncEnabled: true,
@@ -3146,8 +3178,16 @@ export const DEFAULT_PRAYER_REMOTE_CONFIG: PrayerRemoteConfig = {
   prepMinutesSecond: 19,
   prepVoiceEnabled: true,
   prepVoiceUrl: '',
+  prepVoiceAssetId: '',
+  prepVoiceFileName: '',
   prepVoicePhraseAr: 'تجهزوا للصلاة يا عباد الله',
   defaultSoundMode: 'athan_makkah',
+  fajrAlarmEnabled: false,
+  fajrAlarmUrl: '',
+  fajrAlarmAssetId: '',
+  fajrAlarmLabel: 'منبه صلاة الفجر',
+  fajrAlarmFileName: '',
+  prayerReminders: createEmptyPrayerReminders(),
   announcementEnabled: false,
   announcementAr: '',
   announcementEn: '',
@@ -3165,6 +3205,34 @@ function sanitizeRemoteVoiceUrl(rawUrl: string): string {
   return '';
 }
 
+function sanitizeSafeAssetId(rawId: unknown): string {
+  const cleaned = String(rawId || '').trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128);
+  return cleaned;
+}
+
+function normalizeSlotReminder(rawSlot: unknown): PrayerSlotReminderConfig {
+  const obj = rawSlot && typeof rawSlot === 'object' ? (rawSlot as Record<string, unknown>) : {};
+  return {
+    enabled: Boolean(obj.enabled),
+    audioUrl: sanitizeRemoteVoiceUrl(String(obj.audioUrl || '')),
+    assetId: sanitizeSafeAssetId(obj.assetId),
+    fileName: String(obj.fileName || '').trim().slice(0, 120),
+    phraseAr: String(obj.phraseAr || '').trim().slice(0, 160),
+  };
+}
+
+function normalizePrayerReminders(rawMap: unknown): PrayerRemindersMap {
+  const base = createEmptyPrayerReminders();
+  if (!rawMap || typeof rawMap !== 'object') return base;
+  const obj = rawMap as Record<string, unknown>;
+  for (const key of PRAYER_REMINDER_SLOT_KEYS) {
+    if (obj[key]) {
+      base[key] = normalizeSlotReminder(obj[key]);
+    }
+  }
+  return base;
+}
+
 function normalizePrayerRemoteConfig(raw: Record<string, unknown>): PrayerRemoteConfig {
   const firstRaw = Number(raw.prepMinutesFirst ?? 30);
   const secondRaw = Number(raw.prepMinutesSecond ?? 19);
@@ -3178,10 +3246,20 @@ function normalizePrayerRemoteConfig(raw: Record<string, unknown>): PrayerRemote
     prepMinutesSecond: Math.max(1, Math.min(60, Math.round(Number.isFinite(secondRaw) ? secondRaw : 19))),
     prepVoiceEnabled: raw.prepVoiceEnabled === undefined ? true : Boolean(raw.prepVoiceEnabled),
     prepVoiceUrl: sanitizeRemoteVoiceUrl(String(raw.prepVoiceUrl || '')),
+    prepVoiceAssetId: sanitizeSafeAssetId(raw.prepVoiceAssetId),
+    prepVoiceFileName: String(raw.prepVoiceFileName || '').trim().slice(0, 120),
     prepVoicePhraseAr:
       String(raw.prepVoicePhraseAr || DEFAULT_PRAYER_REMOTE_CONFIG.prepVoicePhraseAr).trim().slice(0, 160) ||
       DEFAULT_PRAYER_REMOTE_CONFIG.prepVoicePhraseAr,
     defaultSoundMode: VALID_REMOTE_SOUND_MODES.has(rawMode) ? rawMode : 'athan_makkah',
+    fajrAlarmEnabled: Boolean(raw.fajrAlarmEnabled),
+    fajrAlarmUrl: sanitizeRemoteVoiceUrl(String(raw.fajrAlarmUrl || '')),
+    fajrAlarmAssetId: sanitizeSafeAssetId(raw.fajrAlarmAssetId),
+    fajrAlarmLabel:
+      String(raw.fajrAlarmLabel || DEFAULT_PRAYER_REMOTE_CONFIG.fajrAlarmLabel).trim().slice(0, 80) ||
+      DEFAULT_PRAYER_REMOTE_CONFIG.fajrAlarmLabel,
+    fajrAlarmFileName: String(raw.fajrAlarmFileName || '').trim().slice(0, 120),
+    prayerReminders: normalizePrayerReminders(raw.prayerReminders),
     announcementEnabled: Boolean(raw.announcementEnabled),
     announcementAr: String(raw.announcementAr || '').slice(0, 500),
     announcementEn: String(raw.announcementEn || '').slice(0, 500),
@@ -3198,6 +3276,33 @@ function normalizePrayerRemoteConfig(raw: Record<string, unknown>): PrayerRemote
   };
 }
 
+type FirestoreRestField = {
+  booleanValue?: boolean;
+  stringValue?: string;
+  integerValue?: string;
+  doubleValue?: number;
+  timestampValue?: string;
+  mapValue?: { fields?: Record<string, FirestoreRestField> };
+};
+
+function parseRestRemindersMap(field?: FirestoreRestField): Record<string, unknown> | undefined {
+  const slots = field?.mapValue?.fields;
+  if (!slots) return undefined;
+  const out: Record<string, unknown> = {};
+  for (const key of PRAYER_REMINDER_SLOT_KEYS) {
+    const f = slots[key]?.mapValue?.fields;
+    if (!f) continue;
+    out[key] = {
+      enabled: f.enabled?.booleanValue ?? false,
+      audioUrl: f.audioUrl?.stringValue ?? '',
+      assetId: f.assetId?.stringValue ?? '',
+      fileName: f.fileName?.stringValue ?? '',
+      phraseAr: f.phraseAr?.stringValue ?? '',
+    };
+  }
+  return out;
+}
+
 async function fetchFirestoreRestPrayerConfig(): Promise<PrayerRemoteConfig | null> {
   if (typeof fetch !== 'function') return null;
   const endpoint = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
@@ -3211,13 +3316,7 @@ async function fetchFirestoreRestPrayerConfig(): Promise<PrayerRemoteConfig | nu
     const res = await fetch(endpoint, controller ? { signal: controller.signal } : undefined);
     if (!res.ok) return null;
     const json = (await res.json()) as {
-      fields?: Record<string, {
-        booleanValue?: boolean;
-        stringValue?: string;
-        integerValue?: string;
-        doubleValue?: number;
-        timestampValue?: string;
-      }>;
+      fields?: Record<string, FirestoreRestField>;
     };
     const f = json?.fields;
     if (!f) return null;
@@ -3229,8 +3328,16 @@ async function fetchFirestoreRestPrayerConfig(): Promise<PrayerRemoteConfig | nu
       prepMinutesSecond: f.prepMinutesSecond?.integerValue ?? f.prepMinutesSecond?.doubleValue,
       prepVoiceEnabled: f.prepVoiceEnabled?.booleanValue,
       prepVoiceUrl: f.prepVoiceUrl?.stringValue,
+      prepVoiceAssetId: f.prepVoiceAssetId?.stringValue,
+      prepVoiceFileName: f.prepVoiceFileName?.stringValue,
       prepVoicePhraseAr: f.prepVoicePhraseAr?.stringValue,
       defaultSoundMode: f.defaultSoundMode?.stringValue,
+      fajrAlarmEnabled: f.fajrAlarmEnabled?.booleanValue,
+      fajrAlarmUrl: f.fajrAlarmUrl?.stringValue,
+      fajrAlarmAssetId: f.fajrAlarmAssetId?.stringValue,
+      fajrAlarmLabel: f.fajrAlarmLabel?.stringValue,
+      fajrAlarmFileName: f.fajrAlarmFileName?.stringValue,
+      prayerReminders: parseRestRemindersMap(f.prayerReminders),
       announcementEnabled: f.announcementEnabled?.booleanValue,
       announcementAr: f.announcementAr?.stringValue,
       announcementEn: f.announcementEn?.stringValue,
@@ -3288,11 +3395,25 @@ export async function updatePrayerRemoteConfig(config: PrayerRemoteConfig): Prom
   if (!auth.currentUser || !auth.currentUser.emailVerified) {
     throw new Error('Verified admin authentication required');
   }
-  const trimmedVoiceUrl = config.prepVoiceUrl.trim();
+  const trimmedVoiceUrl = (config.prepVoiceUrl || '').trim();
   const safeVoiceUrl = sanitizeRemoteVoiceUrl(trimmedVoiceUrl);
   if (trimmedVoiceUrl && !safeVoiceUrl) {
     throw new Error('Voice URL must start with https://');
   }
+  const trimmedFajrUrl = (config.fajrAlarmUrl || '').trim();
+  const safeFajrUrl = sanitizeRemoteVoiceUrl(trimmedFajrUrl);
+  if (trimmedFajrUrl && !safeFajrUrl) {
+    throw new Error('Fajr alarm URL must start with https://');
+  }
+
+  const cleanReminders = normalizePrayerReminders(config.prayerReminders);
+  for (const key of PRAYER_REMINDER_SLOT_KEYS) {
+    const rawSlotUrl = (config.prayerReminders?.[key]?.audioUrl || '').trim();
+    if (rawSlotUrl && !cleanReminders[key].audioUrl) {
+      throw new Error(`Reminder URL for ${key} must start with https://`);
+    }
+  }
+
   const nextRevision = Math.max(1, Math.min(1000000, Math.round(Number(config.configRevision) || 1) + 1));
   const cleanFirst = Math.max(5, Math.min(120, Math.round(Number(config.prepMinutesFirst) || 30)));
   const cleanSecond = Math.max(1, Math.min(60, Math.round(Number(config.prepMinutesSecond) || 19)));
@@ -3301,6 +3422,13 @@ export async function updatePrayerRemoteConfig(config: PrayerRemoteConfig): Prom
     : 'athan_makkah';
   const cleanPhrase =
     config.prepVoicePhraseAr.trim().slice(0, 160) || DEFAULT_PRAYER_REMOTE_CONFIG.prepVoicePhraseAr;
+  const cleanPrepAssetId = sanitizeSafeAssetId(config.prepVoiceAssetId);
+  const cleanPrepFileName = String(config.prepVoiceFileName || '').trim().slice(0, 120);
+  const cleanFajrAssetId = sanitizeSafeAssetId(config.fajrAlarmAssetId);
+  const cleanFajrFileName = String(config.fajrAlarmFileName || '').trim().slice(0, 120);
+  const cleanFajrLabel =
+    String(config.fajrAlarmLabel || DEFAULT_PRAYER_REMOTE_CONFIG.fajrAlarmLabel).trim().slice(0, 80) ||
+    DEFAULT_PRAYER_REMOTE_CONFIG.fajrAlarmLabel;
 
   const path = 'appConfig/prayerConfig';
   const payload = {
@@ -3311,8 +3439,16 @@ export async function updatePrayerRemoteConfig(config: PrayerRemoteConfig): Prom
     prepMinutesSecond: cleanSecond,
     prepVoiceEnabled: Boolean(config.prepVoiceEnabled),
     prepVoiceUrl: safeVoiceUrl,
+    prepVoiceAssetId: cleanPrepAssetId,
+    prepVoiceFileName: cleanPrepFileName,
     prepVoicePhraseAr: cleanPhrase,
     defaultSoundMode: cleanSoundMode,
+    fajrAlarmEnabled: Boolean(config.fajrAlarmEnabled),
+    fajrAlarmUrl: safeFajrUrl,
+    fajrAlarmAssetId: cleanFajrAssetId,
+    fajrAlarmLabel: cleanFajrLabel,
+    fajrAlarmFileName: cleanFajrFileName,
+    prayerReminders: cleanReminders,
     announcementEnabled: Boolean(config.announcementEnabled),
     announcementAr: config.announcementAr.trim().slice(0, 500),
     announcementEn: config.announcementEn.trim().slice(0, 500),
@@ -3330,8 +3466,16 @@ export async function updatePrayerRemoteConfig(config: PrayerRemoteConfig): Prom
       prepMinutesFirst: cleanFirst,
       prepMinutesSecond: cleanSecond,
       prepVoiceUrl: safeVoiceUrl,
+      prepVoiceAssetId: cleanPrepAssetId,
+      prepVoiceFileName: cleanPrepFileName,
       prepVoicePhraseAr: cleanPhrase,
       defaultSoundMode: cleanSoundMode,
+      fajrAlarmEnabled: Boolean(config.fajrAlarmEnabled),
+      fajrAlarmUrl: safeFajrUrl,
+      fajrAlarmAssetId: cleanFajrAssetId,
+      fajrAlarmLabel: cleanFajrLabel,
+      fajrAlarmFileName: cleanFajrFileName,
+      prayerReminders: cleanReminders,
       configRevision: nextRevision,
       updatedBy: auth.currentUser.uid,
       updatedAt: new Date().toISOString(),
@@ -3339,6 +3483,205 @@ export async function updatePrayerRemoteConfig(config: PrayerRemoteConfig): Prom
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
   }
+}
+
+const MAX_PRAYER_AUDIO_FILE_BYTES = 5_000_000;
+const INLINE_PRAYER_AUDIO_THRESHOLD_BYTES = 380_000;
+const PRAYER_AUDIO_CHUNK_BYTES = 500_000;
+
+export async function uploadPrayerAudioAsset(
+  file: File,
+  slotKey: PrayerAudioSlotKey,
+  onProgress?: (pct: number) => void
+): Promise<{
+  assetId: string;
+  fileName: string;
+  mimeType: string;
+  fileSizeBytes: number;
+}> {
+  if (!auth.currentUser || !auth.currentUser.emailVerified) {
+    throw new Error('Verified admin authentication required');
+  }
+  if (!file || file.size <= 0) {
+    throw new Error('Empty audio file selected');
+  }
+  if (file.size > MAX_PRAYER_AUDIO_FILE_BYTES) {
+    throw new Error('Audio file exceeds maximum 5 MB limit');
+  }
+  const isAudioMime = file.type.startsWith('audio/');
+  const hasAudioExt = /\.(mp3|m4a|aac|wav|ogg|opus|flac|webm)$/i.test(file.name || '');
+  if (!isAudioMime && !hasAudioExt) {
+    throw new Error('Please choose a valid audio file (MP3, M4A, WAV, OGG)');
+  }
+
+  const rawName = (file.name || `${slotKey}.mp3`).trim();
+  const safeFileName = rawName.replace(/[^\w.\-\u0600-\u06FF ]+/g, '_').slice(0, 120) || `${slotKey}.mp3`;
+  const mimeType = (file.type || 'audio/mpeg').slice(0, 120);
+  const assetId = `pa_${slotKey}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+  assertValidId(assetId);
+
+  const buffer = await file.arrayBuffer();
+  const allBytes = new Uint8Array(buffer);
+  const useInline = allBytes.byteLength <= INLINE_PRAYER_AUDIO_THRESHOLD_BYTES;
+  const totalChunks = useInline ? 1 : Math.ceil(allBytes.byteLength / PRAYER_AUDIO_CHUNK_BYTES);
+  if (totalChunks > 12) {
+    throw new Error('Audio file exceeds maximum chunk limit');
+  }
+
+  onProgress?.(10);
+
+  try {
+    await setDoc(doc(db, 'prayerAudioAssets', assetId), {
+      assetId,
+      slotKey,
+      fileName: safeFileName,
+      mimeType,
+      fileSizeBytes: allBytes.byteLength,
+      totalChunks,
+      inlineBase64: useInline ? uint8ToBase64(allBytes) : '',
+      uploadedBy: auth.currentUser.uid,
+      createdAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `prayerAudioAssets/${assetId}`);
+  }
+
+  if (!useInline) {
+    try {
+      for (let chunkIndex = 0; chunkIndex < totalChunks; chunkIndex++) {
+        const offset = chunkIndex * PRAYER_AUDIO_CHUNK_BYTES;
+        const end = Math.min(offset + PRAYER_AUDIO_CHUNK_BYTES, allBytes.byteLength);
+        const chunkBytes = allBytes.subarray(offset, end);
+        const chunkId = `chunk_${chunkIndex}`;
+        await setDoc(doc(db, 'prayerAudioAssets', assetId, 'chunks', chunkId), {
+          assetId,
+          chunkId,
+          chunkIndex,
+          dataBase64: uint8ToBase64(chunkBytes),
+          uploadedBy: auth.currentUser.uid,
+          createdAt: serverTimestamp(),
+        });
+        onProgress?.(Math.min(99, Math.round(((chunkIndex + 1) / totalChunks) * 100)));
+      }
+    } catch (error) {
+      handleFirestoreError(error, OperationType.CREATE, `prayerAudioAssets/${assetId}/chunks`);
+    }
+  }
+
+  onProgress?.(100);
+  return {
+    assetId,
+    fileName: safeFileName,
+    mimeType,
+    fileSizeBytes: allBytes.byteLength,
+  };
+}
+
+async function fetchRestPrayerAudioDoc(assetId: string): Promise<Record<string, FirestoreRestField> | null> {
+  if (typeof fetch !== 'function') return null;
+  const endpoint = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+    firebaseConfig.projectId
+  )}/databases/${encodeURIComponent(
+    firebaseConfig.firestoreDatabaseId
+  )}/documents/prayerAudioAssets/${encodeURIComponent(assetId)}?key=${encodeURIComponent(firebaseConfig.apiKey)}`;
+  const res = await fetch(endpoint).catch(() => null);
+  if (!res || !res.ok) return null;
+  const json = (await res.json()) as { fields?: Record<string, FirestoreRestField> };
+  return json?.fields || null;
+}
+
+async function fetchRestPrayerAudioChunk(assetId: string, chunkId: string): Promise<string | null> {
+  if (typeof fetch !== 'function') return null;
+  const endpoint = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+    firebaseConfig.projectId
+  )}/databases/${encodeURIComponent(
+    firebaseConfig.firestoreDatabaseId
+  )}/documents/prayerAudioAssets/${encodeURIComponent(assetId)}/chunks/${encodeURIComponent(
+    chunkId
+  )}?key=${encodeURIComponent(firebaseConfig.apiKey)}`;
+  const res = await fetch(endpoint).catch(() => null);
+  if (!res || !res.ok) return null;
+  const json = (await res.json()) as { fields?: { dataBase64?: { stringValue?: string } } };
+  return json?.fields?.dataBase64?.stringValue || null;
+}
+
+export async function fetchPrayerAudioAssetBlob(assetId: string): Promise<{
+  blob: Blob;
+  bytes: Uint8Array<ArrayBuffer>;
+  mimeType: string;
+  fileName: string;
+} | null> {
+  const cleanId = sanitizeSafeAssetId(assetId);
+  if (!cleanId) return null;
+
+  let mimeType = 'audio/mpeg';
+  let fileName = `${cleanId}.mp3`;
+  let totalChunks = 1;
+  let inlineBase64 = '';
+  let loadedMeta = false;
+
+  const sdkReachable = await connectionReadyPromise;
+  if (sdkReachable) {
+    try {
+      const snap = await getDoc(doc(db, 'prayerAudioAssets', cleanId));
+      if (snap.exists()) {
+        const d = snap.data();
+        mimeType = String(d.mimeType || 'audio/mpeg');
+        fileName = String(d.fileName || fileName);
+        totalChunks = Math.max(1, Number(d.totalChunks || 1));
+        inlineBase64 = String(d.inlineBase64 || '');
+        loadedMeta = true;
+      }
+    } catch {
+      // Fallback to public REST fetch
+    }
+  }
+
+  if (!loadedMeta) {
+    const restFields = await fetchRestPrayerAudioDoc(cleanId);
+    if (!restFields) return null;
+    mimeType = restFields.mimeType?.stringValue || 'audio/mpeg';
+    fileName = restFields.fileName?.stringValue || fileName;
+    totalChunks = Math.max(1, Number(restFields.totalChunks?.integerValue ?? restFields.totalChunks?.doubleValue ?? 1));
+    inlineBase64 = restFields.inlineBase64?.stringValue || '';
+  }
+
+  if (totalChunks === 1 && inlineBase64) {
+    const bytes = base64ToUint8(inlineBase64);
+    const blob = new Blob([bytes], { type: mimeType });
+    return { blob, bytes, mimeType, fileName };
+  }
+
+  const parts: Uint8Array<ArrayBuffer>[] = new Array(totalChunks);
+  for (let i = 0; i < totalChunks; i++) {
+    const chunkId = `chunk_${i}`;
+    let b64: string | null = null;
+    if (sdkReachable) {
+      try {
+        const cSnap = await getDoc(doc(db, 'prayerAudioAssets', cleanId, 'chunks', chunkId));
+        if (cSnap.exists()) {
+          b64 = String(cSnap.data().dataBase64 || '');
+        }
+      } catch {
+        // fallback below
+      }
+    }
+    if (!b64) {
+      b64 = await fetchRestPrayerAudioChunk(cleanId, chunkId);
+    }
+    if (!b64) return null;
+    parts[i] = base64ToUint8(b64);
+  }
+
+  const totalLen = parts.reduce((acc, p) => acc + p.byteLength, 0);
+  const merged = new Uint8Array(totalLen);
+  let offset = 0;
+  for (const p of parts) {
+    merged.set(p, offset);
+    offset += p.byteLength;
+  }
+  const blob = new Blob([merged], { type: mimeType });
+  return { blob, bytes: merged, mimeType, fileName };
 }
 
 export const AI_FONT_FAMILY_OPTIONS: readonly {

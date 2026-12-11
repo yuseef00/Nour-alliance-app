@@ -539,6 +539,10 @@ export async function autoDetectUserLocationOnStartup(lang: Language): Promise<S
   return activeAutoDetectPromise;
 }
 
+export function isFridayDate(date: Date = new Date()): boolean {
+  return date.getDay() === 5;
+}
+
 export interface CalculatedPrayers {
   fajr: Date;
   sunrise: Date;

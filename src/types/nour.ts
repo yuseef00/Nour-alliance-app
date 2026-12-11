@@ -330,6 +330,40 @@ export type RemotePrayerSoundMode =
   | 'chime'
   | 'silent';
 
+export type PrayerReminderSlotKey = 'fajr' | 'dhuhr' | 'jumuah' | 'asr' | 'maghrib' | 'isha';
+
+export type PrayerAudioSlotKey =
+  | 'prep_voice'
+  | 'fajr_alarm'
+  | 'reminder_fajr'
+  | 'reminder_dhuhr'
+  | 'reminder_jumuah'
+  | 'reminder_asr'
+  | 'reminder_maghrib'
+  | 'reminder_isha';
+
+export interface PrayerSlotReminderConfig {
+  enabled: boolean;
+  audioUrl: string;
+  assetId: string;
+  fileName: string;
+  phraseAr: string;
+}
+
+export type PrayerRemindersMap = Record<PrayerReminderSlotKey, PrayerSlotReminderConfig>;
+
+export interface PrayerAudioAssetMeta {
+  assetId: string;
+  slotKey: PrayerAudioSlotKey;
+  fileName: string;
+  mimeType: string;
+  fileSizeBytes: number;
+  totalChunks: number;
+  inlineBase64: string;
+  uploadedBy: string;
+  createdAt: string;
+}
+
 export interface PrayerRemoteConfig {
   enabled: boolean;
   autoSyncEnabled: boolean;
@@ -338,8 +372,16 @@ export interface PrayerRemoteConfig {
   prepMinutesSecond: number;
   prepVoiceEnabled: boolean;
   prepVoiceUrl: string;
+  prepVoiceAssetId: string;
+  prepVoiceFileName: string;
   prepVoicePhraseAr: string;
   defaultSoundMode: RemotePrayerSoundMode;
+  fajrAlarmEnabled: boolean;
+  fajrAlarmUrl: string;
+  fajrAlarmAssetId: string;
+  fajrAlarmLabel: string;
+  fajrAlarmFileName: string;
+  prayerReminders: PrayerRemindersMap;
   announcementEnabled: boolean;
   announcementAr: string;
   announcementEn: string;

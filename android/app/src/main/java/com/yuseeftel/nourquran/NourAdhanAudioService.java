@@ -22,14 +22,20 @@ import androidx.annotation.Nullable;
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.ServiceCompat;
 
+import java.io.File;
+
 public class NourAdhanAudioService extends Service implements SensorEventListener {
     public static final String CHANNEL_ID = "nour_adhan_overlay_alarm";
+    public static final String CHANNEL_ID_PREP = "nour_prayer_prep_custom";
     public static final int NOTIFICATION_ID = 995;
+    public static final int NOTIFICATION_ID_PREP = 994;
 
     public static final String ACTION_START = "com.yuseeftel.nourquran.ADHAN_OVERLAY_START";
     public static final String ACTION_STOP = "com.yuseeftel.nourquran.ADHAN_OVERLAY_STOP";
     public static final String ACTION_TOGGLE_MUTE = "com.yuseeftel.nourquran.ADHAN_OVERLAY_TOGGLE_MUTE";
     public static final String EXTRA_SOUND_KEY = "extra_sound_key";
+    public static final String EXTRA_CUSTOM_SLOT_KEY = "extra_custom_slot_key";
+    public static final String EXTRA_IS_PREP_REMINDER = "extra_is_prep_reminder";
 
     private static volatile boolean currentMuted = false;
 
@@ -39,6 +45,7 @@ public class NourAdhanAudioService extends Service implements SensorEventListene
     private Sensor accelerometer;
     private boolean flipListenerRegistered = false;
     private boolean flipEnabled = true;
+    private boolean activeIsPrepReminder = false;
     private long startedAtMs = 0L;
     private boolean sawNotFaceDown = false;
     private int faceDownSamples = 0;
@@ -113,38 +120,44 @@ public class NourAdhanAudioService extends Service implements SensorEventListene
         String city = intent != null ? intent.getStringExtra(NourAdhanOverlayActivity.EXTRA_CITY) : null;
         String dua = intent != null ? intent.getStringExtra(NourAdhanOverlayActivity.EXTRA_DUA) : null;
         String soundKey = intent != null ? intent.getStringExtra(EXTRA_SOUND_KEY) : "athan_makkah";
+        String customSlotKey = intent != null ? intent.getStringExtra(EXTRA_CUSTOM_SLOT_KEY) : "";
+        boolean isPrepReminder = intent != null && intent.getBooleanExtra(EXTRA_IS_PREP_REMINDER, false);
         flipEnabled = intent == null || intent.getBooleanExtra(NourAdhanOverlayActivity.EXTRA_FLIP_ENABLED, true);
+        activeIsPrepReminder = isPrepReminder;
 
         if (title == null || title.isEmpty()) {
-            title = "حان الآن موعد الصلاة";
+            title = isPrepReminder ? "تجهزوا للصلاة يا عباد الله" : "حان الآن موعد الصلاة";
         }
         if (city == null || city.isEmpty()) {
             city = "نور — مواقيت الصلاة";
         }
 
-        Notification notif = buildAlarmNotification(title, timeStr, city, dua, flipEnabled);
+        int notifId = isPrepReminder ? NOTIFICATION_ID_PREP : NOTIFICATION_ID;
+        Notification notif = isPrepReminder
+            ? buildPrepReminderNotification(title, timeStr, city, dua)
+            : buildAlarmNotification(title, timeStr, city, dua, flipEnabled);
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 ServiceCompat.startForeground(
                     this,
-                    NOTIFICATION_ID,
+                    notifId,
                     notif,
                     ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
                 );
             } else {
-                startForeground(NOTIFICATION_ID, notif);
+                startForeground(notifId, notif);
             }
         } catch (Exception e) {
             try {
-                startForeground(NOTIFICATION_ID, notif);
+                startForeground(notifId, notif);
             } catch (Exception ignored) {
                 // Ignore if OS denies foreground transition
             }
         }
 
         acquireWakeLock();
-        startAdhanPlayback(soundKey);
-        if (flipEnabled) {
+        startAdhanPlayback(soundKey, customSlotKey, isPrepReminder);
+        if (flipEnabled && !isPrepReminder) {
             startFlipMonitor();
         } else {
             stopFlipMonitor();
@@ -168,6 +181,19 @@ public class NourAdhanAudioService extends Service implements SensorEventListene
             ch.enableVibration(true);
             ch.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
             nm.createNotificationChannel(ch);
+        }
+        NotificationChannel existingPrep = nm.getNotificationChannel(CHANNEL_ID_PREP);
+        if (existingPrep == null) {
+            NotificationChannel prepCh = new NotificationChannel(
+                CHANNEL_ID_PREP,
+                "تذكير الاستعداد المخصص للصلاة",
+                NotificationManager.IMPORTANCE_HIGH
+            );
+            prepCh.setDescription("تشغيل الصوت المخصص لكل صلاة قبل موعدها بدون إنترنت");
+            prepCh.setSound(null, null);
+            prepCh.enableVibration(true);
+            prepCh.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+            nm.createNotificationChannel(prepCh);
         }
     }
 
@@ -221,25 +247,93 @@ public class NourAdhanAudioService extends Service implements SensorEventListene
             .build();
     }
 
-    private void startAdhanPlayback(String soundKey) {
+    private Notification buildPrepReminderNotification(
+        String title,
+        String timeStr,
+        String city,
+        String dua
+    ) {
+        Intent openIntent = new Intent(this, MainActivity.class);
+        openIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        PendingIntent contentPending = PendingIntent.getActivity(
+            this,
+            9941,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+        );
+
+        Intent stopIntent = new Intent(this, NourAdhanAudioService.class);
+        stopIntent.setAction(ACTION_STOP);
+        PendingIntent stopPending = PendingIntent.getService(
+            this,
+            9942,
+            stopIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+        );
+
+        String sub = timeStr != null && !timeStr.isEmpty() ? timeStr + " · " + city : city;
+        String bigBody = dua != null && !dua.isEmpty() ? sub + "\n" + dua : sub;
+
+        return new NotificationCompat.Builder(this, CHANNEL_ID_PREP)
+            .setSmallIcon(R.drawable.ic_stat_nour)
+            .setColor(0xFF276866)
+            .setContentTitle(title)
+            .setContentText(sub)
+            .setStyle(new NotificationCompat.BigTextStyle().bigText(bigBody))
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setOngoing(false)
+            .setAutoCancel(true)
+            .setSilent(true)
+            .setContentIntent(contentPending)
+            .addAction(android.R.drawable.ic_lock_silent_mode, "إيقاف الصوت", stopPending)
+            .build();
+    }
+
+    private void startAdhanPlayback(String soundKey, String customSlotKey, boolean isPrepReminder) {
         releasePlayer();
-        if ("silent".equals(soundKey) || "chime".equals(soundKey)) {
+        if (!isPrepReminder && ("silent".equals(soundKey) || "chime".equals(soundKey))) {
             return;
         }
-        int resId = ("athan_madinah".equals(soundKey) || "athan_fajr".equals(soundKey))
-            ? R.raw.azan_madinah
-            : R.raw.azan_makkah;
+
+        AudioAttributes audioAttrs = new AudioAttributes.Builder()
+            .setUsage(isPrepReminder ? AudioAttributes.USAGE_NOTIFICATION_EVENT : AudioAttributes.USAGE_ALARM)
+            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+            .build();
+
+        File customFile = NourNativePlugin.getCustomPrayerAudioFile(this, customSlotKey);
+        if (customFile != null && customFile.exists() && customFile.length() > 0L) {
+            try {
+                MediaPlayer mp = new MediaPlayer();
+                mp.setAudioAttributes(audioAttrs);
+                mp.setDataSource(customFile.getAbsolutePath());
+                mp.prepare();
+                mediaPlayer = mp;
+                applyMuteVolume();
+                mp.setOnCompletionListener(player -> stopPlaybackOnly());
+                mp.setOnErrorListener((player, what, extra) -> {
+                    stopPlaybackOnly();
+                    return true;
+                });
+                mp.start();
+                return;
+            } catch (Exception ignored) {
+                releasePlayer();
+            }
+        }
+
+        int resId = isPrepReminder
+            ? R.raw.prep_prayer
+            : (("athan_madinah".equals(soundKey) || "athan_fajr".equals(soundKey))
+                ? R.raw.azan_madinah
+                : R.raw.azan_makkah);
         try {
-            MediaPlayer mp = MediaPlayer.create(
-                this,
-                resId,
-                new AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_ALARM)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                    .build(),
-                0
-            );
-            if (mp == null) return;
+            MediaPlayer mp = MediaPlayer.create(this, resId, audioAttrs, 0);
+            if (mp == null) {
+                stopPlaybackOnly();
+                return;
+            }
             mediaPlayer = mp;
             applyMuteVolume();
             mp.setOnCompletionListener(player -> stopPlaybackOnly());
@@ -250,6 +344,7 @@ public class NourAdhanAudioService extends Service implements SensorEventListene
             mp.start();
         } catch (Exception ignored) {
             releasePlayer();
+            stopPlaybackOnly();
         }
     }
 
@@ -268,7 +363,11 @@ public class NourAdhanAudioService extends Service implements SensorEventListene
         releasePlayer();
         stopFlipMonitor();
         releaseWakeLock();
-        stopForeground(STOP_FOREGROUND_REMOVE);
+        if (activeIsPrepReminder) {
+            stopForeground(STOP_FOREGROUND_DETACH);
+        } else {
+            stopForeground(STOP_FOREGROUND_REMOVE);
+        }
         stopSelf();
     }
 

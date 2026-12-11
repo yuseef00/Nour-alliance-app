@@ -95,7 +95,7 @@ function formatBytes(bytes: number, lang: Language): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-export const LibraryView: React.FC<LibraryViewProps> = ({
+export const LibraryView: React.FC<LibraryViewProps> = React.memo(({
   lang,
   chapters,
   activeTrack,
@@ -1249,4 +1249,4 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
       )}
     </div>
   );
-};
+});

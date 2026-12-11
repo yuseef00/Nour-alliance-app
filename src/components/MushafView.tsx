@@ -163,7 +163,7 @@ function getResponsiveMushafFontSize(): number {
   return 28;
 }
 
-export const MushafView: React.FC<MushafViewProps> = ({
+export const MushafView: React.FC<MushafViewProps> = React.memo(({
   lang,
   theme = 'light',
   chapters,
@@ -2007,4 +2007,4 @@ export const MushafView: React.FC<MushafViewProps> = ({
       />
     </div>
   );
-};
+});

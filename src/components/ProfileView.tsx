@@ -140,7 +140,7 @@ interface ProfileViewProps {
   onOpenSupportAssistant?: () => void;
 }
 
-export const ProfileView: React.FC<ProfileViewProps> = ({
+export const ProfileView: React.FC<ProfileViewProps> = React.memo(({
   lang,
   theme,
   profile,
@@ -2109,4 +2109,4 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       )}
     </div>
   );
-};
+});

@@ -85,6 +85,7 @@ interface ListenViewProps {
   onRetryAudio?: () => void;
   onClearInitialReciter?: () => void;
   onClearInitialSubTab?: () => void;
+  isActive?: boolean;
 }
 
 const FEATURED_KEYWORDS = [
@@ -137,7 +138,7 @@ function extractRiwayaName(moshafName: string): string {
   return moshafName.split('-')[0].trim();
 }
 
-export const ListenView: React.FC<ListenViewProps> = ({
+export const ListenView: React.FC<ListenViewProps> = React.memo(({
   uid,
   lang,
   chapters,
@@ -161,6 +162,7 @@ export const ListenView: React.FC<ListenViewProps> = ({
   onRetryAudio,
   onClearInitialReciter,
   onClearInitialSubTab,
+  isActive = true,
 }) => {
   const copy = t(lang);
   const [subTab, setSubTab] = useState<'reciters' | 'radios'>(initialSubTab || 'reciters');
@@ -290,11 +292,11 @@ export const ListenView: React.FC<ListenViewProps> = ({
   // Dynamic Document Metadata on Reciter Profile
   const selectedMoshaf = selectedReciter?.moshaf[selectedMoshafIdx] || selectedReciter?.moshaf[0] || null;
   useEffect(() => {
-    if (enteredProfile && selectedReciter && selectedMoshaf) {
+    if (isActive && enteredProfile && selectedReciter && selectedMoshaf) {
       applyReciterDocumentMeta(selectedReciter.name, selectedMoshaf.name, lang);
       return () => applyRouteDocumentMeta('/recitations', false, false);
     }
-  }, [enteredProfile, selectedReciter, selectedMoshaf, lang]);
+  }, [isActive, enteredProfile, selectedReciter, selectedMoshaf, lang]);
 
   const matchedQdcId = useMemo(() => {
     if (!selectedReciter) return null;
@@ -1873,4 +1875,4 @@ export const ListenView: React.FC<ListenViewProps> = ({
       )}
     </div>
   );
-};
+});

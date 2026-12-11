@@ -91,43 +91,41 @@
   font-variation-settings: 'FILL' 1, 'wght' 500, 'GRAD' 0, 'opsz' 24;
 }
 
-/* Crystal Frosted Surfaces ("بلور") — translucent glass elevation & calm clarity */
+/* Crystal Frosted Surfaces ("بلور") — high-clarity frosted surface without heavy scroll-layer blur */
 .crystal-card {
-  background: rgba(255, 255, 255, 0.85);
-  backdrop-filter: blur(20px) saturate(140%);
-  -webkit-backdrop-filter: blur(20px) saturate(140%);
+  background: rgba(255, 255, 255, 0.93);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.94),
-    0 20px 50px -16px rgba(108, 21, 48, 0.12);
+    inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    0 14px 36px -16px rgba(108, 21, 48, 0.11);
 }
 
 .dark .crystal-card {
-  background: rgba(28, 27, 28, 0.86);
+  background: rgba(28, 27, 28, 0.94);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.08),
-    0 20px 50px -16px rgba(0, 0, 0, 0.56);
+    0 16px 38px -16px rgba(0, 0, 0, 0.54);
 }
 
 .crystal-dock {
   background:
     radial-gradient(circle at 90% 10%, rgba(174, 238, 235, 0.18) 0%, transparent 45%),
-    linear-gradient(135deg, rgba(108, 21, 48, 0.96), rgba(66, 12, 29, 0.98));
-  backdrop-filter: blur(24px) saturate(155%);
-  -webkit-backdrop-filter: blur(24px) saturate(155%);
+    linear-gradient(135deg, rgba(108, 21, 48, 0.97), rgba(66, 12, 29, 0.99));
+  backdrop-filter: blur(12px) saturate(130%);
+  -webkit-backdrop-filter: blur(12px) saturate(130%);
   box-shadow:
     inset 0 1px 0 rgba(255, 178, 191, 0.24),
     inset 0 0 0 1px rgba(255, 255, 255, 0.16),
-    0 20px 44px -14px rgba(108, 21, 48, 0.48);
+    0 16px 36px -14px rgba(108, 21, 48, 0.45);
 }
 
 .crystal-nav {
-  background: rgba(255, 255, 255, 0.88);
-  backdrop-filter: blur(22px) saturate(150%);
-  -webkit-backdrop-filter: blur(22px) saturate(150%);
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(12px) saturate(130%);
+  -webkit-backdrop-filter: blur(12px) saturate(130%);
 }
 
 .dark .crystal-nav {
-  background: rgba(28, 27, 28, 0.9);
+  background: rgba(28, 27, 28, 0.95);
 }
 
 .hero-emerald-surface {
@@ -549,37 +547,10 @@ input[type="range"].crystal-range::-moz-range-thumb {
   }
 }
 
-/* Fast card & section entrance (preserving Mushaf touch-flip leaf & print sheets) */
-main article:not(.mushaf-frame):not(.mushaf-enter-from-left):not(.mushaf-enter-from-right):not(.nour-a4-sheet),
-main section:not(.mushaf-frame):not(.mushaf-enter-from-left):not(.mushaf-enter-from-right):not(.nour-a4-sheet) {
-  animation: fastFadeUp var(--noor-dur-enter) var(--noor-ease-fast) both;
-  will-change: transform, opacity;
-}
-
-/* Light stagger capped at 3 elements (0ms - 40ms) */
-main article:not(.mushaf-frame):not(.nour-a4-sheet):nth-of-type(1),
-main section:not(.mushaf-frame):not(.nour-a4-sheet):nth-of-type(1) {
-  animation-delay: 0ms;
-}
-
-main article:not(.mushaf-frame):not(.nour-a4-sheet):nth-of-type(2),
-main section:not(.mushaf-frame):not(.nour-a4-sheet):nth-of-type(2) {
-  animation-delay: 20ms;
-}
-
-main article:not(.mushaf-frame):not(.nour-a4-sheet):nth-of-type(3),
-main section:not(.mushaf-frame):not(.nour-a4-sheet):nth-of-type(3) {
-  animation-delay: 40ms;
-}
-
-main article:not(.mushaf-frame):not(.nour-a4-sheet):nth-of-type(n+4),
-main section:not(.mushaf-frame):not(.nour-a4-sheet):nth-of-type(n+4) {
-  animation-delay: 0ms;
-}
-
-/* Fast tab panel switch (100ms) */
+/* Fast tab panel switch (95ms GPU-only) */
+.tab-panel-active,
 [role='tabpanel'].is-active {
-  animation: fastTabSwitch var(--noor-dur-tab) var(--noor-ease-fast) both;
+  animation: fastTabSwitch 95ms var(--noor-ease-fast) both;
 }
 
 /* Instant tactile touch feedback for buttons, tabs, and nav links (85ms) */
@@ -597,7 +568,7 @@ nav button {
 button:not(:disabled):active,
 nav a:active,
 nav button:not(:disabled):active {
-  transform: scale(0.96);
+  transform: scale(0.97);
 }
 
 /* Fast bottom navigation rise & gentle floating Nour Assistant orb */

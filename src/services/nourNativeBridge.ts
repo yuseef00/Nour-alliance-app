@@ -61,6 +61,8 @@ export interface NativeAdhanOverlayAlarmItem {
   city: string;
   dua: string;
   soundKey: string;
+  customSlotKey?: string;
+  isPrepReminder?: boolean;
 }
 
 interface NourNativePluginInterface {
@@ -80,9 +82,16 @@ interface NourNativePluginInterface {
     city: string;
     dua: string;
     soundKey: string;
+    customSlotKey?: string;
     flipEnabled: boolean;
   }): Promise<void>;
   stopAdhanOverlay(): Promise<void>;
+  savePrayerAudioFile(options: {
+    slotKey: string;
+    base64Data?: string;
+    downloadUrl?: string;
+  }): Promise<{ saved?: boolean; path?: string }>;
+  clearPrayerAudioFile(options: { slotKey: string }): Promise<{ cleared?: boolean }>;
   syncMediaPlayback(options: {
     active: boolean;
     playing: boolean;
@@ -394,6 +403,7 @@ export async function testNativeAdhanOverlay(options: {
   city: string;
   dua: string;
   soundKey: string;
+  customSlotKey?: string;
   flipEnabled: boolean;
 }): Promise<boolean> {
   if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'android') return false;
@@ -411,6 +421,29 @@ export async function stopNativeAdhanOverlay(): Promise<void> {
     await NourNative.stopAdhanOverlay();
   } catch {
     // ignore stop overlay warnings
+  }
+}
+
+export async function saveNativePrayerAudioFile(options: {
+  slotKey: string;
+  base64Data?: string;
+  downloadUrl?: string;
+}): Promise<boolean> {
+  if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'android') return false;
+  try {
+    const res = await NourNative.savePrayerAudioFile(options);
+    return Boolean(res?.saved);
+  } catch {
+    return false;
+  }
+}
+
+export async function clearNativePrayerAudioFile(slotKey: string): Promise<void> {
+  if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'android') return;
+  try {
+    await NourNative.clearPrayerAudioFile({ slotKey });
+  } catch {
+    // ignore native file cleanup errors
   }
 }
 

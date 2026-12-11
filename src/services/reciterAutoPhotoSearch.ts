@@ -4,7 +4,15 @@ import { getCurrentFirebaseIdToken, sanitizeReciterPhotoUrl } from './firebase';
 
 const FALLBACK_PRODUCTION_API = 'https://nouralqran.vercel.app';
 
-export type ReciterCandidateSource = 'google' | 'wikidata' | 'arwiki' | 'enwiki' | 'commons';
+export type ReciterCandidateSource =
+  | 'claude'
+  | 'cloudflare'
+  | 'google'
+  | 'assabile'
+  | 'wikidata'
+  | 'arwiki'
+  | 'enwiki'
+  | 'commons';
 
 export interface AutoReciterCandidate {
   url: string;
@@ -26,11 +34,16 @@ export interface AutoSearchProgress {
   processed: number;
   total: number;
   foundCount: number;
-  phase: 'batch' | 'google' | 'search';
+  phase: 'batch' | 'claude' | 'cloudflare' | 'google' | 'search';
 }
 
 export interface GoogleBackendStatus {
   googleConfigured: boolean;
+  claudeConfigured?: boolean;
+  cloudflareConfigured?: boolean;
+  aiWebSearchConfigured?: boolean;
+  activeEngine?: 'claude' | 'cloudflare' | 'google' | 'directory';
+  googleErrorCode?: 'auth' | 'quota' | 'upstream';
   warning?: string;
 }
 
@@ -448,6 +461,11 @@ async function searchWikimediaCommonsCandidates(
 
 interface GooglePhotoSearchApiResponse {
   googleConfigured?: boolean;
+  claudeConfigured?: boolean;
+  cloudflareConfigured?: boolean;
+  aiWebSearchConfigured?: boolean;
+  activeEngine?: 'claude' | 'cloudflare' | 'google' | 'directory';
+  googleErrorCode?: 'auth' | 'quota' | 'upstream';
   warning?: string;
   error?: string;
   results?: Array<{
@@ -470,6 +488,11 @@ async function callGooglePhotoSearchApi(
 ): Promise<{
   ok: boolean;
   googleConfigured: boolean;
+  claudeConfigured: boolean;
+  cloudflareConfigured: boolean;
+  aiWebSearchConfigured: boolean;
+  activeEngine: 'claude' | 'cloudflare' | 'google' | 'directory';
+  googleErrorCode?: 'auth' | 'quota' | 'upstream';
   warning?: string;
   resultsById: Map<number, AutoReciterCandidate[]>;
 }> {
@@ -510,6 +533,10 @@ async function callGooglePhotoSearchApi(
       return {
         ok: false,
         googleConfigured: false,
+        claudeConfigured: false,
+        cloudflareConfigured: false,
+        aiWebSearchConfigured: false,
+        activeEngine: 'directory',
         warning: payload?.error || `HTTP ${res.status}`,
         resultsById,
       };
@@ -521,7 +548,10 @@ async function callGooglePhotoSearchApi(
       for (const cand of entry.candidates || []) {
         if (!cand?.url || !isAcceptableCandidateImageUrl(cand.url)) continue;
         const src: ReciterCandidateSource =
+          cand.source === 'claude' ||
+          cand.source === 'cloudflare' ||
           cand.source === 'google' ||
+          cand.source === 'assabile' ||
           cand.source === 'wikidata' ||
           cand.source === 'arwiki' ||
           cand.source === 'enwiki' ||
@@ -529,12 +559,18 @@ async function callGooglePhotoSearchApi(
             ? cand.source
             : 'google';
         const rawScore = typeof cand.score === 'number' && Number.isFinite(cand.score) ? cand.score : 75;
+        const sourceBoost =
+          src === 'claude' || src === 'google'
+            ? 25
+            : src === 'cloudflare' || src === 'assabile'
+            ? 22
+            : 10;
         validCands.push({
           url: cand.url,
-          title: (cand.title || '').trim() || 'Google Search',
+          title: (cand.title || '').trim() || 'Reciter Portrait',
           description: (cand.description || '').trim(),
           source: src,
-          score: src === 'google' ? rawScore + 25 : rawScore + 10,
+          score: rawScore + sourceBoost,
           sourcePageUrl:
             typeof cand.sourcePageUrl === 'string' && cand.sourcePageUrl.startsWith('https://')
               ? cand.sourcePageUrl
@@ -546,19 +582,44 @@ async function callGooglePhotoSearchApi(
       }
     }
 
+    const claudeReady = Boolean(payload.claudeConfigured);
+    const cfReady = Boolean(payload.cloudflareConfigured);
+    const googleReady = Boolean(payload.googleConfigured);
+    const aiReady = Boolean(payload.aiWebSearchConfigured ?? (claudeReady || cfReady || googleReady));
+    const activeEngine: 'claude' | 'cloudflare' | 'google' | 'directory' =
+      payload.activeEngine ||
+      (claudeReady ? 'claude' : cfReady ? 'cloudflare' : googleReady ? 'google' : 'directory');
+
     return {
       ok: true,
-      googleConfigured: Boolean(payload.googleConfigured),
+      googleConfigured: googleReady,
+      claudeConfigured: claudeReady,
+      cloudflareConfigured: cfReady,
+      aiWebSearchConfigured: aiReady,
+      activeEngine,
+      googleErrorCode: payload.googleErrorCode,
       warning: payload.warning,
       resultsById,
     };
   } catch (err) {
     if ((err as Error)?.name === 'AbortError') {
-      return { ok: false, googleConfigured: false, resultsById };
+      return {
+        ok: false,
+        googleConfigured: false,
+        claudeConfigured: false,
+        cloudflareConfigured: false,
+        aiWebSearchConfigured: false,
+        activeEngine: 'directory',
+        resultsById,
+      };
     }
     return {
       ok: false,
       googleConfigured: false,
+      claudeConfigured: false,
+      cloudflareConfigured: false,
+      aiWebSearchConfigured: false,
+      activeEngine: 'directory',
       warning: err instanceof Error ? err.message : 'Network error',
       resultsById,
     };
@@ -615,6 +676,11 @@ export async function searchCandidatesForSingleReciter(
         candidates: merged.slice(0, 6),
         backendStatus: {
           googleConfigured: googleRes.googleConfigured,
+          claudeConfigured: googleRes.claudeConfigured,
+          cloudflareConfigured: googleRes.cloudflareConfigured,
+          aiWebSearchConfigured: googleRes.aiWebSearchConfigured,
+          activeEngine: googleRes.activeEngine,
+          googleErrorCode: googleRes.googleErrorCode,
           warning: googleRes.warning,
         },
       };
@@ -642,6 +708,11 @@ export async function searchCandidatesForSingleReciter(
       candidates: dedupeCandidates(fallback).slice(0, 6),
       backendStatus: {
         googleConfigured: googleRes.googleConfigured,
+        claudeConfigured: googleRes.claudeConfigured,
+        cloudflareConfigured: googleRes.cloudflareConfigured,
+        aiWebSearchConfigured: googleRes.aiWebSearchConfigured,
+        activeEngine: googleRes.activeEngine,
+        googleErrorCode: googleRes.googleErrorCode,
         warning: googleRes.warning,
       },
     };
@@ -667,6 +738,11 @@ export async function searchCandidatesForSingleReciter(
     candidates: merged.slice(0, 6),
     backendStatus: {
       googleConfigured: googleRes.googleConfigured,
+      claudeConfigured: googleRes.claudeConfigured,
+      cloudflareConfigured: googleRes.cloudflareConfigured,
+      aiWebSearchConfigured: googleRes.aiWebSearchConfigured,
+      activeEngine: googleRes.activeEngine,
+      googleErrorCode: googleRes.googleErrorCode,
       warning: googleRes.warning,
     },
   };
@@ -781,18 +857,19 @@ export async function autoSearchMissingReciterPhotos(
     }
   }
 
-  // Phase 2: Google Search + Wikidata + Islamic Audio Portals for all remaining reciters
+  // Phase 2: Claude AI / Cloudflare Workers AI / Google Search + Assabile Verified Directory + Wikidata
   if (runDeepSearch && !signal?.aborted) {
     const remaining = reciters.filter((r) => !matchesById.has(r.id));
-    const GOOGLE_CHUNK = 3;
+    const SERVER_CHUNK = 5;
     let backendNotified = false;
-    let googleAvailable = true;
+    let backendReachable = true;
+    let activeEngine: 'claude' | 'cloudflare' | 'google' | 'directory' = 'directory';
 
-    for (let idx = 0; idx < remaining.length; idx += GOOGLE_CHUNK) {
+    for (let idx = 0; idx < remaining.length; idx += SERVER_CHUNK) {
       if (signal?.aborted) break;
-      const chunk = remaining.slice(idx, idx + GOOGLE_CHUNK);
+      const chunk = remaining.slice(idx, idx + SERVER_CHUNK);
 
-      if (googleAvailable) {
+      if (backendReachable) {
         const apiRes = await callGooglePhotoSearchApi(
           'batch',
           chunk.map((r) => ({
@@ -803,14 +880,22 @@ export async function autoSearchMissingReciterPhotos(
           signal
         );
 
+        activeEngine = apiRes.activeEngine;
+
         if (!backendNotified) {
           backendNotified = true;
           onBackendStatus?.({
             googleConfigured: apiRes.ok && apiRes.googleConfigured,
+            claudeConfigured: apiRes.ok && apiRes.claudeConfigured,
+            cloudflareConfigured: apiRes.ok && apiRes.cloudflareConfigured,
+            aiWebSearchConfigured: apiRes.ok && apiRes.aiWebSearchConfigured,
+            activeEngine: apiRes.activeEngine,
+            googleErrorCode: apiRes.googleErrorCode,
             warning: apiRes.warning,
           });
           if (!apiRes.ok) {
-            googleAvailable = false;
+            // Only disable server batch calls when HTTP/network fails; keep running for Assabile + Wikidata!
+            backendReachable = false;
           }
         }
 
@@ -828,7 +913,7 @@ export async function autoSearchMissingReciterPhotos(
         }
       }
 
-      // Wikipedia/Commons fallback only for entries still unmatched after Google Search chunk
+      // Wikipedia/Commons fallback for entries still unmatched after server directory/AI chunk
       const stillMissing = chunk.filter((r) => !matchesById.has(r.id));
       if (stillMissing.length > 0 && !signal?.aborted) {
         await Promise.all(
@@ -861,11 +946,18 @@ export async function autoSearchMissingReciterPhotos(
         processed: Math.min(total, deepProgress),
         total,
         foundCount: matchesById.size,
-        phase: googleAvailable ? 'google' : 'search',
+        phase:
+          activeEngine === 'claude'
+            ? 'claude'
+            : activeEngine === 'cloudflare'
+            ? 'cloudflare'
+            : activeEngine === 'google'
+            ? 'google'
+            : 'search',
       });
 
-      if (idx + GOOGLE_CHUNK < remaining.length) {
-        await delay(220, signal);
+      if (idx + SERVER_CHUNK < remaining.length) {
+        await delay(180, signal);
       }
     }
   }
