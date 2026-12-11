@@ -15,7 +15,10 @@ service cloud.firestore {
     }
 
     function isRootAdmin() {
-      return isVerified() && request.auth.token.email == 'ywsfkrt300@gmail.com';
+      return isVerified()
+        && 'email' in request.auth.token
+        && request.auth.token.email is string
+        && request.auth.token.email.lower() == 'ywsfkrt300@gmail.com';
     }
 
     function isAdmin() {

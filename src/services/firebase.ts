@@ -3197,10 +3197,10 @@ export const DEFAULT_PRAYER_REMOTE_CONFIG: PrayerRemoteConfig = {
 };
 
 function sanitizeRemoteVoiceUrl(rawUrl: string): string {
-  const trimmed = rawUrl.trim();
+  const trimmed = String(rawUrl || '').trim();
   if (!trimmed) return '';
   if (/^https:\/\/[^\s]+$/i.test(trimmed)) {
-    return trimmed.slice(0, 1000);
+    return trimmed.replace(/^https:\/\//i, 'https://').slice(0, 1000);
   }
   return '';
 }
@@ -3208,6 +3208,37 @@ function sanitizeRemoteVoiceUrl(rawUrl: string): string {
 function sanitizeSafeAssetId(rawId: unknown): string {
   const cleaned = String(rawId || '').trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128);
   return cleaned;
+}
+
+async function ensureFreshVerifiedAuthToken(): Promise<User> {
+  const user = auth.currentUser;
+  if (!user) {
+    throw new Error('Verified admin authentication required');
+  }
+  try {
+    await user.reload();
+  } catch {
+    // Best effort reload; continue to force token refresh
+  }
+  let emailVerifiedClaim = false;
+  try {
+    const tokenResult = await user.getIdTokenResult(true);
+    emailVerifiedClaim = tokenResult?.claims?.email_verified === true;
+  } catch {
+    try {
+      await user.getIdToken(true);
+      const fallbackResult = await user.getIdTokenResult();
+      emailVerifiedClaim = fallbackResult?.claims?.email_verified === true;
+    } catch {
+      emailVerifiedClaim = Boolean(user.emailVerified);
+    }
+  }
+  if (!user.emailVerified || !emailVerifiedClaim) {
+    throw new Error(
+      'لم تتحدّث حالة توثيق الحساب في الجلسة الحالية بعد. يرجى تسجيل الخروج ثم تسجيل الدخول مجدداً بحساب المشرف.'
+    );
+  }
+  return user;
 }
 
 function normalizeSlotReminder(rawSlot: unknown): PrayerSlotReminderConfig {
@@ -3392,15 +3423,13 @@ export function subscribeToPrayerRemoteConfig(cb: (config: PrayerRemoteConfig) =
 }
 
 export async function updatePrayerRemoteConfig(config: PrayerRemoteConfig): Promise<PrayerRemoteConfig> {
-  if (!auth.currentUser || !auth.currentUser.emailVerified) {
-    throw new Error('Verified admin authentication required');
-  }
-  const trimmedVoiceUrl = (config.prepVoiceUrl || '').trim();
+  const currentUser = await ensureFreshVerifiedAuthToken();
+  const trimmedVoiceUrl = String(config.prepVoiceUrl || '').trim();
   const safeVoiceUrl = sanitizeRemoteVoiceUrl(trimmedVoiceUrl);
   if (trimmedVoiceUrl && !safeVoiceUrl) {
     throw new Error('Voice URL must start with https://');
   }
-  const trimmedFajrUrl = (config.fajrAlarmUrl || '').trim();
+  const trimmedFajrUrl = String(config.fajrAlarmUrl || '').trim();
   const safeFajrUrl = sanitizeRemoteVoiceUrl(trimmedFajrUrl);
   if (trimmedFajrUrl && !safeFajrUrl) {
     throw new Error('Fajr alarm URL must start with https://');
@@ -3408,20 +3437,20 @@ export async function updatePrayerRemoteConfig(config: PrayerRemoteConfig): Prom
 
   const cleanReminders = normalizePrayerReminders(config.prayerReminders);
   for (const key of PRAYER_REMINDER_SLOT_KEYS) {
-    const rawSlotUrl = (config.prayerReminders?.[key]?.audioUrl || '').trim();
+    const rawSlotUrl = String(config.prayerReminders?.[key]?.audioUrl || '').trim();
     if (rawSlotUrl && !cleanReminders[key].audioUrl) {
       throw new Error(`Reminder URL for ${key} must start with https://`);
     }
   }
 
-  const nextRevision = Math.max(1, Math.min(1000000, Math.round(Number(config.configRevision) || 1) + 1));
-  const cleanFirst = Math.max(5, Math.min(120, Math.round(Number(config.prepMinutesFirst) || 30)));
-  const cleanSecond = Math.max(1, Math.min(60, Math.round(Number(config.prepMinutesSecond) || 19)));
+  const nextRevision = Math.trunc(Math.max(1, Math.min(1000000, Math.round(Number(config.configRevision) || 1) + 1)));
+  const cleanFirst = Math.trunc(Math.max(5, Math.min(120, Math.round(Number(config.prepMinutesFirst) || 30))));
+  const cleanSecond = Math.trunc(Math.max(1, Math.min(60, Math.round(Number(config.prepMinutesSecond) || 19))));
   const cleanSoundMode: RemotePrayerSoundMode = VALID_REMOTE_SOUND_MODES.has(config.defaultSoundMode)
     ? config.defaultSoundMode
     : 'athan_makkah';
   const cleanPhrase =
-    config.prepVoicePhraseAr.trim().slice(0, 160) || DEFAULT_PRAYER_REMOTE_CONFIG.prepVoicePhraseAr;
+    String(config.prepVoicePhraseAr || '').trim().slice(0, 160) || DEFAULT_PRAYER_REMOTE_CONFIG.prepVoicePhraseAr;
   const cleanPrepAssetId = sanitizeSafeAssetId(config.prepVoiceAssetId);
   const cleanPrepFileName = String(config.prepVoiceFileName || '').trim().slice(0, 120);
   const cleanFajrAssetId = sanitizeSafeAssetId(config.fajrAlarmAssetId);
@@ -3429,6 +3458,10 @@ export async function updatePrayerRemoteConfig(config: PrayerRemoteConfig): Prom
   const cleanFajrLabel =
     String(config.fajrAlarmLabel || DEFAULT_PRAYER_REMOTE_CONFIG.fajrAlarmLabel).trim().slice(0, 80) ||
     DEFAULT_PRAYER_REMOTE_CONFIG.fajrAlarmLabel;
+  const cleanAnnouncementAr = String(config.announcementAr || '').trim().slice(0, 500);
+  const cleanAnnouncementEn = String(config.announcementEn || '').trim().slice(0, 500);
+  const cleanDuaAr = String(config.customPrePrayerDuaAr || '').trim().slice(0, 300);
+  const cleanDuaEn = String(config.customPrePrayerDuaEn || '').trim().slice(0, 300);
 
   const path = 'appConfig/prayerConfig';
   const payload = {
@@ -3450,12 +3483,12 @@ export async function updatePrayerRemoteConfig(config: PrayerRemoteConfig): Prom
     fajrAlarmFileName: cleanFajrFileName,
     prayerReminders: cleanReminders,
     announcementEnabled: Boolean(config.announcementEnabled),
-    announcementAr: config.announcementAr.trim().slice(0, 500),
-    announcementEn: config.announcementEn.trim().slice(0, 500),
-    customPrePrayerDuaAr: config.customPrePrayerDuaAr.trim().slice(0, 300),
-    customPrePrayerDuaEn: config.customPrePrayerDuaEn.trim().slice(0, 300),
+    announcementAr: cleanAnnouncementAr,
+    announcementEn: cleanAnnouncementEn,
+    customPrePrayerDuaAr: cleanDuaAr,
+    customPrePrayerDuaEn: cleanDuaEn,
     configRevision: nextRevision,
-    updatedBy: auth.currentUser.uid,
+    updatedBy: currentUser.uid,
     updatedAt: serverTimestamp(),
   };
 
@@ -3476,11 +3509,25 @@ export async function updatePrayerRemoteConfig(config: PrayerRemoteConfig): Prom
       fajrAlarmLabel: cleanFajrLabel,
       fajrAlarmFileName: cleanFajrFileName,
       prayerReminders: cleanReminders,
+      announcementAr: cleanAnnouncementAr,
+      announcementEn: cleanAnnouncementEn,
+      customPrePrayerDuaAr: cleanDuaAr,
+      customPrePrayerDuaEn: cleanDuaEn,
       configRevision: nextRevision,
-      updatedBy: auth.currentUser.uid,
+      updatedBy: currentUser.uid,
       updatedAt: new Date().toISOString(),
     };
   } catch (error) {
+    console.error('prayerConfig write failed shape:', {
+      keys: Object.keys(payload),
+      prepMinutesFirst: payload.prepMinutesFirst,
+      prepMinutesSecond: payload.prepMinutesSecond,
+      configRevision: payload.configRevision,
+      defaultSoundMode: payload.defaultSoundMode,
+      prepVoiceAssetId: payload.prepVoiceAssetId,
+      fajrAlarmAssetId: payload.fajrAlarmAssetId,
+      reminderKeys: Object.keys(payload.prayerReminders),
+    });
     handleFirestoreError(error, OperationType.WRITE, path);
   }
 }
@@ -3499,9 +3546,7 @@ export async function uploadPrayerAudioAsset(
   mimeType: string;
   fileSizeBytes: number;
 }> {
-  if (!auth.currentUser || !auth.currentUser.emailVerified) {
-    throw new Error('Verified admin authentication required');
-  }
+  const currentUser = await ensureFreshVerifiedAuthToken();
   if (!file || file.size <= 0) {
     throw new Error('Empty audio file selected');
   }
@@ -3539,7 +3584,7 @@ export async function uploadPrayerAudioAsset(
       fileSizeBytes: allBytes.byteLength,
       totalChunks,
       inlineBase64: useInline ? uint8ToBase64(allBytes) : '',
-      uploadedBy: auth.currentUser.uid,
+      uploadedBy: currentUser.uid,
       createdAt: serverTimestamp(),
     });
   } catch (error) {
@@ -3558,7 +3603,7 @@ export async function uploadPrayerAudioAsset(
           chunkId,
           chunkIndex,
           dataBase64: uint8ToBase64(chunkBytes),
-          uploadedBy: auth.currentUser.uid,
+          uploadedBy: currentUser.uid,
           createdAt: serverTimestamp(),
         });
         onProgress?.(Math.min(99, Math.round(((chunkIndex + 1) / totalChunks) * 100)));
