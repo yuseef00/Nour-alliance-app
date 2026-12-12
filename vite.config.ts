@@ -255,14 +255,14 @@ export default defineConfig(() => {
       {
         name: 'nour-seo-prerender-and-routing',
         configureServer(server) {
-          server.middlewares.use(createSeoMiddleware(path.resolve(__dirname, 'public'), false));
+          server.middlewares.use(createSeoMiddleware(path.resolve(import.meta.dirname, 'public'), false));
         },
         configurePreviewServer(server) {
-          server.middlewares.use(createSeoMiddleware(path.resolve(__dirname, 'dist'), true));
+          server.middlewares.use(createSeoMiddleware(path.resolve(import.meta.dirname, 'dist'), true));
         },
         closeBundle(error?: Error): void {
           if (error) return;
-          const distDir = path.resolve(__dirname, 'dist');
+          const distDir = path.resolve(import.meta.dirname, 'dist');
           const indexHtmlPath = path.join(distDir, 'index.html');
           if (!fs.existsSync(indexHtmlPath)) return;
 
@@ -284,8 +284,8 @@ export default defineConfig(() => {
           if (error) {
             return;
           }
-          const distDir = path.resolve(__dirname, 'dist');
-          const srcAssets = path.resolve(__dirname, 'src/assets');
+          const distDir = path.resolve(import.meta.dirname, 'dist');
+          const srcAssets = path.resolve(import.meta.dirname, 'src/assets');
           const distAssets = path.resolve(distDir, 'src/assets');
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
@@ -295,7 +295,7 @@ export default defineConfig(() => {
     ],
     resolve: {
       alias: {
-        '@': path.resolve(__dirname, '.'),
+        '@': path.resolve(import.meta.dirname, '.'),
       },
     },
     build: {

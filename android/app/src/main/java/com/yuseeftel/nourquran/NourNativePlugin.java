@@ -840,7 +840,12 @@ public class NourNativePlugin extends Plugin implements SensorEventListener {
 
                 byte[] audioBytes = null;
                 if (base64Data != null && !base64Data.isEmpty()) {
-                    audioBytes = Base64.decode(base64Data, Base64.DEFAULT);
+                    String cleanBase64 = base64Data;
+                    int commaIdx = cleanBase64.indexOf(',');
+                    if (cleanBase64.startsWith("data:") && commaIdx >= 0 && commaIdx + 1 < cleanBase64.length()) {
+                        cleanBase64 = cleanBase64.substring(commaIdx + 1);
+                    }
+                    audioBytes = Base64.decode(cleanBase64, Base64.DEFAULT);
                 } else if (downloadUrl != null && downloadUrl.startsWith("https://")) {
                     HttpURLConnection conn = (HttpURLConnection) new URL(downloadUrl).openConnection();
                     conn.setConnectTimeout(15000);
@@ -859,8 +864,8 @@ public class NourNativePlugin extends Plugin implements SensorEventListener {
                         int total = 0;
                         while ((read = is.read(buf)) != -1) {
                             total += read;
-                            if (total > 8 * 1024 * 1024) {
-                                call.reject("Audio file exceeds 8MB offline limit");
+                            if (total > 15 * 1024 * 1024) {
+                                call.reject("Audio file exceeds 15MB offline limit");
                                 conn.disconnect();
                                 return;
                             }

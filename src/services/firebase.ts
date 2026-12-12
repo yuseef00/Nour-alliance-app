@@ -1487,10 +1487,11 @@ export function sanitizeAppearanceUrl(rawUrl: string): string {
     return trimmed.slice(0, 2048);
   }
   if (/^https:\/\/[^\s]+$/i.test(trimmed)) {
-    return trimmed.slice(0, 2048);
+    return trimmed.replace(/^https:\/\//i, 'https://').slice(0, 2048);
   }
-  if (/^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/i.test(trimmed)) {
-    return trimmed.slice(0, 400000);
+  const dataMatch = trimmed.match(/^data:image\/(png|jpeg|jpg|webp);base64,([A-Za-z0-9+/=]+)$/i);
+  if (dataMatch) {
+    return `data:image/${dataMatch[1].toLowerCase()};base64,${dataMatch[2]}`.slice(0, 400000);
   }
   return '';
 }
@@ -1541,21 +1542,23 @@ export function subscribeToAppAppearance(cb: (appearance: AppAppearance) => void
 }
 
 export async function updateAppAppearance(appearance: AppAppearance): Promise<void> {
-  if (!auth.currentUser || !auth.currentUser.emailVerified) {
-    throw new Error('Verified admin authentication required');
-  }
+  const currentUser = await ensureFreshVerifiedAuthToken();
   const path = 'appConfig/appearance';
   const safeUrl = appearance.backgroundType === 'none' ? '' : sanitizeAppearanceUrl(appearance.backgroundUrl);
   if (appearance.backgroundType !== 'none' && !safeUrl) {
     throw new Error('Invalid image URL or unsupported file format');
   }
+  const rawOpacity = Number(appearance.backgroundOpacity);
+  const rawBlur = Number(appearance.backgroundBlur);
+  const cleanOpacity = Math.min(0.9, Math.max(0.05, Number.isFinite(rawOpacity) ? rawOpacity : 0.26));
+  const cleanBlur = Math.trunc(Math.min(24, Math.max(0, Math.round(Number.isFinite(rawBlur) ? rawBlur : 0))));
   const payload = {
     backgroundType: appearance.backgroundType,
     backgroundUrl: safeUrl,
-    backgroundOpacity: Math.min(0.9, Math.max(0.05, Number(appearance.backgroundOpacity))),
-    backgroundBlur: Math.min(24, Math.max(0, Math.round(Number(appearance.backgroundBlur)))),
+    backgroundOpacity: cleanOpacity,
+    backgroundBlur: cleanBlur,
     appLogoScale: normalizeAppLogoScale(appearance.appLogoScale),
-    updatedBy: auth.currentUser.uid,
+    updatedBy: currentUser.uid,
     updatedAt: serverTimestamp(),
   };
   try {
@@ -1613,10 +1616,11 @@ export function sanitizeIconUrl(rawUrl: string): string {
     return trimmed.slice(0, 2048);
   }
   if (/^https:\/\/[^\s]+$/i.test(trimmed)) {
-    return trimmed.slice(0, 2048);
+    return trimmed.replace(/^https:\/\//i, 'https://').slice(0, 2048);
   }
-  if (/^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/i.test(trimmed)) {
-    return trimmed.slice(0, 400000);
+  const dataMatch = trimmed.match(/^data:image\/(png|jpeg|jpg|webp);base64,([A-Za-z0-9+/=]+)$/i);
+  if (dataMatch) {
+    return `data:image/${dataMatch[1].toLowerCase()};base64,${dataMatch[2]}`.slice(0, 400000);
   }
   return '';
 }
@@ -1752,12 +1756,10 @@ export function subscribeToNavIcons(cb: (icons: NavIconsConfig) => void): () => 
 }
 
 export async function updateNavIcons(icons: NavIconsConfig): Promise<void> {
-  if (!auth.currentUser || !auth.currentUser.emailVerified) {
-    throw new Error('Verified admin authentication required');
-  }
+  const currentUser = await ensureFreshVerifiedAuthToken();
   const path = 'appConfig/navIcons';
   const payload: Record<string, unknown> = {
-    updatedBy: auth.currentUser.uid,
+    updatedBy: currentUser.uid,
     updatedAt: serverTimestamp(),
   };
   for (const key of BUILTIN_APP_ICON_KEYS) {
@@ -1869,9 +1871,7 @@ export async function upsertCustomIcon(input: {
   labelEn: string;
   iconUrl: string;
 }): Promise<CustomIconRecord> {
-  if (!auth.currentUser || !auth.currentUser.emailVerified) {
-    throw new Error('Verified admin authentication required');
-  }
+  const currentUser = await ensureFreshVerifiedAuthToken();
   const cleanTarget = input.targetKey.trim().replace(/[^a-zA-Z0-9_.:-]/g, '').slice(0, 80);
   if (!cleanTarget) {
     throw new Error('Invalid target key (use letters, numbers, -, _, :, .)');
@@ -1898,7 +1898,7 @@ export async function upsertCustomIcon(input: {
         labelAr: cleanAr,
         labelEn: cleanEn,
         iconUrl: safeIconUrl,
-        updatedBy: auth.currentUser.uid,
+        updatedBy: currentUser.uid,
         updatedAt: serverTimestamp(),
       });
     } else {
@@ -1908,7 +1908,7 @@ export async function upsertCustomIcon(input: {
         labelAr: cleanAr,
         labelEn: cleanEn,
         iconUrl: safeIconUrl,
-        updatedBy: auth.currentUser.uid,
+        updatedBy: currentUser.uid,
         updatedAt: serverTimestamp(),
       });
     }
@@ -1918,7 +1918,7 @@ export async function upsertCustomIcon(input: {
       labelAr: cleanAr,
       labelEn: cleanEn,
       iconUrl: safeIconUrl,
-      updatedBy: auth.currentUser.uid,
+      updatedBy: currentUser.uid,
       updatedAt: new Date().toISOString(),
     };
   } catch (error) {
@@ -1927,9 +1927,7 @@ export async function upsertCustomIcon(input: {
 }
 
 export async function deleteCustomIcon(iconId: string): Promise<void> {
-  if (!auth.currentUser || !auth.currentUser.emailVerified) {
-    throw new Error('Verified admin authentication required');
-  }
+  await ensureFreshVerifiedAuthToken();
   assertValidId(iconId);
   const path = `customIcons/${iconId}`;
   try {
@@ -1956,7 +1954,7 @@ export function sanitizeAppUpdateUrl(rawUrl: string): string {
   const trimmed = rawUrl.trim();
   if (!trimmed) return '';
   if (/^https:\/\/[^\s]+$/i.test(trimmed)) {
-    return trimmed.slice(0, 1000);
+    return trimmed.replace(/^https:\/\//i, 'https://').slice(0, 1000);
   }
   return '';
 }
@@ -2015,9 +2013,7 @@ export function subscribeToAppUpdate(cb: (config: AppUpdateConfig) => void): () 
 }
 
 export async function updateAppUpdateConfig(config: AppUpdateConfig): Promise<void> {
-  if (!auth.currentUser || !auth.currentUser.emailVerified) {
-    throw new Error('Verified admin authentication required');
-  }
+  const currentUser = await ensureFreshVerifiedAuthToken();
   const trimmedUrl = config.updateUrl.trim();
   const safeUrl = sanitizeAppUpdateUrl(trimmedUrl);
   if (trimmedUrl && !safeUrl) {
@@ -2025,9 +2021,12 @@ export async function updateAppUpdateConfig(config: AppUpdateConfig): Promise<vo
   }
   const minVer = config.minVersion.trim().slice(0, 32) || CURRENT_APP_VERSION;
   const latestVer = config.latestVersion.trim().slice(0, 32) || minVer;
-  const minBuild = Math.max(
-    1,
-    Math.min(1000000, Math.round(Number(config.minBuildNumber) || CURRENT_BUILD_NUMBER))
+  const minBuildRaw = Number(config.minBuildNumber);
+  const minBuild = Math.trunc(
+    Math.max(
+      1,
+      Math.min(1000000, Math.round(Number.isFinite(minBuildRaw) ? minBuildRaw : CURRENT_BUILD_NUMBER))
+    )
   );
   const path = 'appConfig/appUpdate';
   const payload = {
@@ -2041,7 +2040,7 @@ export async function updateAppUpdateConfig(config: AppUpdateConfig): Promise<vo
     messageAr: (config.messageAr.trim() || DEFAULT_APP_UPDATE_CONFIG.messageAr).slice(0, 1000),
     messageEn: (config.messageEn.trim() || DEFAULT_APP_UPDATE_CONFIG.messageEn).slice(0, 1000),
     updateUrl: safeUrl,
-    updatedBy: auth.currentUser.uid,
+    updatedBy: currentUser.uid,
     updatedAt: serverTimestamp(),
   };
   try {
@@ -2068,12 +2067,19 @@ export const DEFAULT_APP_DOWNLOAD_CONFIG: AppDownloadConfig = {
   notesEn: 'Download the Nour Android app for the complete experience with Adhan alerts and home screen widget.',
 };
 
-export function sanitizeAppDownloadUrl(rawUrl: string): string {
+export function sanitizeAppDownloadHttpsUrl(rawUrl: string): string {
   const trimmed = rawUrl.trim();
   if (!trimmed) return '';
   if (/^https:\/\/[^\s]+$/i.test(trimmed)) {
-    return trimmed.slice(0, 1000);
+    return trimmed.replace(/^https:\/\//i, 'https://').slice(0, 1000);
   }
+  return '';
+}
+
+export function sanitizeAppDownloadUrl(rawUrl: string): string {
+  const httpsUrl = sanitizeAppDownloadHttpsUrl(rawUrl);
+  if (httpsUrl) return httpsUrl;
+  const trimmed = rawUrl.trim();
   if (/^\/(?!\/)[^\s]+$/.test(trimmed)) {
     return trimmed.slice(0, 1000);
   }
@@ -2171,12 +2177,10 @@ export function subscribeToAppDownload(cb: (config: AppDownloadConfig) => void):
 }
 
 export async function updateAppDownloadConfig(config: AppDownloadConfig): Promise<void> {
-  if (!auth.currentUser || !auth.currentUser.emailVerified) {
-    throw new Error('Verified admin authentication required');
-  }
+  const currentUser = await ensureFreshVerifiedAuthToken();
   const sourceType: AppDownloadSourceType = config.sourceType === 'file' ? 'file' : 'link';
   const trimmedUrl = config.downloadUrl.trim();
-  const safeUrl = sanitizeAppDownloadUrl(trimmedUrl);
+  const safeUrl = sanitizeAppDownloadHttpsUrl(trimmedUrl);
   if (sourceType === 'link' && config.enabled && !safeUrl) {
     throw new Error('Download URL must start with https://');
   }
@@ -2190,6 +2194,8 @@ export async function updateAppDownloadConfig(config: AppDownloadConfig): Promis
   if (sourceType === 'file' && config.enabled && (!safePackageId || config.totalChunks <= 0)) {
     throw new Error('Please upload an APK file first');
   }
+  const rawSize = Number(config.fileSizeBytes);
+  const rawChunks = Number(config.totalChunks);
   const path = 'appConfig/appDownload';
   const payload = {
     enabled: Boolean(config.enabled),
@@ -2197,12 +2203,12 @@ export async function updateAppDownloadConfig(config: AppDownloadConfig): Promis
     downloadUrl: safeUrl,
     packageId: safePackageId,
     fileName: (config.fileName.trim() || 'Nour-Quran.apk').slice(0, 120),
-    fileSizeBytes: Math.max(0, Math.min(MAX_APK_FILE_BYTES, Math.round(Number(config.fileSizeBytes) || 0))),
-    totalChunks: Math.max(0, Math.min(MAX_APK_CHUNKS, Math.round(Number(config.totalChunks) || 0))),
+    fileSizeBytes: Math.trunc(Math.max(0, Math.min(MAX_APK_FILE_BYTES, Math.round(Number.isFinite(rawSize) ? rawSize : 0)))),
+    totalChunks: Math.trunc(Math.max(0, Math.min(MAX_APK_CHUNKS, Math.round(Number.isFinite(rawChunks) ? rawChunks : 0)))),
     versionLabel: (config.versionLabel.trim() || CURRENT_APP_VERSION).slice(0, 32),
     notesAr: config.notesAr.trim().slice(0, 500),
     notesEn: config.notesEn.trim().slice(0, 500),
-    updatedBy: auth.currentUser.uid,
+    updatedBy: currentUser.uid,
     updatedAt: serverTimestamp(),
   };
   try {
@@ -2216,9 +2222,7 @@ export async function deleteApkPackageFromFirestore(
   packageId: string,
   knownTotalChunks?: number
 ): Promise<void> {
-  if (!auth.currentUser || !auth.currentUser.emailVerified) {
-    throw new Error('Verified admin authentication required');
-  }
+  await ensureFreshVerifiedAuthToken();
   const cleanId = packageId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128);
   if (!cleanId) return;
   assertValidId(cleanId);
@@ -2264,9 +2268,7 @@ export async function uploadApkFileToFirestore(
   fileSizeBytes: number;
   totalChunks: number;
 }> {
-  if (!auth.currentUser || !auth.currentUser.emailVerified) {
-    throw new Error('Verified admin authentication required');
-  }
+  const currentUser = await ensureFreshVerifiedAuthToken();
   if (!file || file.size <= 0) {
     throw new Error('Empty file selected');
   }
@@ -2299,7 +2301,7 @@ export async function uploadApkFileToFirestore(
       chunkSizeBytes: APK_CHUNK_SIZE_BYTES,
       totalChunks,
       versionLabel: safeVersion,
-      uploadedBy: auth.currentUser.uid,
+      uploadedBy: currentUser.uid,
       createdAt: serverTimestamp(),
     });
   } catch (error) {
@@ -2325,7 +2327,7 @@ export async function uploadApkFileToFirestore(
             chunkId,
             chunkIndex,
             dataBase64,
-            uploadedBy: auth.currentUser!.uid,
+            uploadedBy: currentUser.uid,
             createdAt: serverTimestamp(),
           });
           completed += 1;
@@ -2449,7 +2451,7 @@ export async function downloadAppFromConfig(
 
 export async function checkIsAdmin(user: User | null): Promise<boolean> {
   if (!user || !user.emailVerified) return false;
-  if (user.email === ROOT_ADMIN_EMAIL) return true;
+  if ((user.email || '').trim().toLowerCase() === ROOT_ADMIN_EMAIL.toLowerCase()) return true;
   try {
     assertValidId(user.uid);
     const snap = await getDoc(doc(db, 'admins', user.uid));
@@ -2576,11 +2578,9 @@ export async function fetchAdminAnalytics(): Promise<{
   totalRegisteredUsers: number;
   canViewUsersCount: boolean;
 }> {
-  if (!auth.currentUser || !auth.currentUser.emailVerified) {
-    throw new Error('Admin verification required');
-  }
+  const currentUser = await ensureFreshVerifiedAuthToken();
   const visitsPath = 'visits';
-  const isRoot = auth.currentUser.email === ROOT_ADMIN_EMAIL;
+  const isRoot = (currentUser.email || '').trim().toLowerCase() === ROOT_ADMIN_EMAIL.toLowerCase();
   try {
     const visitsSnap = await getDocs(
       query(collection(db, 'visits'), orderBy('createdAt', 'desc'), limit(500))
@@ -2632,9 +2632,7 @@ export async function fetchAdminAnalytics(): Promise<{
 }
 
 export async function deleteVisitRecord(visitId: string): Promise<void> {
-  if (!auth.currentUser || !auth.currentUser.emailVerified) {
-    throw new Error('Admin verification required');
-  }
+  await ensureFreshVerifiedAuthToken();
   assertValidId(visitId);
   const path = `visits/${visitId}`;
   try {
@@ -2645,9 +2643,7 @@ export async function deleteVisitRecord(visitId: string): Promise<void> {
 }
 
 export async function fetchAdminUsersList(): Promise<RegisteredUserSummary[]> {
-  if (!auth.currentUser || !auth.currentUser.emailVerified) {
-    throw new Error('Admin verification required');
-  }
+  await ensureFreshVerifiedAuthToken();
   const path = 'users';
   try {
     const snap = await getDocs(query(collection(db, 'users'), limit(300)));
@@ -2675,9 +2671,7 @@ export async function fetchAdminUsersList(): Promise<RegisteredUserSummary[]> {
 }
 
 export async function fetchAdminRoles(): Promise<AdminRoleRecord[]> {
-  if (!auth.currentUser || !auth.currentUser.emailVerified) {
-    throw new Error('Admin verification required');
-  }
+  await ensureFreshVerifiedAuthToken();
   const path = 'admins';
   try {
     const snap = await getDocs(collection(db, 'admins'));
@@ -2698,9 +2692,7 @@ export async function fetchAdminRoles(): Promise<AdminRoleRecord[]> {
 }
 
 export async function addAdminRole(uid: string, email: string): Promise<void> {
-  if (!auth.currentUser || !auth.currentUser.emailVerified) {
-    throw new Error('Verified root admin authentication required');
-  }
+  const currentUser = await ensureFreshVerifiedAuthToken();
   const cleanUid = uid.trim();
   const cleanEmail = email.trim().toLowerCase();
   assertValidId(cleanUid);
@@ -2712,7 +2704,7 @@ export async function addAdminRole(uid: string, email: string): Promise<void> {
     await setDoc(doc(db, 'admins', cleanUid), {
       uid: cleanUid,
       email: cleanEmail,
-      addedBy: auth.currentUser.uid,
+      addedBy: currentUser.uid,
       createdAt: serverTimestamp(),
     });
   } catch (error) {
@@ -2721,9 +2713,7 @@ export async function addAdminRole(uid: string, email: string): Promise<void> {
 }
 
 export async function removeAdminRole(uid: string): Promise<void> {
-  if (!auth.currentUser || !auth.currentUser.emailVerified) {
-    throw new Error('Verified root admin authentication required');
-  }
+  await ensureFreshVerifiedAuthToken();
   assertValidId(uid);
   const path = `admins/${uid}`;
   try {
@@ -2737,10 +2727,12 @@ export function sanitizeReciterPhotoUrl(rawUrl: string): string {
   const trimmed = rawUrl.trim();
   if (!trimmed || trimmed.length < 8) return '';
   if (/^https:\/\/[^\s]+$/i.test(trimmed)) {
-    return trimmed.slice(0, 1000);
+    return trimmed.replace(/^https:\/\//i, 'https://').slice(0, 1000);
   }
-  if (/^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/i.test(trimmed)) {
-    if (trimmed.length <= 180000) return trimmed;
+  const dataMatch = trimmed.match(/^data:image\/(jpeg|jpg|png|webp);base64,([A-Za-z0-9+/=]+)$/i);
+  if (dataMatch) {
+    const normalized = `data:image/${dataMatch[1].toLowerCase()};base64,${dataMatch[2]}`;
+    if (normalized.length <= 180000) return normalized;
     return '';
   }
   return '';
@@ -2783,9 +2775,7 @@ export function subscribeToReciterPortraits(
 }
 
 export async function upsertReciterPortrait(reciterId: number, rawPhotoUrl: string): Promise<string> {
-  if (!auth.currentUser || !auth.currentUser.emailVerified) {
-    throw new Error('Verified admin authentication required');
-  }
+  const currentUser = await ensureFreshVerifiedAuthToken();
   const cleanId = Math.round(Number(reciterId));
   if (!Number.isInteger(cleanId) || cleanId < 1 || cleanId > 100000) {
     throw new Error('Invalid reciter ID');
@@ -2803,14 +2793,14 @@ export async function upsertReciterPortrait(reciterId: number, rawPhotoUrl: stri
     if (snap.exists()) {
       await updateDoc(ref, {
         photoUrl: safeUrl,
-        updatedBy: auth.currentUser.uid,
+        updatedBy: currentUser.uid,
         updatedAt: serverTimestamp(),
       });
     } else {
       await setDoc(ref, {
         reciterId: cleanId,
         photoUrl: safeUrl,
-        updatedBy: auth.currentUser.uid,
+        updatedBy: currentUser.uid,
         updatedAt: serverTimestamp(),
       });
     }
@@ -2821,9 +2811,7 @@ export async function upsertReciterPortrait(reciterId: number, rawPhotoUrl: stri
 }
 
 export async function deleteReciterPortrait(reciterId: number): Promise<void> {
-  if (!auth.currentUser || !auth.currentUser.emailVerified) {
-    throw new Error('Verified admin authentication required');
-  }
+  await ensureFreshVerifiedAuthToken();
   const cleanId = Math.round(Number(reciterId));
   const docId = String(cleanId);
   assertValidId(docId);
@@ -3069,10 +3057,7 @@ export async function sendSupportMessage(input: {
   senderName: string;
   text: string;
 }): Promise<void> {
-  const user = auth.currentUser;
-  if (!user || !user.emailVerified) {
-    throw new Error('Verified authentication is required to send messages.');
-  }
+  const user = await ensureFreshVerifiedAuthToken();
   assertValidId(input.ticketId);
   assertValidId(input.ticketOwnerUid);
   const cleanText = input.text.trim().slice(0, 3000);
@@ -3115,10 +3100,7 @@ export async function updateSupportTicketStatus(
   ticketId: string,
   status: SupportTicketStatus
 ): Promise<void> {
-  const user = auth.currentUser;
-  if (!user || !user.emailVerified) {
-    throw new Error('Verified admin authentication required.');
-  }
+  const user = await ensureFreshVerifiedAuthToken();
   assertValidId(ticketId);
   const path = `supportTickets/${ticketId}`;
   try {
@@ -3235,7 +3217,7 @@ async function ensureFreshVerifiedAuthToken(): Promise<User> {
   }
   if (!user.emailVerified || !emailVerifiedClaim) {
     throw new Error(
-      'لم تتحدّث حالة توثيق الحساب في الجلسة الحالية بعد. يرجى تسجيل الخروج ثم تسجيل الدخول مجدداً بحساب المشرف.'
+      'لم تتحدّث حالة توثيق الحساب في الجلسة الحالية بعد. يرجى تسجيل الخروج ثم تسجيل الدخول مجدداً.'
     );
   }
   return user;
@@ -3935,9 +3917,7 @@ export function subscribeToAiConfig(cb: (config: AiConfig) => void): () => void 
 }
 
 export async function updateAiConfig(config: AiConfig): Promise<AiConfig> {
-  if (!auth.currentUser || !auth.currentUser.emailVerified) {
-    throw new Error('Verified admin authentication required');
-  }
+  const currentUser = await ensureFreshVerifiedAuthToken();
   const cleanDirectivesAr = config.directivesAr.trim().slice(0, 2500);
   const cleanDirectivesEn = config.directivesEn.trim().slice(0, 2500);
   const cleanCommands = sanitizeQuickCommands(config.quickCommands);
@@ -3952,7 +3932,7 @@ export async function updateAiConfig(config: AiConfig): Promise<AiConfig> {
     quickCommands: cleanCommands,
     fontFamily: cleanFontFamily,
     fontScale: cleanFontScale,
-    updatedBy: auth.currentUser.uid,
+    updatedBy: currentUser.uid,
     updatedAt: serverTimestamp(),
   };
 
@@ -3965,7 +3945,7 @@ export async function updateAiConfig(config: AiConfig): Promise<AiConfig> {
       quickCommands: cleanCommands,
       fontFamily: cleanFontFamily,
       fontScale: cleanFontScale,
-      updatedBy: auth.currentUser.uid,
+      updatedBy: currentUser.uid,
       updatedAt: new Date().toISOString(),
     };
   } catch (error) {
@@ -4002,6 +3982,7 @@ export function sanitizeOfficialPlatformUrl(raw: unknown): string {
   if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed) && trimmed.includes('.')) {
     trimmed = `https://${trimmed}`;
   }
+  trimmed = trimmed.replace(/^https:\/\//i, 'https://');
   if (!trimmed.startsWith('https://') || trimmed.length > 500) {
     return '';
   }
@@ -4020,14 +4001,17 @@ export function sanitizeOfficialPlatformIconUrl(raw: unknown): string {
   if (typeof raw !== 'string') return '';
   const trimmed = raw.replace(/[\r\n\t]+/g, '').trim();
   if (!trimmed || trimmed.length > 120000) return '';
-  if (/^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/.test(trimmed)) {
-    return trimmed;
+  const dataMatch = trimmed.match(/^data:image\/(png|jpeg|jpg|webp);base64,([A-Za-z0-9+/=]+)$/i);
+  if (dataMatch) {
+    const normalized = `data:image/${dataMatch[1].toLowerCase()};base64,${dataMatch[2]}`;
+    return normalized.length <= 120000 ? normalized : '';
   }
-  if (trimmed.startsWith('https://')) {
+  const normalizedUrl = trimmed.replace(/^https:\/\//i, 'https://');
+  if (normalizedUrl.startsWith('https://')) {
     try {
-      const parsed = new URL(trimmed);
+      const parsed = new URL(normalizedUrl);
       if (parsed.protocol === 'https:' && parsed.hostname && parsed.hostname.includes('.')) {
-        return trimmed;
+        return normalizedUrl;
       }
     } catch {
       return '';
@@ -4176,9 +4160,7 @@ export function subscribeToOfficialPlatforms(cb: (config: OfficialPlatformsConfi
 export async function updateOfficialPlatformsConfig(
   config: OfficialPlatformsConfig
 ): Promise<OfficialPlatformsConfig> {
-  if (!auth.currentUser || !auth.currentUser.emailVerified) {
-    throw new Error('Verified admin authentication required');
-  }
+  const currentUser = await ensureFreshVerifiedAuthToken();
   const cleanPayload = {
     enabled: Boolean(config.enabled),
     facebookUrl: sanitizeOfficialPlatformUrl(config.facebookUrl),
@@ -4199,7 +4181,7 @@ export async function updateOfficialPlatformsConfig(
     tiktokIconUrl: sanitizeOfficialPlatformIconUrl(config.tiktokIconUrl),
     whatsappIconUrl: sanitizeOfficialPlatformIconUrl(config.whatsappIconUrl),
     chachatIconUrl: sanitizeOfficialPlatformIconUrl(config.chachatIconUrl),
-    updatedBy: auth.currentUser.uid,
+    updatedBy: currentUser.uid,
     updatedAt: serverTimestamp(),
   };
 
@@ -4226,7 +4208,7 @@ export async function updateOfficialPlatformsConfig(
       tiktokIconUrl: cleanPayload.tiktokIconUrl,
       whatsappIconUrl: cleanPayload.whatsappIconUrl,
       chachatIconUrl: cleanPayload.chachatIconUrl,
-      updatedBy: auth.currentUser.uid,
+      updatedBy: currentUser.uid,
       updatedAt: new Date().toISOString(),
     };
   } catch (error) {
@@ -4297,16 +4279,20 @@ export async function publishAppRelease(input: {
   notesAr: string;
   notesEn: string;
 }): Promise<AppReleaseRecord> {
-  if (!auth.currentUser || !auth.currentUser.emailVerified) {
-    throw new Error('Verified admin authentication required');
-  }
+  const currentUser = await ensureFreshVerifiedAuthToken();
   const releaseId = `rel_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
   assertValidId(releaseId);
   const cleanUrl = sanitizeAppDownloadUrl(input.downloadUrl || '');
   const cleanPkgId = (input.packageId || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128);
   const cleanVersion = (input.version.trim() || CURRENT_APP_VERSION).slice(0, 32);
-  const cleanBuild = Math.max(1, Math.min(1000000, Math.round(Number(input.buildNumber) || CURRENT_BUILD_NUMBER)));
-  const cleanSize = Math.max(0, Math.min(MAX_APK_FILE_BYTES, Math.round(Number(input.fileSizeBytes) || 0)));
+  const rawBuild = Number(input.buildNumber);
+  const rawSize = Number(input.fileSizeBytes);
+  const cleanBuild = Math.trunc(
+    Math.max(1, Math.min(1000000, Math.round(Number.isFinite(rawBuild) ? rawBuild : CURRENT_BUILD_NUMBER)))
+  );
+  const cleanSize = Math.trunc(
+    Math.max(0, Math.min(MAX_APK_FILE_BYTES, Math.round(Number.isFinite(rawSize) ? rawSize : 0)))
+  );
 
   const path = `appReleases/${releaseId}`;
   const payload = {
@@ -4323,7 +4309,7 @@ export async function publishAppRelease(input: {
     notesAr: input.notesAr.trim().slice(0, 1000),
     notesEn: input.notesEn.trim().slice(0, 1000),
     status: 'published' as AppReleaseStatus,
-    createdBy: auth.currentUser.uid,
+    createdBy: currentUser.uid,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   };
@@ -4346,9 +4332,7 @@ export async function updateAppReleaseStatus(
   status: AppReleaseStatus,
   rolloutMode?: AppReleaseRolloutMode
 ): Promise<void> {
-  if (!auth.currentUser || !auth.currentUser.emailVerified) {
-    throw new Error('Verified admin authentication required');
-  }
+  await ensureFreshVerifiedAuthToken();
   assertValidId(releaseId);
   const path = `appReleases/${releaseId}`;
   const patch: Record<string, unknown> = {
@@ -4366,9 +4350,7 @@ export async function updateAppReleaseStatus(
 }
 
 export async function deleteAppRelease(releaseId: string): Promise<void> {
-  if (!auth.currentUser || !auth.currentUser.emailVerified) {
-    throw new Error('Verified admin authentication required');
-  }
+  await ensureFreshVerifiedAuthToken();
   assertValidId(releaseId);
   const path = `appReleases/${releaseId}`;
   try {
@@ -4585,9 +4567,7 @@ export async function createSurveyAdmin(input: {
   notifyInApp: boolean;
   questions: SurveyQuestion[];
 }): Promise<SurveyRecord> {
-  if (!auth.currentUser || !auth.currentUser.emailVerified) {
-    throw new Error('Verified admin authentication required');
-  }
+  const currentUser = await ensureFreshVerifiedAuthToken();
   const surveyId = `srv_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
   assertValidId(surveyId);
   const questions = normalizeSurveyQuestions(input.questions);
@@ -4609,7 +4589,7 @@ export async function createSurveyAdmin(input: {
     status: (input.status === 'closed' ? 'closed' : 'active') as SurveyStatus,
     notifyInApp: Boolean(input.notifyInApp),
     questions,
-    createdBy: auth.currentUser.uid,
+    createdBy: currentUser.uid,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   };
@@ -4639,9 +4619,7 @@ export async function updateSurveyAdmin(
     questions: SurveyQuestion[];
   }
 ): Promise<void> {
-  if (!auth.currentUser || !auth.currentUser.emailVerified) {
-    throw new Error('Verified admin authentication required');
-  }
+  await ensureFreshVerifiedAuthToken();
   assertValidId(surveyId);
   const questions = normalizeSurveyQuestions(patch.questions);
   if (questions.length === 0) {
@@ -4669,9 +4647,7 @@ export async function updateSurveyAdmin(
 }
 
 export async function deleteSurveyAdmin(surveyId: string): Promise<void> {
-  if (!auth.currentUser || !auth.currentUser.emailVerified) {
-    throw new Error('Verified admin authentication required');
-  }
+  await ensureFreshVerifiedAuthToken();
   assertValidId(surveyId);
   const path = `surveys/${surveyId}`;
   try {

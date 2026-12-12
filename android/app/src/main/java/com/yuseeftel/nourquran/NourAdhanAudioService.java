@@ -13,6 +13,8 @@ import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
 import android.hardware.SensorManager;
 import android.media.AudioAttributes;
+import android.media.AudioFocusRequest;
+import android.media.AudioManager;
 import android.media.MediaPlayer;
 import android.os.Build;
 import android.os.IBinder;
@@ -40,6 +42,10 @@ public class NourAdhanAudioService extends Service implements SensorEventListene
     private static volatile boolean currentMuted = false;
 
     private MediaPlayer mediaPlayer;
+    private AudioManager audioManager;
+    private AudioFocusRequest activeAudioFocusRequest;
+    private boolean hasAudioFocus = false;
+    private final AudioManager.OnAudioFocusChangeListener focusChangeListener = focusChange -> {};
     private PowerManager.WakeLock wakeLock;
     private SensorManager sensorManager;
     private Sensor accelerometer;
@@ -95,6 +101,7 @@ public class NourAdhanAudioService extends Service implements SensorEventListene
     public void onCreate() {
         super.onCreate();
         ensureChannel();
+        audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
         sensorManager = (SensorManager) getSystemService(Context.SENSOR_SERVICE);
         if (sensorManager != null) {
             accelerometer = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
@@ -293,7 +300,9 @@ public class NourAdhanAudioService extends Service implements SensorEventListene
 
     private void startAdhanPlayback(String soundKey, String customSlotKey, boolean isPrepReminder) {
         releasePlayer();
-        if (!isPrepReminder && ("silent".equals(soundKey) || "chime".equals(soundKey))) {
+        boolean hasCustomSlot = customSlotKey != null && !customSlotKey.isEmpty();
+        if (!isPrepReminder && ("silent".equals(soundKey) || ("chime".equals(soundKey) && !hasCustomSlot))) {
+            stopPlaybackOnly();
             return;
         }
 
@@ -301,6 +310,7 @@ public class NourAdhanAudioService extends Service implements SensorEventListene
             .setUsage(isPrepReminder ? AudioAttributes.USAGE_NOTIFICATION_EVENT : AudioAttributes.USAGE_ALARM)
             .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
             .build();
+        requestTransientAudioFocus(audioAttrs);
 
         File customFile = NourNativePlugin.getCustomPrayerAudioFile(this, customSlotKey);
         if (customFile != null && customFile.exists() && customFile.length() > 0L) {
@@ -408,6 +418,51 @@ public class NourAdhanAudioService extends Service implements SensorEventListene
         }
     }
 
+    private void requestTransientAudioFocus(AudioAttributes audioAttrs) {
+        if (audioManager == null) return;
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                if (activeAudioFocusRequest != null) {
+                    audioManager.abandonAudioFocusRequest(activeAudioFocusRequest);
+                }
+                activeAudioFocusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+                    .setAudioAttributes(audioAttrs)
+                    .setAcceptsDelayedFocusGain(false)
+                    .setWillPauseWhenDucked(true)
+                    .setOnAudioFocusChangeListener(focusChangeListener)
+                    .build();
+                int res = audioManager.requestAudioFocus(activeAudioFocusRequest);
+                hasAudioFocus = (res == AudioManager.AUDIOFOCUS_REQUEST_GRANTED);
+            } else {
+                @SuppressWarnings("deprecation")
+                int res = audioManager.requestAudioFocus(
+                    focusChangeListener,
+                    AudioManager.STREAM_ALARM,
+                    AudioManager.AUDIOFOCUS_GAIN_TRANSIENT
+                );
+                hasAudioFocus = (res == AudioManager.AUDIOFOCUS_REQUEST_GRANTED);
+            }
+        } catch (Exception ignored) {
+            hasAudioFocus = false;
+        }
+    }
+
+    private void abandonTransientAudioFocus() {
+        if (audioManager == null) return;
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && activeAudioFocusRequest != null) {
+                audioManager.abandonAudioFocusRequest(activeAudioFocusRequest);
+                activeAudioFocusRequest = null;
+            } else if (hasAudioFocus) {
+                @SuppressWarnings("deprecation")
+                int ignored = audioManager.abandonAudioFocus(focusChangeListener);
+            }
+        } catch (Exception ignored) {
+            // ignore focus cleanup error
+        }
+        hasAudioFocus = false;
+    }
+
     private void releasePlayer() {
         if (mediaPlayer != null) {
             try {
@@ -424,6 +479,7 @@ public class NourAdhanAudioService extends Service implements SensorEventListene
             }
             mediaPlayer = null;
         }
+        abandonTransientAudioFocus();
     }
 
     private void startFlipMonitor() {

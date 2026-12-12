@@ -24,8 +24,9 @@ function openPrayerSwDb() {
 }
 
 async function readSwState(key) {
+  let db = null;
   try {
-    const db = await openPrayerSwDb();
+    db = await openPrayerSwDb();
     return await new Promise((resolve, reject) => {
       const tx = db.transaction(NOUR_SW_STORE, 'readonly');
       const store = tx.objectStore(NOUR_SW_STORE);
@@ -35,21 +36,39 @@ async function readSwState(key) {
     });
   } catch {
     return null;
+  } finally {
+    if (db) {
+      try {
+        db.close();
+      } catch {
+        // Ignore close errors
+      }
+    }
   }
 }
 
 async function writeSwState(key, value) {
+  let db = null;
   try {
-    const db = await openPrayerSwDb();
+    db = await openPrayerSwDb();
     await new Promise((resolve, reject) => {
       const tx = db.transaction(NOUR_SW_STORE, 'readwrite');
       const store = tx.objectStore(NOUR_SW_STORE);
-      const req = store.put(value, key);
-      req.onsuccess = () => resolve();
-      req.onerror = () => reject(req.error);
+      store.put(value, key);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error);
     });
   } catch {
     // Ignore storage errors inside SW
+  } finally {
+    if (db) {
+      try {
+        db.close();
+      } catch {
+        // Ignore close errors
+      }
+    }
   }
 }
 
@@ -302,8 +321,12 @@ self.addEventListener('periodicsync', (event) => {
   }
 });
 
+self.addEventListener('install', () => {
+  self.skipWaiting();
+});
+
 self.addEventListener('activate', (event) => {
-  event.waitUntil(checkBackgroundPrayersNow());
+  event.waitUntil(self.clients.claim().then(() => checkBackgroundPrayersNow()));
 });
 
 self.addEventListener('notificationclick', (event) => {

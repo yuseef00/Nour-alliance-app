@@ -66,7 +66,7 @@ import {
   updateOfficialPlatformsConfig,
   updatePrayerRemoteConfig,
   upsertCustomIcon,
-  sanitizeAppDownloadUrl,
+  sanitizeAppDownloadHttpsUrl,
   sanitizeIconUrl,
   deleteReciterPortrait,
   deleteVisitRecord,
@@ -703,10 +703,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [supportNotice, setSupportNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [previewSurvey, setPreviewSurvey] = useState<SurveyRecord | null>(null);
 
-  const isRootAdmin = Boolean(user?.emailVerified && user.email === ROOT_ADMIN_EMAIL);
+  const isRootAdmin = Boolean(
+    user?.emailVerified &&
+      (user.email || '').trim().toLowerCase() === ROOT_ADMIN_EMAIL.toLowerCase()
+  );
 
   useEffect(() => {
     setDraftAppearance(currentAppearance);
+    setCustomUrlInput(
+      currentAppearance.backgroundType === 'custom_url' ? currentAppearance.backgroundUrl : ''
+    );
   }, [currentAppearance]);
 
   useEffect(() => {
@@ -1273,6 +1279,55 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }
   };
 
+  const handleToggleArchiveRelease = async (rel: AppReleaseRecord) => {
+    setSavingRelease(true);
+    setUpdateNotice(null);
+    const nextStatus = rel.status === 'archived' ? 'published' : 'archived';
+    try {
+      await updateAppReleaseStatus(rel.releaseId, nextStatus);
+      setUpdateNotice({
+        type: 'ok',
+        text:
+          nextStatus === 'archived'
+            ? lang === 'ar'
+              ? `تمت أرشفة النسخة v${rel.version}.`
+              : `Archived release v${rel.version}.`
+            : lang === 'ar'
+            ? `تمت استعادة النسخة v${rel.version} من الأرشيف.`
+            : `Restored release v${rel.version}.`,
+      });
+    } catch (err) {
+      setUpdateNotice({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Failed to update release status',
+      });
+    } finally {
+      setSavingRelease(false);
+    }
+  };
+
+  const handleDeleteAppReleaseItem = async (rel: AppReleaseRecord) => {
+    setSavingRelease(true);
+    setUpdateNotice(null);
+    try {
+      await deleteAppRelease(rel.releaseId);
+      setUpdateNotice({
+        type: 'ok',
+        text:
+          lang === 'ar'
+            ? `تم حذف سجل النسخة v${rel.version}.`
+            : `Deleted release record v${rel.version}.`,
+      });
+    } catch (err) {
+      setUpdateNotice({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Failed to delete release record',
+      });
+    } finally {
+      setSavingRelease(false);
+    }
+  };
+
   const handleSavePrayerConfig = async (
     target: PrayerRemoteConfig = draftPrayerCfg,
     customSuccessMsg?: string
@@ -1485,7 +1540,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   ) => {
     setAppDownloadNotice(null);
     const trimmedUrl = target.downloadUrl.trim();
-    if (trimmedUrl && !sanitizeAppDownloadUrl(trimmedUrl)) {
+    if (trimmedUrl && !sanitizeAppDownloadHttpsUrl(trimmedUrl)) {
       setAppDownloadNotice({
         type: 'err',
         text:
@@ -1495,7 +1550,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       });
       return;
     }
-    if (target.enabled && target.sourceType === 'link' && !sanitizeAppDownloadUrl(trimmedUrl)) {
+    if (target.enabled && target.sourceType === 'link' && !sanitizeAppDownloadHttpsUrl(trimmedUrl)) {
       setAppDownloadNotice({
         type: 'err',
         text:
@@ -2022,7 +2077,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   // Filtered Visits for Analytics Tab
   const todayStr = new Date().toISOString().slice(0, 10);
-  const sevenDaysAgoMs = Date.now() - 7 * 86400000;
+  const sevenDaysAgoMs = useMemo(
+    () => Date.parse(`${todayStr}T00:00:00.000Z`) - 6 * 86400000,
+    [todayStr]
+  );
 
   const filteredVisits = useMemo(() => {
     return visits.filter((v) => {
@@ -2133,9 +2191,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   }, [visits]);
 
   const dailySeries = useMemo(() => {
+    const baseUtcMs = Date.parse(`${todayStr}T12:00:00.000Z`);
     const days: { date: string; label: string; count: number }[] = [];
     for (let i = 6; i >= 0; i--) {
-      const d = new Date(Date.now() - i * 86400000);
+      const d = new Date(baseUtcMs - i * 86400000);
       const iso = d.toISOString().slice(0, 10);
       days.push({
         date: iso,
@@ -2144,7 +2203,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       });
     }
     return days;
-  }, [filteredVisits, lang]);
+  }, [filteredVisits, lang, todayStr]);
 
   const maxDailyCount = Math.max(1, ...dailySeries.map((d) => d.count));
   const totalCountriesCount = useMemo(
@@ -3022,7 +3081,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
                 {filteredUsers.map((u) => {
                   const alreadyAdmin =
-                    u.email === ROOT_ADMIN_EMAIL || adminRoles.some((a) => a.uid === u.uid);
+                    (u.email || '').trim().toLowerCase() === ROOT_ADMIN_EMAIL.toLowerCase() ||
+                    adminRoles.some((a) => a.uid === u.uid);
                   return (
                     <div
                       key={u.uid}
@@ -6032,13 +6092,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           </button>
                           <button
                             type="button"
-                            onClick={() =>
-                              void updateAppReleaseStatus(
-                                rel.releaseId,
-                                rel.status === 'archived' ? 'published' : 'archived'
-                              )
-                            }
-                            className="px-3 py-1.5 rounded-full bg-white dark:bg-[#141314] border border-[#DBC0C3]/65 dark:border-white/15 text-[11px] font-semibold text-[#1C1B1C] dark:text-[#E6E1E2] inline-flex items-center gap-1 hover:border-[#6C1530]/40"
+                            disabled={savingRelease}
+                            onClick={() => void handleToggleArchiveRelease(rel)}
+                            className="px-3 py-1.5 rounded-full bg-white dark:bg-[#141314] border border-[#DBC0C3]/65 dark:border-white/15 text-[11px] font-semibold text-[#1C1B1C] dark:text-[#E6E1E2] inline-flex items-center gap-1 hover:border-[#6C1530]/40 disabled:opacity-60"
                           >
                             <span className="material-symbols-outlined text-[14px]" aria-hidden="true">inventory_2</span>
                             <span>
@@ -6053,9 +6109,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           </button>
                           <button
                             type="button"
-                            onClick={() => void deleteAppRelease(rel.releaseId)}
+                            disabled={savingRelease}
+                            onClick={() => void handleDeleteAppReleaseItem(rel)}
                             aria-label="Delete release"
-                            className="w-8 h-8 rounded-full bg-[#FFDAD6] dark:bg-[#93000A]/45 text-[#93000A] dark:text-[#FFB4AB] hover:opacity-90 flex items-center justify-center"
+                            className="w-8 h-8 rounded-full bg-[#FFDAD6] dark:bg-[#93000A]/45 text-[#93000A] dark:text-[#FFB4AB] hover:opacity-90 flex items-center justify-center disabled:opacity-60"
                           >
                             <span className="material-symbols-outlined text-[15px]" aria-hidden="true">delete</span>
                           </button>

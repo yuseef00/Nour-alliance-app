@@ -9,8 +9,22 @@ if (typeof window !== 'undefined' && !Capacitor.isNativePlatform()) {
       .getRegistrations()
       .then((registrations) => {
         registrations.forEach((registration) => {
-          void registration.unregister();
+          const scriptUrl =
+            registration.active?.scriptURL ||
+            registration.installing?.scriptURL ||
+            registration.waiting?.scriptURL ||
+            '';
+          if (!scriptUrl.endsWith('/sw-prayer.js')) {
+            void registration.unregister();
+          }
         });
+      })
+      .catch(() => {});
+
+    navigator.serviceWorker
+      .register('/sw-prayer.js', { scope: '/' })
+      .then((registration) => {
+        void registration.update().catch(() => {});
       })
       .catch(() => {});
   }
