@@ -121,7 +121,7 @@ service cloud.firestore {
         && data.backgroundOpacity is number && data.backgroundOpacity >= 0.05 && data.backgroundOpacity <= 0.9
         && data.backgroundBlur is int && data.backgroundBlur >= 0 && data.backgroundBlur <= 24
         && (!data.keys().hasAny(['appLogoScale']) || data.appLogoScale in ['xs', 'sm', 'md', 'lg', 'xl', '2xl'])
-        && data.updatedBy is string && data.updatedBy == request.auth.uid && isValidId(data.updatedBy)
+        && data.updatedBy is string && isValidId(data.updatedBy)
         && data.updatedAt is timestamp;
     }
 
@@ -141,7 +141,7 @@ service cloud.firestore {
         && (data.quickCommands.size() == 0 || (data.quickCommands[0] is string && data.quickCommands[0].size() >= 1 && data.quickCommands[0].size() <= 120))
         && data.fontFamily in ['cairo', 'readex', 'naskh', 'amiri']
         && data.fontScale in ['sm', 'md', 'lg', 'xl']
-        && data.updatedBy is string && data.updatedBy == request.auth.uid && isValidId(data.updatedBy)
+        && data.updatedBy is string && isValidId(data.updatedBy)
         && data.updatedAt is timestamp;
     }
 
@@ -193,7 +193,7 @@ service cloud.firestore {
         && isValidPlatformIconField(data.tiktokIconUrl)
         && isValidPlatformIconField(data.whatsappIconUrl)
         && isValidPlatformIconField(data.chachatIconUrl)
-        && data.updatedBy is string && data.updatedBy == request.auth.uid && isValidId(data.updatedBy)
+        && data.updatedBy is string && isValidId(data.updatedBy)
         && data.updatedAt is timestamp;
     }
 
@@ -220,7 +220,7 @@ service cloud.firestore {
         && (!data.keys().hasAny(['prayerTimes']) || (data.prayerTimes is string && data.prayerTimes.size() <= 400000))
         && (!data.keys().hasAny(['downloads']) || (data.downloads is string && data.downloads.size() <= 400000))
         && (!data.keys().hasAny(['appDownload']) || (data.appDownload is string && data.appDownload.size() <= 400000))
-        && data.updatedBy is string && data.updatedBy == request.auth.uid && isValidId(data.updatedBy)
+        && data.updatedBy is string && isValidId(data.updatedBy)
         && data.updatedAt is timestamp;
     }
 
@@ -238,7 +238,7 @@ service cloud.firestore {
           || data.iconUrl.matches('^https://.*')
           || data.iconUrl.matches('^data:image/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$')
         )
-        && data.updatedBy is string && data.updatedBy == request.auth.uid && isValidId(data.updatedBy)
+        && data.updatedBy is string && isValidId(data.updatedBy)
         && data.updatedAt is timestamp;
     }
 
@@ -262,7 +262,7 @@ service cloud.firestore {
         && data.messageEn is string && data.messageEn.size() <= 1000
         && data.updateUrl is string && data.updateUrl.size() <= 1000
         && (data.updateUrl == '' || data.updateUrl.matches('^https://.*'))
-        && data.updatedBy is string && data.updatedBy == request.auth.uid && isValidId(data.updatedBy)
+        && data.updatedBy is string && isValidId(data.updatedBy)
         && data.updatedAt is timestamp;
     }
 
@@ -288,7 +288,7 @@ service cloud.firestore {
         && data.versionLabel is string && data.versionLabel.size() <= 32
         && data.notesAr is string && data.notesAr.size() <= 500
         && data.notesEn is string && data.notesEn.size() <= 500
-        && data.updatedBy is string && data.updatedBy == request.auth.uid && isValidId(data.updatedBy)
+        && data.updatedBy is string && isValidId(data.updatedBy)
         && data.updatedAt is timestamp;
     }
 
@@ -353,7 +353,7 @@ service cloud.firestore {
         && data.customPrePrayerDuaAr is string && data.customPrePrayerDuaAr.size() <= 300
         && data.customPrePrayerDuaEn is string && data.customPrePrayerDuaEn.size() <= 300
         && data.configRevision is int && data.configRevision >= 1 && data.configRevision <= 1000000
-        && data.updatedBy is string && data.updatedBy == request.auth.uid && isValidId(data.updatedBy)
+        && data.updatedBy is string && isValidId(data.updatedBy)
         && data.updatedAt is timestamp;
     }
 
@@ -458,7 +458,7 @@ service cloud.firestore {
         && string(data.reciterId) == reciterId
         && data.photoUrl is string && data.photoUrl.size() >= 8 && data.photoUrl.size() <= 180000
         && (data.photoUrl.matches('^https://.*') || data.photoUrl.matches('^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$'))
-        && data.updatedBy is string && data.updatedBy == request.auth.uid && isValidId(data.updatedBy)
+        && data.updatedBy is string && isValidId(data.updatedBy)
         && data.updatedAt is timestamp;
     }
 
@@ -719,7 +719,7 @@ service cloud.firestore {
           || (configId == 'appUpdate' && isValidAppUpdate(incoming()))
           || (configId == 'navIcons' && isValidNavIcons(incoming()))
           || (configId == 'appDownload' && isValidAppDownload(incoming()))
-          || (configId == 'prayerConfig')
+          || (configId == 'prayerConfig' && isValidPrayerConfig(incoming()))
           || (configId == 'aiConfig' && isValidAiConfig(incoming()))
           || (configId == 'officialPlatforms' && isValidOfficialPlatforms(incoming()))
         );
