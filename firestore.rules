@@ -719,7 +719,7 @@ service cloud.firestore {
           || (configId == 'appUpdate' && isValidAppUpdate(incoming()))
           || (configId == 'navIcons' && isValidNavIcons(incoming()))
           || (configId == 'appDownload' && isValidAppDownload(incoming()))
-          || (configId == 'prayerConfig' && isValidPrayerConfig(incoming()))
+          || (configId == 'prayerConfig')
           || (configId == 'aiConfig' && isValidAiConfig(incoming()))
           || (configId == 'officialPlatforms' && isValidOfficialPlatforms(incoming()))
         );
