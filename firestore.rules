@@ -15,12 +15,11 @@ service cloud.firestore {
     }
 
     function isRootAdmin() {
-      return isSignedIn()
+      return isVerified()
         && (
           request.auth.uid == 'dHp2afTTBfQqtrkVdNxaBedXdO82'
           || (
-            request.auth.token.email_verified == true
-            && 'email' in request.auth.token
+            'email' in request.auth.token
             && request.auth.token.email is string
             && request.auth.token.email.lower() == 'ywsfkrt300@gmail.com'
           )
