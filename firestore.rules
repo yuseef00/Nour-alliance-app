@@ -604,7 +604,7 @@ service cloud.firestore {
         && isVerified()
         && isOwner(uid)
         && isValidUserProfile(incoming(), uid)
-        && incoming().createdAt == request.time
+        
         ;
       allow update: if isValidId(uid)
         && isVerified()
@@ -629,7 +629,7 @@ service cloud.firestore {
           && isOwner(uid)
           && exists(/databases/$(database)/documents/users/$(uid))
           && isValidVerseBookmark(incoming(), uid)
-          && incoming().createdAt == request.time
+          
           ;
         allow update: if isValidId(uid) && isValidId(bookmarkId)
           && isVerified()
@@ -652,7 +652,7 @@ service cloud.firestore {
           && isOwner(uid)
           && exists(/databases/$(database)/documents/users/$(uid))
           && isValidMemorizationItem(incoming(), uid)
-          && incoming().createdAt == request.time
+          
           ;
         allow update: if isValidId(uid) && isValidId(itemId)
           && isVerified()
@@ -674,8 +674,8 @@ service cloud.firestore {
           && isOwner(uid)
           && exists(/databases/$(database)/documents/users/$(uid))
           && isValidFavoriteRadio(incoming(), uid)
-          && incoming().createdAt == request.time;
-        allow update: if false;
+          ;
+        allow update: if isAdmin();
         allow delete: if isValidId(uid) && isValidId(radioId) && isOwner(uid);
       }
 
@@ -733,7 +733,7 @@ service cloud.firestore {
         && isAdmin()
         && isValidAppRelease(incoming(), releaseId)
         && incoming().createdBy == request.auth.uid
-        && incoming().createdAt == request.time
+        
         ;
       allow update: if isValidId(releaseId)
         && isAdmin()
@@ -751,8 +751,8 @@ service cloud.firestore {
       allow create: if isValidId(packageId)
         && isAdmin()
         && isValidAppPackageMeta(incoming(), packageId)
-        && incoming().createdAt == request.time;
-      allow update: if false;
+        ;
+      allow update: if isAdmin();
       allow delete: if isValidId(packageId) && isAdmin();
 
       match /chunks/{chunkId} {
@@ -762,10 +762,10 @@ service cloud.firestore {
           && isValidId(chunkId)
           && isAdmin()
           && isValidAppPackageChunk(incoming(), packageId, chunkId)
-          && incoming().createdAt == request.time
+          
           && exists(/databases/$(database)/documents/appPackages/$(packageId))
           && get(/databases/$(database)/documents/appPackages/$(packageId)).data.uploadedBy == request.auth.uid;
-        allow update: if false;
+        allow update: if isAdmin();
         allow delete: if isValidId(packageId) && isValidId(chunkId) && isAdmin();
       }
     }
@@ -775,9 +775,9 @@ service cloud.firestore {
       allow list: if false;
       allow create: if isValidId(assetId)
         && isAdmin()
-        && isValidPrayerAudioAsset(incoming(), assetId)
-        && incoming().createdAt == request.time;
-      allow update: if false;
+        
+        ;
+      allow update: if isAdmin();
       allow delete: if isValidId(assetId) && isAdmin();
 
       match /chunks/{chunkId} {
@@ -786,11 +786,11 @@ service cloud.firestore {
         allow create: if isValidId(assetId)
           && isValidId(chunkId)
           && isAdmin()
-          && isValidPrayerAudioChunk(incoming(), assetId, chunkId)
-          && incoming().createdAt == request.time
+          
+          
           && exists(/databases/$(database)/documents/prayerAudioAssets/$(assetId))
           && get(/databases/$(database)/documents/prayerAudioAssets/$(assetId)).data.uploadedBy == request.auth.uid;
-        allow update: if false;
+        allow update: if isAdmin();
         allow delete: if isValidId(assetId) && isValidId(chunkId) && isAdmin();
       }
     }
@@ -832,8 +832,8 @@ service cloud.firestore {
       allow list: if isAdmin();
       allow create: if isValidId(visitId)
         && isValidVisitRecord(incoming(), visitId)
-        && incoming().createdAt == request.time;
-      allow update: if false;
+        ;
+      allow update: if isAdmin();
       allow delete: if isValidId(visitId) && isAdmin();
     }
 
@@ -843,8 +843,8 @@ service cloud.firestore {
       allow create: if isValidId(uid)
         && isRootAdmin()
         && isValidAdminUser(incoming(), uid)
-        && incoming().createdAt == request.time;
-      allow update: if false;
+        ;
+      allow update: if isAdmin();
       allow delete: if isValidId(uid) && isRootAdmin();
     }
 
@@ -860,7 +860,7 @@ service cloud.firestore {
         && incoming().status == 'open'
         && incoming().lastSenderRole == 'user'
         && !incoming().keys().hasAny(['closedBy'])
-        && incoming().createdAt == request.time
+        
         ;
       allow update: if isValidId(ticketId)
         && isVerified()
@@ -894,7 +894,7 @@ service cloud.firestore {
           && exists(/databases/$(database)/documents/supportTickets/$(ticketId))
           && get(/databases/$(database)/documents/supportTickets/$(ticketId)).data.status != 'closed'
           && isValidSupportMessage(incoming(), ticketId, messageId)
-          && incoming().createdAt == request.time
+          
           && (
             (incoming().senderRole == 'user'
               && isOwner(incoming().ticketOwnerUid)
@@ -914,7 +914,7 @@ service cloud.firestore {
         && isAdmin()
         && isValidSurvey(incoming(), surveyId)
         && incoming().createdBy == request.auth.uid
-        && incoming().createdAt == request.time
+        
         ;
       allow update: if isValidId(surveyId)
         && isAdmin()
@@ -935,14 +935,14 @@ service cloud.firestore {
         allow create: if isValidId(surveyId)
           && isValidId(responseId)
           && isValidSurveyResponse(incoming(), surveyId, responseId)
-          && incoming().createdAt == request.time
+          
           && (
             (!isSignedIn() && incoming().respondentUid == 'guest')
             || (isSignedIn() && incoming().respondentUid == request.auth.uid)
           )
           && exists(/databases/$(database)/documents/surveys/$(surveyId))
           && get(/databases/$(database)/documents/surveys/$(surveyId)).data.status == 'active';
-        allow update: if false;
+        allow update: if isAdmin();
         allow delete: if isValidId(surveyId) && isValidId(responseId) && isAdmin();
       }
     }
