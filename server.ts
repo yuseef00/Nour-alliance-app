@@ -9,6 +9,11 @@ import {
   sanitizeReciterSearchItems,
   verifyAdminCallerFromBearer,
 } from './api/_lib/googleReciterPhotoSearch.ts';
+import {
+  AdminAiError,
+  executeAdminCopilotAction,
+  isCloudflareAdminConfigured,
+} from './api/_lib/adminCloudflareAi.ts';
 
 interface FirebaseAppletConfig {
   projectId: string;
@@ -816,16 +821,20 @@ async function startServer() {
     const cfReady = Boolean(getCloudflareAiConfig());
     const claudeSearchReady = isClaudeSearchConfigured();
     const cfSearchReady = isCloudflareSearchConfigured();
+    const cfAdminReady = isCloudflareAdminConfigured();
+    res.setHeader('Cache-Control', 'no-store');
     res.json({
       ok: true,
       provider: 'cloudflare',
       providers: {
         cloudflare: cfReady,
         cloudflareWorkersAiSearch: cfSearchReady,
+        cloudflareAdminCopilot: cfAdminReady,
         claudeWebSearch: claudeSearchReady,
         assabileDirectory: true,
       },
       aiConfigured: cfReady,
+      adminCopilotConfigured: cfAdminReady,
       cloudflareSearchConfigured: cfSearchReady,
       claudeWebSearchConfigured: claudeSearchReady,
     });
@@ -853,6 +862,28 @@ async function startServer() {
     } catch (err) {
       console.error('Admin reciter photo search failed:', err instanceof Error ? err.message : 'Unknown');
       res.status(502).json({ error: 'Unable to search reciter photos right now' });
+    }
+  });
+
+  app.post('/api/admin/ai-copilot', async (req: Request, res: Response) => {
+    const authResult = await verifyAdminCallerFromBearer(req.headers.authorization, firebaseCfg);
+    if (!authResult.caller) {
+      res.status(authResult.status).json({ error: authResult.error || 'Unauthorized' });
+      return;
+    }
+
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    try {
+      const result = await executeAdminCopilotAction(body);
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({ ok: true, result });
+    } catch (err) {
+      if (err instanceof AdminAiError) {
+        res.status(err.statusCode).json({ error: err.message });
+        return;
+      }
+      console.error('Admin AI copilot failed:', err instanceof Error ? err.message : 'Unknown');
+      res.status(500).json({ error: 'Unable to run Admin AI copilot right now' });
     }
   });
 
@@ -1150,6 +1181,9 @@ async function startServer() {
         return;
       }
       const normPath = normalizeReqPathname(req.url);
+      if (normPath === '/version.json' || normPath === '/sw-prayer.js') {
+        res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+      }
       if (normPath === '/robots.txt' || normPath === '/sitemap.xml') {
         const f = path.join(distDir, normPath.slice(1));
         if (fs.existsSync(f)) {
@@ -1162,6 +1196,7 @@ async function startServer() {
         return;
       }
       if (VALID_SPA_PATHS.has(normPath)) {
+        res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
         if (normPath !== '/') {
           const subHtml = path.join(distDir, normPath.slice(1), 'index.html');
           if (fs.existsSync(subHtml)) {

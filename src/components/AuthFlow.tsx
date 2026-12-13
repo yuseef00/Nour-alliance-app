@@ -39,7 +39,6 @@ interface AuthFlowProps {
   onToggleLang: () => void;
   onToggleTheme: () => void;
   onChangeStage: (stage: AuthStage) => void;
-  onGuestContinue: () => void;
   onOpenPrivacyPolicy?: () => void;
   onOpenPasswordResetPage?: (prefillEmail: string) => void;
   logoScale?: AppLogoScale;
@@ -52,12 +51,11 @@ export const AuthFlow: React.FC<AuthFlowProps> = ({
   lang,
   theme,
   initialEmail = '',
-  initialAuthMode = 'login',
+  initialAuthMode = 'signup',
   initialAuthError = null,
   onToggleLang,
   onToggleTheme,
   onChangeStage,
-  onGuestContinue,
   onOpenPrivacyPolicy,
   onOpenPasswordResetPage,
   logoScale,
@@ -147,6 +145,7 @@ export const AuthFlow: React.FC<AuthFlowProps> = ({
 
   const finishOnboarding = () => {
     localStorage.setItem('nour_onboarded', '1');
+    setMode('signup');
     onChangeStage('auth');
   };
 
@@ -846,17 +845,6 @@ export const AuthFlow: React.FC<AuthFlowProps> = ({
                         : copy.continueWithGoogle}
                     </span>
                   </button>
-
-                  {/* Guest Continuation */}
-                  <div className="flex justify-center pt-0.5">
-                    <button
-                      type="button"
-                      onClick={onGuestContinue}
-                      className="min-h-[44px] px-4 rounded-full text-xs font-medium text-[#276866] dark:text-[#93D2CF] hover:bg-[#AEEEEB]/30 dark:hover:bg-[#00504E]/35 transition-colors whitespace-nowrap"
-                    >
-                      {copy.continueAsGuest}
-                    </button>
-                  </div>
                 </div>
               )}
             </div>

@@ -21,9 +21,29 @@ if (typeof window !== 'undefined' && !Capacitor.isNativePlatform()) {
       })
       .catch(() => {});
 
+    let hadController = Boolean(navigator.serviceWorker.controller);
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (hadController) {
+        window.dispatchEvent(new CustomEvent('nour:sw-updated'));
+      }
+      hadController = true;
+    });
+
     navigator.serviceWorker
-      .register('/sw-prayer.js', { scope: '/' })
+      .register('/sw-prayer.js', { scope: '/', updateViaCache: 'none' })
       .then((registration) => {
+        if (registration.waiting) {
+          registration.waiting.postMessage({ type: 'SKIP_WAITING' });
+        }
+        registration.addEventListener('updatefound', () => {
+          const worker = registration.installing;
+          if (!worker) return;
+          worker.addEventListener('statechange', () => {
+            if (worker.state === 'installed' && navigator.serviceWorker.controller) {
+              worker.postMessage({ type: 'SKIP_WAITING' });
+            }
+          });
+        });
         void registration.update().catch(() => {});
       })
       .catch(() => {});

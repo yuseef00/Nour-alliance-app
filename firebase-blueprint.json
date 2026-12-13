@@ -210,6 +210,10 @@
           "type": "string",
           "enum": ["xs", "sm", "md", "lg", "xl", "2xl"]
         },
+        "seasonalEffect": {
+          "type": "string",
+          "enum": ["none", "winter_snow", "ramadan", "shaban", "rajab", "eid_adha", "eid_fitr", "syrian_national"]
+        },
         "updatedBy": {
           "type": "string",
           "maxLength": 128,
@@ -1070,6 +1074,41 @@
         "updatedBy",
         "updatedAt"
       ]
+    },
+    "AppNotification": {
+      "title": "AppNotification",
+      "description": "Broadcast announcements and push alerts pushed from Nour Admin to users",
+      "type": "object",
+      "properties": {
+        "notificationId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "titleAr": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "titleEn": { "type": "string", "maxLength": 140 },
+        "bodyAr": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "bodyEn": { "type": "string", "maxLength": 1000 },
+        "category": { "type": "string", "enum": ["announcement", "update", "reminder", "maintenance"] },
+        "targetRoute": { "type": "string", "enum": ["", "/", "/quran", "/tafsir", "/recitations", "/library", "/adhkar", "/prayer-times", "/profile"] },
+        "actionUrl": { "type": "string", "maxLength": 1000, "pattern": "^(|https://.*)$" },
+        "status": { "type": "string", "enum": ["active", "archived"] },
+        "sendPush": { "type": "boolean" },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "notificationId",
+        "titleAr",
+        "titleEn",
+        "bodyAr",
+        "bodyEn",
+        "category",
+        "targetRoute",
+        "actionUrl",
+        "status",
+        "sendPush",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -1148,6 +1187,10 @@
     "/surveys/{surveyId}/responses/{responseId}": {
       "schema": { "$ref": "#/entities/SurveyResponse" },
       "description": "Immutable survey responses submitted by app users or shared link visitors, readable by Admin."
+    },
+    "/appNotifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/AppNotification" },
+      "description": "App-wide broadcast announcements and push alerts managed by verified Admin."
     }
   }
 }

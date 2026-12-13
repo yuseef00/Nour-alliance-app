@@ -168,6 +168,15 @@ export interface AdhkarItem {
 
 export type BackgroundType = 'default_mosque' | 'preset' | 'custom_url' | 'custom_upload' | 'none';
 export type AppLogoScale = 'xs' | 'sm' | 'md' | 'lg' | 'xl' | '2xl';
+export type SeasonalEffectType =
+  | 'none'
+  | 'winter_snow'
+  | 'ramadan'
+  | 'shaban'
+  | 'rajab'
+  | 'eid_adha'
+  | 'eid_fitr'
+  | 'syrian_national';
 
 export interface AppAppearance {
   backgroundType: BackgroundType;
@@ -175,6 +184,7 @@ export interface AppAppearance {
   backgroundOpacity: number;
   backgroundBlur: number;
   appLogoScale?: AppLogoScale;
+  seasonalEffect?: SeasonalEffectType;
   updatedBy?: string;
   updatedAt?: string;
 }
@@ -674,3 +684,53 @@ export interface IslamicLibraryBundle {
   worshipGuides: RifqWorshipData;
 }
 
+export type AppNotificationCategory = 'announcement' | 'update' | 'reminder' | 'maintenance';
+export type AppNotificationStatus = 'active' | 'archived';
+export type AppNotificationTargetRoute =
+  | ''
+  | '/'
+  | '/quran'
+  | '/tafsir'
+  | '/recitations'
+  | '/library'
+  | '/adhkar'
+  | '/prayer-times'
+  | '/profile';
+
+export interface AppNotificationRecord {
+  notificationId: string;
+  titleAr: string;
+  titleEn: string;
+  bodyAr: string;
+  bodyEn: string;
+  category: AppNotificationCategory;
+  targetRoute: AppNotificationTargetRoute;
+  actionUrl: string;
+  status: AppNotificationStatus;
+  sendPush: boolean;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AdminCopilotAdvice {
+  summaryAr: string;
+  summaryEn: string;
+  priorities: Array<{
+    titleAr: string;
+    titleEn: string;
+    detailAr: string;
+    detailEn: string;
+    impact: 'high' | 'medium' | 'low';
+  }>;
+  panelUpgradeIdeasAr: string[];
+  answerAr?: string;
+}
+
+export interface GeneratedSurveyDraft {
+  titleAr: string;
+  titleEn: string;
+  descriptionAr: string;
+  descriptionEn: string;
+  questions: SurveyQuestion[];
+}

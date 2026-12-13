@@ -16,6 +16,7 @@ import {
 } from '../services/firebase';
 import { buildSurveyShareUrl } from '../utils/seoRoutes';
 import { formatNumber } from '../i18n/translations';
+import { generateAiSurveyDraft } from '../services/adminAi';
 
 interface AdminSurveysPanelProps {
   lang: Language;
@@ -51,6 +52,12 @@ export const AdminSurveysPanel: React.FC<AdminSurveysPanelProps> = ({ lang, onPr
 
   const [resultsSurveyId, setResultsSurveyId] = useState<string | null>(null);
   const [responses, setResponses] = useState<SurveyResponseRecord[]>([]);
+
+  // AI Survey Generator State
+  const [aiTopic, setAiTopic] = useState('');
+  const [aiAudience, setAiAudience] = useState('');
+  const [aiQuestionCount, setAiQuestionCount] = useState<number>(5);
+  const [aiGenerating, setAiGenerating] = useState(false);
 
   useEffect(() => {
     return subscribeToAllSurveysAdmin((list) => {
@@ -123,6 +130,55 @@ export const AdminSurveysPanel: React.FC<AdminSurveysPanelProps> = ({ lang, onPr
   const handleRemoveQuestion = (idx: number) => {
     if (questions.length <= 1) return;
     setQuestions((prev) => prev.filter((_, i) => i !== idx));
+  };
+
+  const handleGenerateAiSurvey = async () => {
+    const cleanTopic = aiTopic.trim() || titleAr.trim();
+    if (!cleanTopic) {
+      setNotice({
+        type: 'err',
+        text:
+          lang === 'ar'
+            ? 'اكتب موضوع الاستبيان المطلوب ليقوم الذكاء الاصطناعي بإنشاء الأسئلة والخيارات.'
+            : 'Please enter a survey topic for AI to generate questions.',
+      });
+      return;
+    }
+    setAiGenerating(true);
+    setNotice(null);
+    try {
+      const draft = await generateAiSurveyDraft({
+        topic: cleanTopic,
+        audience: aiAudience.trim(),
+        questionCount: Math.max(3, Math.min(10, aiQuestionCount)),
+      });
+      setTitleAr(draft.titleAr || cleanTopic);
+      setTitleEn(draft.titleEn || '');
+      setDescriptionAr(draft.descriptionAr || '');
+      setDescriptionEn(draft.descriptionEn || '');
+      if (draft.questions.length > 0) {
+        setQuestions(
+          draft.questions.map((q) => ({
+            ...q,
+            options: [...q.options],
+          }))
+        );
+      }
+      setNotice({
+        type: 'ok',
+        text:
+          lang === 'ar'
+            ? `تم إنشاء استبيان كامل (${formatNumber(draft.questions.length, lang)} أسئلة) بالذكاء الاصطناعي! يمكنك تعديل أي سؤال ثم الضغط على «نشر الاستبيان».`
+            : `Generated a ${draft.questions.length}-question survey with AI! Review and click Publish when ready.`,
+      });
+    } catch (err) {
+      setNotice({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Failed to generate survey with AI',
+      });
+    } finally {
+      setAiGenerating(false);
+    }
   };
 
   const handleSaveSurvey = async (e: React.FormEvent) => {
@@ -360,6 +416,83 @@ export const AdminSurveysPanel: React.FC<AdminSurveysPanelProps> = ({ lang, onPr
                 {lang === 'ar' ? 'استبيان جديد' : 'New Survey'}
               </button>
             )}
+          </div>
+
+          {/* AI Survey Builder Box */}
+          <div className="rounded-2xl bg-[#F7F2F3] dark:bg-[#201F20] border border-[#6C1530]/20 dark:border-[#FFB2BF]/25 p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="w-8 h-8 rounded-xl bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29] inline-flex items-center justify-center shrink-0">
+                  <span className="material-symbols-outlined text-[17px]" aria-hidden="true">auto_awesome</span>
+                </span>
+                <div>
+                  <p className="text-xs font-bold text-[#1C1B1C] dark:text-[#E6E1E2] flex flex-wrap items-center gap-1.5">
+                    <span>{lang === 'ar' ? 'إنشاء استبيان تلقائياً بالذكاء الاصطناعي' : 'AI Survey Generator'}</span>
+                    <span className="px-2 py-0.5 rounded-md bg-[#AEEEEB]/70 dark:bg-[#00504E]/60 text-[#2E6E6C] dark:text-[#93D2CF] text-[10px] font-bold">
+                      Cloudflare Workers AI
+                    </span>
+                  </p>
+                  <p className="text-[11px] text-[#554245] dark:text-[#DBC0C3]">
+                    {lang === 'ar'
+                      ? 'صف هدف الاستبيان وسيصمم الأسئلة والخيارات والتقييمات باللغتين فوراً عبر Cloudflare AI.'
+                      : 'Describe the goal and Cloudflare AI will draft bilingual questions & options.'}
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+              <input
+                type="text"
+                maxLength={240}
+                value={aiTopic}
+                onChange={(e) => setAiTopic(e.target.value)}
+                placeholder={
+                  lang === 'ar'
+                    ? 'موضوع الاستبيان (مثلاً: تقييم جودة الصوت والتلاوات في تطبيق نور)'
+                    : 'Survey topic (e.g. App audio & Quran reading experience)'
+                }
+                className="sm:col-span-6 min-h-[40px] px-3.5 rounded-xl bg-white dark:bg-[#141314] border border-[#DBC0C3]/65 dark:border-white/15 text-xs text-[#1C1B1C] dark:text-[#E6E1E2]"
+              />
+              <input
+                type="text"
+                maxLength={120}
+                value={aiAudience}
+                onChange={(e) => setAiAudience(e.target.value)}
+                placeholder={lang === 'ar' ? 'الجمهور (اختياري)' : 'Audience (optional)'}
+                className="sm:col-span-4 min-h-[40px] px-3.5 rounded-xl bg-white dark:bg-[#141314] border border-[#DBC0C3]/65 dark:border-white/15 text-xs text-[#1C1B1C] dark:text-[#E6E1E2]"
+              />
+              <select
+                value={aiQuestionCount}
+                onChange={(e) => setAiQuestionCount(Number(e.target.value) || 5)}
+                aria-label={lang === 'ar' ? 'عدد الأسئلة' : 'Question count'}
+                className="sm:col-span-2 min-h-[40px] px-2.5 rounded-xl bg-white dark:bg-[#141314] border border-[#DBC0C3]/65 dark:border-white/15 text-xs font-bold text-[#1C1B1C] dark:text-[#E6E1E2]"
+              >
+                {[3, 4, 5, 6, 8, 10].map((n) => (
+                  <option key={n} value={n}>
+                    {lang === 'ar' ? `${formatNumber(n, lang)} أسئلة` : `${n} Qs`}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <button
+              type="button"
+              disabled={aiGenerating}
+              onClick={() => void handleGenerateAiSurvey()}
+              className="w-full min-h-[40px] px-4 rounded-xl bg-[#276866] hover:bg-[#1e5351] dark:bg-[#93D2CF] dark:text-[#003736] text-white text-xs font-bold inline-flex items-center justify-center gap-2 disabled:opacity-60 transition-colors"
+            >
+              <span className="material-symbols-outlined text-[17px]" aria-hidden="true">auto_awesome</span>
+              <span>
+                {aiGenerating
+                  ? lang === 'ar'
+                    ? 'جاري تصميم الاستبيان بالذكاء الاصطناعي...'
+                    : 'Generating Survey...'
+                  : lang === 'ar'
+                  ? 'توليد الاستبيان والأسئلة بالذكاء الاصطناعي'
+                  : 'Generate Survey with AI'}
+              </span>
+            </button>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">

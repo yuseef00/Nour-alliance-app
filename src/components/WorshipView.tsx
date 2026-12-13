@@ -1,13 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  AudioLines,
   Bell,
   BellOff,
   BookOpen,
-  ChevronDown,
   Clock,
   Compass,
-  HeartHandshake,
   Layers,
   Loader2,
   Lock,
@@ -15,9 +12,11 @@ import {
   Navigation,
   RotateCcw,
   Search,
+  Smartphone,
   Sparkles,
   Square,
   Volume2,
+  X,
 } from 'lucide-react';
 import {
   CustomIconRecord,
@@ -29,7 +28,6 @@ import {
   RifqAdhkarKind,
   RifqAdhkarLangCode,
 } from '../types/nour';
-import crystalBackdropImg from '../assets/images/crystal_player_backdrop_1796480054499.jpg';
 import { formatNumber, t } from '../i18n/translations';
 import { resolveAppIconSlot } from '../services/firebase';
 import {
@@ -59,6 +57,7 @@ import {
   getPrayerSoundMode,
   isAdhanOverlayEnabled,
   isBackgroundKeepAliveEnabled,
+  isFlipToSilenceEnabled,
   isOsPrayerBoardEnabled,
   isPrayerAudioPlaying,
   isPrePrayerReminderEnabled,
@@ -66,6 +65,7 @@ import {
   playPrePrayerVoiceAlert,
   PRAYER_AUDIO_EVENT,
   PRAYER_BG_STATUS_EVENT,
+  PRAYER_FLIP_SETTING_CHANGED_EVENT,
   PRAYER_PREP_SETTING_CHANGED_EVENT,
   PRAYER_REMOTE_CONFIG_EVENT,
   PRAYER_SOUND_CHANGED_EVENT,
@@ -73,6 +73,7 @@ import {
   requestNativeAdhanOverlayAccess,
   setAdhanOverlayEnabled,
   setBackgroundKeepAliveEnabled,
+  setFlipToSilenceEnabled,
   setOsPrayerBoardEnabled,
   setPrePrayerReminderEnabled,
   setPrePrayerVoiceEnabled,
@@ -185,9 +186,10 @@ export const WorshipView: React.FC<WorshipViewProps> = React.memo(({
     granted: boolean;
     canUseFullScreenIntent: boolean;
   }>({ supported: false, granted: false, canUseFullScreenIntent: true });
-  const [prayerAccordionOpen, setPrayerAccordionOpen] = useState(true);
-  const [prepAccordionOpen, setPrepAccordionOpen] = useState(false);
-  const [adhanAccordionOpen, setAdhanAccordionOpen] = useState(false);
+  const [flipEnabled, setFlipEnabledState] = useState(() => isFlipToSilenceEnabled());
+  const [inspectedPrayerKey, setInspectedPrayerKey] = useState<
+    'fajr' | 'sunrise' | 'dhuhr' | 'asr' | 'maghrib' | 'isha' | null
+  >(null);
   const [soundModeTick, setSoundModeTick] = useState(0);
   const [lockPreviewOpen, setLockPreviewOpen] = useState(false);
   const [lockPreviewTab, setLockPreviewTab] = useState<LockScreenPreviewTab>('lockscreen');
@@ -347,15 +349,20 @@ export const WorshipView: React.FC<WorshipViewProps> = React.memo(({
       setPrepReminderOn(isPrePrayerReminderEnabled());
       setPrepVoiceOn(isPrePrayerVoiceEnabled());
     };
+    const onFlipChanged = () => {
+      setFlipEnabledState(isFlipToSilenceEnabled());
+    };
     window.addEventListener(PRAYER_AUDIO_EVENT, onAudioState);
     window.addEventListener(PRAYER_BG_STATUS_EVENT, onBgStatus);
     window.addEventListener(PRAYER_PREP_SETTING_CHANGED_EVENT, onPrepSettingChanged);
     window.addEventListener(PRAYER_REMOTE_CONFIG_EVENT, onRemoteConfigSynced);
+    window.addEventListener(PRAYER_FLIP_SETTING_CHANGED_EVENT, onFlipChanged);
     return () => {
       window.removeEventListener(PRAYER_AUDIO_EVENT, onAudioState);
       window.removeEventListener(PRAYER_BG_STATUS_EVENT, onBgStatus);
       window.removeEventListener(PRAYER_PREP_SETTING_CHANGED_EVENT, onPrepSettingChanged);
       window.removeEventListener(PRAYER_REMOTE_CONFIG_EVENT, onRemoteConfigSynced);
+      window.removeEventListener(PRAYER_FLIP_SETTING_CHANGED_EVENT, onFlipChanged);
     };
   }, []);
 
@@ -581,6 +588,26 @@ export const WorshipView: React.FC<WorshipViewProps> = React.memo(({
     ? getPrayerLabel(schedule.activePrayerNowName, lang)
     : prayerRows.find((r) => r.key === schedule.nextPrayerName)?.label || '';
   const nextPrayerTimeLabel = formatTime(schedule.nextPrayerTime);
+  const inspectedPrayerRow = inspectedPrayerKey
+    ? prayerRows.find((r) => r.key === inspectedPrayerKey) || null
+    : null;
+  const heroPrayerLabel = inspectedPrayerRow ? inspectedPrayerRow.label : nextPrayerDisplayLabel;
+  const heroPrayerTimeLabel = inspectedPrayerRow
+    ? formatTime(inspectedPrayerRow.time)
+    : nextPrayerTimeLabel;
+  const heroCountdownText = inspectedPrayerRow
+    ? inspectedPrayerRow.time.getTime() > nowMs
+      ? formatFullCountdown(inspectedPrayerRow.time, nowMs, lang, false)
+      : lang === 'ar'
+      ? 'مضى وقتها اليوم'
+      : 'Passed today'
+    : formatFullCountdown(
+        schedule.nextPrayerTime,
+        nowMs,
+        lang,
+        Boolean(schedule.activePrayerNowName)
+      );
+
   const selectedAdhanLabel = useMemo(() => {
     void soundModeTick;
     const mode = getPrayerSoundMode();
@@ -589,38 +616,52 @@ export const WorshipView: React.FC<WorshipViewProps> = React.memo(({
     return lang === 'ar' ? matched.labelAr : matched.labelEn;
   }, [lang, soundModeTick]);
 
+  const handleToggleOsNotifications = async () => {
+    setNotifFeedback(null);
+    if (osNotifEnabled) {
+      setOsPrayerBoardEnabled(false);
+      setOsNotifEnabled(false);
+      await clearPrayerBoardNotification();
+      void syncPrayerNotificationsSchedule(lang);
+      return;
+    }
+    const res = await enableOsPrayerBoard(lang);
+    if (res.ok) {
+      setOsNotifEnabled(true);
+    } else {
+      setNotifFeedback(
+        lang === 'ar'
+          ? 'اسمح بإذن الإشعارات من إعدادات الجهاز ليظهر شريط الصلاة في لوحة الإشعارات.'
+          : 'Allow notification permissions in device settings to show prayer times in your notification shade.'
+      );
+    }
+  };
+
   return (
     <div className="relative isolate space-y-5 pb-4">
-      {/* Atmospheric Crystal Backdrop */}
-      <div className="fixed inset-0 -z-10 pointer-events-none overflow-hidden" aria-hidden="true">
-        <img
-          src={crystalBackdropImg}
-          alt=""
-          className="w-full h-full object-cover opacity-32 dark:opacity-18 scale-105"
-        />
-        <div className="absolute inset-0 bg-[#FDF8F9]/75 dark:bg-[#141314]/84 backdrop-blur-[2px]" />
-        <div className="absolute inset-0 bg-[radial-gradient(circle_at_15%_18%,rgba(108,21,48,0.08),transparent_42%),radial-gradient(circle_at_85%_82%,rgba(39,104,102,0.08),transparent_45%)] dark:bg-[radial-gradient(circle_at_15%_18%,rgba(255,178,191,0.08),transparent_42%),radial-gradient(circle_at_85%_82%,rgba(147,210,207,0.07),transparent_45%)]" />
-      </div>
-
-      {/* Page Header & 4-Tab Crystal Pill Segmented Navigation */}
+      {/* Page Header & 5-Tab Crystal Segmented Navigation */}
       <div className="flex flex-col gap-3.5 px-1">
         <div className="flex items-center justify-between gap-3">
-          <div className="space-y-0.5">
-            <h1 className="text-xl sm:text-2xl font-bold text-[#6C1530] dark:text-[#FFB2BF]">
+          <div className="space-y-0.5 min-w-0">
+            <h1 className="text-xl sm:text-2xl font-bold text-[#6C1530] dark:text-[#FFB2BF] leading-tight">
               {lang === 'ar' ? 'العبادات ومواقيت الصلاة' : 'Worship, Prayer & Adhkar'}
             </h1>
-            <p className="text-xs font-medium text-[#554245] dark:text-[#DBC0C3]">
-              {hijriDate || (lang === 'ar' ? 'أوقات الصلاة والأذكار والمسبحة والقبلة في مكان واحد' : 'Prayer schedule, adhkar, tasbih & qibla')}
+            <p className="text-xs font-medium text-[#554245] dark:text-[#DBC0C3] truncate">
+              {hijriDate
+                ? `${hijriDate} · ${lang === 'ar' ? location.labelAr : location.labelEn}`
+                : lang === 'ar'
+                ? 'أوقات الصلاة والأذكار والمسبحة والقبلة في مكان واحد'
+                : 'Prayer schedule, adhkar, tasbih & qibla'}
             </p>
           </div>
-          <span className="w-11 h-11 rounded-2xl bg-white/80 dark:bg-[#1C1B1C]/85 backdrop-blur-xl border border-white/90 dark:border-white/12 shadow-[0_12px_26px_-10px_rgba(108,21,48,0.16)] flex items-center justify-center shrink-0">
+          <span className="w-11 h-11 rounded-2xl bg-white/85 dark:bg-[#1C1B1C]/88 border border-[#DBC0C3]/60 dark:border-white/12 shadow-[0_12px_26px_-10px_rgba(108,21,48,0.16)] flex items-center justify-center shrink-0">
             <Clock className="w-5 h-5 text-[#6C1530] dark:text-[#FFB2BF]" />
           </span>
         </div>
 
         <nav
           aria-label={lang === 'ar' ? 'أقسام العبادات' : 'Worship Sections'}
-          className="flex items-center gap-1.5 overflow-x-auto sm:grid sm:grid-cols-5 p-1.5 rounded-full bg-white/80 dark:bg-[#1C1B1C]/82 backdrop-blur-xl border border-white/90 dark:border-white/12 shadow-[0_12px_30px_-10px_rgba(108,21,48,0.1)]"
+          className="flex items-center gap-1.5 overflow-x-auto sm:grid sm:grid-cols-5 p-1.5 rounded-full bg-white/85 dark:bg-[#1C1B1C]/88 backdrop-blur-xl border border-[#DBC0C3]/60 dark:border-white/12 shadow-[0_12px_30px_-10px_rgba(108,21,48,0.1)]"
         >
           {(
             [
@@ -632,18 +673,13 @@ export const WorshipView: React.FC<WorshipViewProps> = React.memo(({
             ] as const
           ).map((tab) => {
             const active = activeSection === tab.id;
-            const slot = resolveAppIconSlot(
-              navIcons,
-              customIcons,
-              tab.targetKey,
-              ''
-            );
+            const slot = resolveAppIconSlot(navIcons, customIcons, tab.targetKey, '');
             return (
               <button
                 key={tab.id}
                 type="button"
                 onClick={() => setActiveSection(tab.id)}
-                className={`min-h-[42px] px-3 sm:px-2 py-2 rounded-full text-xs font-bold flex items-center justify-center gap-1.5 transition-all whitespace-nowrap shrink-0 ${
+                className={`min-h-[44px] px-3.5 sm:px-2 py-2 rounded-full text-xs font-bold flex items-center justify-center gap-1.5 transition-all whitespace-nowrap shrink-0 ${
                   active
                     ? 'bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29] shadow-[0_8px_18px_-6px_rgba(108,21,48,0.38)]'
                     : 'text-[#554245] dark:text-[#DBC0C3] hover:bg-[#F8DCDF]/45 dark:hover:bg-white/6'
@@ -667,730 +703,804 @@ export const WorshipView: React.FC<WorshipViewProps> = React.memo(({
         </nav>
       </div>
 
-      {/* 1. Prayer Times Tab (3 Crystal Accordions) */}
+      {/* 1. Prayer Times Tab (Elevated 3-Card Crystal Experience) */}
       {activeSection === 'prayer' && (
-        <div className="space-y-4">
-          {/* Accordion 1: Prayer Times */}
-          <section className="rounded-[28px] bg-white/85 dark:bg-[#1C1B1C]/86 backdrop-blur-xl border border-white/90 dark:border-white/12 shadow-[0_20px_50px_-12px_rgba(108,21,48,0.12)] dark:shadow-[0_20px_50px_-12px_rgba(0,0,0,0.5)] overflow-hidden transition-all">
-            <button
-              type="button"
-              onClick={() => setPrayerAccordionOpen((o) => !o)}
-              aria-expanded={prayerAccordionOpen}
-              className="w-full p-5 sm:p-6 flex items-center justify-between gap-3 text-start hover:bg-[#F8DCDF]/20 dark:hover:bg-white/5 transition-colors"
-            >
-              <div className="flex items-center gap-3.5 min-w-0">
-                <span className="w-11 h-11 rounded-2xl bg-[#F8DCDF]/75 dark:bg-[#8A2D46]/45 text-[#6C1530] dark:text-[#FFB2BF] flex items-center justify-center shrink-0">
-                  <Clock className="w-5 h-5" />
-                </span>
-                <div className="min-w-0 space-y-0.5">
-                  <h2 className="text-base sm:text-lg font-bold text-[#1C1B1C] dark:text-[#E6E1E2] truncate">
-                    {copy.prayerTimes}
-                  </h2>
-                  <p className="text-xs font-medium text-[#554245] dark:text-[#DBC0C3] truncate tabular-nums">
-                    {lang === 'ar' ? location.labelAr : location.labelEn} · {nextPrayerDisplayLabel} {nextPrayerTimeLabel}
-                  </p>
-                </div>
+        <div className="space-y-5">
+          {/* Card 1: Location Bar + Next Prayer Crystal Hero + Interactive 6-Prayer Strip */}
+          <section className="rounded-[28px] bg-white/90 dark:bg-[#1C1B1C]/90 backdrop-blur-xl border border-[#DBC0C3]/55 dark:border-white/12 shadow-[0_20px_50px_-14px_rgba(108,21,48,0.12)] dark:shadow-[0_20px_50px_-14px_rgba(0,0,0,0.5)] p-4 sm:p-6 space-y-4">
+            {/* Location & Method Controls */}
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex flex-wrap items-center gap-1.5 text-xs font-bold text-[#6C1530] dark:text-[#FFB2BF] tabular-nums min-w-0">
+                <MapPin className="w-4 h-4 shrink-0" />
+                <span className="truncate">{lang === 'ar' ? location.labelAr : location.labelEn}</span>
+                {location.source === 'gps' && typeof location.accuracyMeters === 'number' && (
+                  <span className="text-[#554245] dark:text-[#DBC0C3] font-medium">
+                    · {lang === 'ar' ? `GPS ±${formatNumber(location.accuracyMeters, lang)} م` : `GPS ±${location.accuracyMeters}m`}
+                  </span>
+                )}
+                {location.source === 'auto_ip' && (
+                  <span className="text-[#554245] dark:text-[#DBC0C3] font-medium">
+                    · {lang === 'ar' ? 'تحديد تلقائي' : 'Auto-detected'}
+                  </span>
+                )}
               </div>
-              <ChevronDown
-                className={`w-5 h-5 text-[#554245] dark:text-[#DBC0C3] shrink-0 transition-transform duration-300 ${
-                  prayerAccordionOpen ? 'rotate-180' : ''
-                }`}
-              />
-            </button>
 
-            {prayerAccordionOpen && (
-              <div className="px-5 sm:px-6 pb-6 pt-3 border-t border-[#DBC0C3]/35 dark:border-white/10 space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <p className="text-xs text-[#6C1530] dark:text-[#FFB2BF] font-bold flex flex-wrap items-center gap-1.5 tabular-nums">
-                    <MapPin className="w-3.5 h-3.5 shrink-0" />
-                    <span>{lang === 'ar' ? location.labelAr : location.labelEn}</span>
-                    {location.source === 'gps' && typeof location.accuracyMeters === 'number' && (
-                      <span className="text-[#554245] dark:text-[#DBC0C3] font-medium">
-                        · {lang === 'ar' ? `GPS ±${formatNumber(location.accuracyMeters, lang)} م` : `GPS ±${location.accuracyMeters}m`}
-                      </span>
-                    )}
-                    {location.source === 'auto_ip' && (
-                      <span className="text-[#554245] dark:text-[#DBC0C3] font-medium">
-                        · {lang === 'ar' ? 'تحديد تلقائي' : 'Auto-detected'}
-                      </span>
-                    )}
-                  </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  value={
+                    location.source === 'preset'
+                      ? CITY_PRESETS.find(
+                          (c) => Math.abs(c.lat - location.lat) < 0.01 && Math.abs(c.lng - location.lng) < 0.01
+                        )?.id || 'custom'
+                      : 'custom'
+                  }
+                  aria-label={lang === 'ar' ? 'اختيار المدينة' : 'Select city'}
+                  onChange={(e) => {
+                    const found = CITY_PRESETS.find((c) => c.id === e.target.value);
+                    if (found) {
+                      applyLocation({
+                        labelAr: `${found.nameAr}، ${found.countryAr}`,
+                        labelEn: `${found.nameEn}, ${found.countryEn}`,
+                        lat: found.lat,
+                        lng: found.lng,
+                        method: found.method,
+                        source: 'preset',
+                        updatedAt: new Date().toISOString(),
+                      });
+                    }
+                  }}
+                  className="min-h-[42px] max-w-[200px] px-3.5 rounded-full bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/65 dark:border-white/12 text-xs font-semibold text-[#1C1B1C] dark:text-[#E6E1E2]"
+                >
+                  {location.source !== 'preset' && (
+                    <option value="custom">{lang === 'ar' ? location.labelAr : location.labelEn}</option>
+                  )}
+                  {(Object.keys(CITY_REGION_LABELS) as CityRegionKey[]).map((regionKey) => (
+                    <optgroup
+                      key={regionKey}
+                      label={lang === 'ar' ? CITY_REGION_LABELS[regionKey].ar : CITY_REGION_LABELS[regionKey].en}
+                    >
+                      {CITY_PRESETS.filter((c) => c.region === regionKey).map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {lang === 'ar' ? `${c.countryAr} — ${c.nameAr}` : `${c.countryEn} — ${c.nameEn}`}
+                        </option>
+                      ))}
+                    </optgroup>
+                  ))}
+                </select>
 
-                  <div className="flex flex-wrap items-center gap-2">
-                    <select
-                      value={
-                        location.source === 'preset'
-                          ? CITY_PRESETS.find(
-                              (c) => Math.abs(c.lat - location.lat) < 0.01 && Math.abs(c.lng - location.lng) < 0.01
-                            )?.id || 'custom'
-                          : 'custom'
-                      }
-                      aria-label={lang === 'ar' ? 'اختيار المدينة' : 'Select city'}
-                      onChange={(e) => {
-                        const found = CITY_PRESETS.find((c) => c.id === e.target.value);
-                        if (found) {
+                <button
+                  type="button"
+                  onClick={() => setSearchOpen((s) => !s)}
+                  aria-label={lang === 'ar' ? 'بحث عن مدينة' : 'Search city'}
+                  className={`min-h-[42px] min-w-[42px] rounded-full border flex items-center justify-center transition-colors ${
+                    searchOpen
+                      ? 'bg-[#F8DCDF] dark:bg-[#8A2D46]/55 border-[#6C1530]/40 dark:border-[#FFB2BF]/40 text-[#6C1530] dark:text-[#FFB2BF]'
+                      : 'bg-[#F7F2F3] dark:bg-[#201F20] border-[#DBC0C3]/65 dark:border-white/12 text-[#6C1530] dark:text-[#FFB2BF] hover:bg-[#F8DCDF]/60 dark:hover:bg-white/10'
+                  }`}
+                >
+                  <Search className="w-4 h-4" />
+                </button>
+
+                <button
+                  type="button"
+                  disabled={locating}
+                  onClick={() => void requestLocation()}
+                  className="min-h-[42px] px-4 rounded-full bg-[#276866] dark:bg-[#93D2CF] text-white dark:text-[#003736] text-xs font-bold flex items-center gap-1.5 hover:opacity-90 disabled:opacity-65 transition-all whitespace-nowrap"
+                >
+                  {locating ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <MapPin className="w-3.5 h-3.5" />}
+                  <span>{locating ? '...' : lang === 'ar' ? 'تحديث الموقع' : 'GPS'}</span>
+                </button>
+              </div>
+            </div>
+
+            {searchOpen && (
+              <div className="rounded-2xl bg-[#F7F2F3]/95 dark:bg-[#201F20]/95 border border-[#DBC0C3]/55 dark:border-white/10 p-3.5 space-y-3">
+                <form onSubmit={handleSearchPlace} className="flex gap-2">
+                  <input
+                    type="text"
+                    value={placeQuery}
+                    onChange={(e) => setPlaceQuery(e.target.value)}
+                    placeholder={lang === 'ar' ? 'ابحث باسم المدينة أو الحي...' : 'Search city or neighborhood...'}
+                    className="flex-1 min-h-[44px] px-4 rounded-full bg-white/95 dark:bg-[#141314] border border-[#DBC0C3]/65 dark:border-white/14 text-xs text-[#1C1B1C] dark:text-[#E6E1E2] focus:outline-none focus:border-[#6C1530] dark:focus:border-[#FFB2BF]"
+                  />
+                  <button
+                    type="submit"
+                    disabled={searchingPlace}
+                    className="min-h-[44px] px-5 rounded-full bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29] text-xs font-bold disabled:opacity-60 whitespace-nowrap"
+                  >
+                    {searchingPlace ? '...' : lang === 'ar' ? 'بحث' : 'Search'}
+                  </button>
+                </form>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="text-[#554245] dark:text-[#DBC0C3] font-medium">
+                    {lang === 'ar' ? 'طريقة الحساب الفلكي:' : 'Calculation Method:'}
+                  </span>
+                  <select
+                    value={location.method}
+                    onChange={(e) =>
+                      applyLocation({
+                        ...location,
+                        method: e.target.value as PrayerMethodKey,
+                        updatedAt: new Date().toISOString(),
+                      })
+                    }
+                    className="min-h-[38px] px-3.5 rounded-full bg-white/95 dark:bg-[#141314] border border-[#DBC0C3]/65 dark:border-white/14 text-xs font-semibold text-[#1C1B1C] dark:text-[#E6E1E2]"
+                  >
+                    {(Object.keys(CALCULATION_METHOD_LABELS) as PrayerMethodKey[]).map((key) => (
+                      <option key={key} value={key}>
+                        {lang === 'ar' ? CALCULATION_METHOD_LABELS[key].ar : CALCULATION_METHOD_LABELS[key].en}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {placeResults.length > 0 && (
+                  <div className="divide-y divide-[#DBC0C3]/40 dark:divide-white/10 max-h-44 overflow-y-auto">
+                    {placeResults.map((place, idx) => (
+                      <button
+                        key={`${place.lat}_${place.lng}_${idx}`}
+                        type="button"
+                        onClick={() => {
                           applyLocation({
-                            labelAr: `${found.nameAr}، ${found.countryAr}`,
-                            labelEn: `${found.nameEn}, ${found.countryEn}`,
-                            lat: found.lat,
-                            lng: found.lng,
-                            method: found.method,
-                            source: 'preset',
+                            labelAr: place.labelAr,
+                            labelEn: place.labelEn,
+                            lat: place.lat,
+                            lng: place.lng,
+                            method: place.method,
+                            source: 'search',
                             updatedAt: new Date().toISOString(),
                           });
-                        }
-                      }}
-                      className="min-h-[38px] max-w-[210px] px-3 rounded-full bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/60 dark:border-white/12 text-xs font-semibold text-[#1C1B1C] dark:text-[#E6E1E2]"
-                    >
-                      {location.source !== 'preset' && (
-                        <option value="custom">{lang === 'ar' ? location.labelAr : location.labelEn}</option>
-                      )}
-                      {(Object.keys(CITY_REGION_LABELS) as CityRegionKey[]).map((regionKey) => (
-                        <optgroup
-                          key={regionKey}
-                          label={lang === 'ar' ? CITY_REGION_LABELS[regionKey].ar : CITY_REGION_LABELS[regionKey].en}
-                        >
-                          {CITY_PRESETS.filter((c) => c.region === regionKey).map((c) => (
-                            <option key={c.id} value={c.id}>
-                              {lang === 'ar' ? `${c.countryAr} — ${c.nameAr}` : `${c.countryEn} — ${c.nameEn}`}
-                            </option>
-                          ))}
-                        </optgroup>
-                      ))}
-                    </select>
-                    <button
-                      type="button"
-                      onClick={() => setSearchOpen((s) => !s)}
-                      aria-label={lang === 'ar' ? 'بحث عن مدينة' : 'Search city'}
-                      className="w-9 h-9 rounded-full bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/60 dark:border-white/12 flex items-center justify-center hover:bg-[#F8DCDF]/60 dark:hover:bg-white/10 transition-colors"
-                    >
-                      <Search className="w-4 h-4 text-[#6C1530] dark:text-[#FFB2BF]" />
-                    </button>
-                    <button
-                      type="button"
-                      disabled={locating}
-                      onClick={() => void requestLocation()}
-                      className="min-h-[38px] px-3.5 rounded-full bg-[#276866] dark:bg-[#93D2CF] text-white dark:text-[#003736] text-xs font-bold flex items-center gap-1.5 hover:opacity-90 disabled:opacity-65 transition-all"
-                    >
-                      {locating ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <MapPin className="w-3.5 h-3.5" />}
-                      <span>{locating ? '...' : lang === 'ar' ? 'تحديث الموقع' : 'GPS'}</span>
-                    </button>
-                  </div>
-                </div>
-
-                {searchOpen && (
-                  <div className="rounded-2xl bg-[#F7F2F3]/90 dark:bg-[#201F20]/90 border border-[#DBC0C3]/50 dark:border-white/10 p-3.5 space-y-2.5">
-                    <form onSubmit={handleSearchPlace} className="flex gap-2">
-                      <input
-                        type="text"
-                        value={placeQuery}
-                        onChange={(e) => setPlaceQuery(e.target.value)}
-                        placeholder={lang === 'ar' ? 'ابحث باسم المدينة أو الحي...' : 'Search city or neighborhood...'}
-                        className="flex-1 min-h-[40px] px-3.5 rounded-full bg-white/90 dark:bg-[#141314] border border-[#DBC0C3]/60 dark:border-white/12 text-xs text-[#1C1B1C] dark:text-[#E6E1E2] focus:outline-none focus:border-[#6C1530] dark:focus:border-[#FFB2BF]"
-                      />
-                      <button
-                        type="submit"
-                        disabled={searchingPlace}
-                        className="min-h-[40px] px-4 rounded-full bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29] text-xs font-bold disabled:opacity-60"
+                          setSearchOpen(false);
+                          setPlaceResults([]);
+                        }}
+                        className="w-full py-2.5 px-2.5 text-start text-xs hover:bg-[#F8DCDF]/45 dark:hover:bg-white/10 rounded-xl flex items-center justify-between gap-2"
                       >
-                        {searchingPlace ? '...' : lang === 'ar' ? 'بحث' : 'Search'}
+                        <span className="font-semibold text-[#1C1B1C] dark:text-[#E6E1E2] truncate">
+                          {lang === 'ar' ? place.labelAr : place.labelEn}
+                        </span>
+                        <span className="text-[11px] font-mono text-[#554245] dark:text-[#DBC0C3] tabular-nums shrink-0">
+                          {place.lat.toFixed(2)}°, {place.lng.toFixed(2)}°
+                        </span>
                       </button>
-                    </form>
-
-                    <div className="flex items-center justify-between gap-2 text-[11px]">
-                      <span className="text-[#554245] dark:text-[#DBC0C3]">
-                        {lang === 'ar' ? 'طريقة الحساب:' : 'Method:'}
-                      </span>
-                      <select
-                        value={location.method}
-                        onChange={(e) =>
-                          applyLocation({
-                            ...location,
-                            method: e.target.value as PrayerMethodKey,
-                            updatedAt: new Date().toISOString(),
-                          })
-                        }
-                        className="min-h-[34px] px-3 rounded-full bg-white/90 dark:bg-[#141314] border border-[#DBC0C3]/60 dark:border-white/12 text-[11px] font-semibold text-[#1C1B1C] dark:text-[#E6E1E2]"
-                      >
-                        {(Object.keys(CALCULATION_METHOD_LABELS) as PrayerMethodKey[]).map((key) => (
-                          <option key={key} value={key}>
-                            {lang === 'ar' ? CALCULATION_METHOD_LABELS[key].ar : CALCULATION_METHOD_LABELS[key].en}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-
-                    {placeResults.length > 0 && (
-                      <div className="divide-y divide-[#DBC0C3]/40 dark:divide-white/10 max-h-44 overflow-y-auto">
-                        {placeResults.map((place, idx) => (
-                          <button
-                            key={`${place.lat}_${place.lng}_${idx}`}
-                            type="button"
-                            onClick={() => {
-                              applyLocation({
-                                labelAr: place.labelAr,
-                                labelEn: place.labelEn,
-                                lat: place.lat,
-                                lng: place.lng,
-                                method: place.method,
-                                source: 'search',
-                                updatedAt: new Date().toISOString(),
-                              });
-                              setSearchOpen(false);
-                              setPlaceResults([]);
-                            }}
-                            className="w-full py-2 px-2 text-start text-xs hover:bg-[#F8DCDF]/45 dark:hover:bg-white/10 rounded-xl flex items-center justify-between gap-2"
-                          >
-                            <span className="font-semibold text-[#1C1B1C] dark:text-[#E6E1E2] truncate">
-                              {lang === 'ar' ? place.labelAr : place.labelEn}
-                            </span>
-                            <span className="text-[10px] font-mono text-[#554245] dark:text-[#DBC0C3] tabular-nums shrink-0">
-                              {place.lat.toFixed(2)}°, {place.lng.toFixed(2)}°
-                            </span>
-                          </button>
-                        ))}
-                      </div>
-                    )}
+                    ))}
                   </div>
                 )}
+              </div>
+            )}
 
-                {locationError && (
-                  <div
-                    role="alert"
-                    className="rounded-2xl bg-[#FFDAD6]/75 dark:bg-[#93000A]/35 border border-[#BA1A1A]/30 px-3.5 py-2.5 text-xs text-[#93000A] dark:text-[#FFDAD6] flex flex-wrap items-center justify-between gap-2"
-                  >
-                    <span>{locationError}</span>
-                    <button
-                      type="button"
-                      disabled={locating}
-                      onClick={() => void requestLocation()}
-                      className="min-h-[34px] px-3.5 rounded-full bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29] text-xs font-bold disabled:opacity-60"
-                    >
-                      {lang === 'ar' ? 'إعادة المحاولة' : 'Retry'}
-                    </button>
-                  </div>
-                )}
+            {locationError && (
+              <div
+                role="alert"
+                className="rounded-2xl bg-[#FFDAD6]/80 dark:bg-[#93000A]/35 border border-[#BA1A1A]/30 px-4 py-3 text-xs text-[#93000A] dark:text-[#FFDAD6] flex flex-wrap items-center justify-between gap-2"
+              >
+                <span>{locationError}</span>
+                <button
+                  type="button"
+                  disabled={locating}
+                  onClick={() => void requestLocation()}
+                  className="min-h-[36px] px-4 rounded-full bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29] text-xs font-bold disabled:opacity-60 whitespace-nowrap"
+                >
+                  {lang === 'ar' ? 'إعادة المحاولة' : 'Retry'}
+                </button>
+              </div>
+            )}
 
-                {/* Highlighted Next Prayer Crystal Banner */}
-                <div className="rounded-[24px] bg-[#6C1530] dark:bg-[#8A2D46] text-white px-5 py-4 flex flex-wrap items-center justify-between gap-3 shadow-[0_14px_32px_-8px_rgba(108,21,48,0.35)]">
-                  <div className="space-y-0.5">
-                    <p className="text-[11px] font-semibold text-[#FFA8B9]">
-                      {schedule.activePrayerNowName
+            {/* Burgundy Crystal Hero Banner */}
+            <div className="hero-emerald-surface rounded-[24px] text-white p-5 sm:p-6 space-y-5">
+              <div className="flex flex-wrap items-start justify-between gap-4">
+                <div className="space-y-1.5 min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-xs font-semibold text-[#FFA8B9]">
+                      {inspectedPrayerRow
+                        ? lang === 'ar'
+                          ? 'عرض وقت الصلاة المختارة'
+                          : 'Selected Prayer Time'
+                        : schedule.activePrayerNowName
                         ? lang === 'ar'
                           ? 'وقت الصلاة الآن'
                           : 'Prayer Time Now'
                         : copy.nextPrayer}
-                    </p>
-                    <p className="font-quran text-2xl sm:text-3xl font-bold leading-tight">
-                      {nextPrayerDisplayLabel}
-                    </p>
+                    </span>
+                    {inspectedPrayerRow && (
+                      <button
+                        type="button"
+                        onClick={() => setInspectedPrayerKey(null)}
+                        className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white/15 hover:bg-white/25 text-[11px] font-bold text-white transition-colors"
+                      >
+                        <X className="w-3 h-3" />
+                        <span>{lang === 'ar' ? 'العودة للصلاة القادمة' : 'Live Next'}</span>
+                      </button>
+                    )}
                   </div>
-                  <div className="flex items-center gap-2.5">
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        setNotifFeedback(null);
-                        if (osNotifEnabled) {
-                          setOsPrayerBoardEnabled(false);
-                          setOsNotifEnabled(false);
-                          await clearPrayerBoardNotification();
-                          void syncPrayerNotificationsSchedule(lang);
-                        } else {
-                          const res = await enableOsPrayerBoard(lang);
-                          if (res.ok) setOsNotifEnabled(true);
-                          else {
-                            setNotifFeedback(
-                              lang === 'ar'
-                                ? 'اسمح بإذن الإشعارات من إعدادات الجهاز ليظهر شريط الصلاة في لوحة الإشعارات.'
-                                : 'Allow notification permissions in device settings to show prayer times in your notification shade.'
-                            );
-                          }
-                        }
-                      }}
-                      className={`min-h-[36px] px-3.5 rounded-full border text-[11px] font-bold flex items-center gap-1.5 transition-colors ${
-                        osNotifEnabled
-                          ? 'bg-[#AEEEEB] border-[#AEEEEB] text-[#003736]'
-                          : 'bg-white/15 border-white/25 text-white hover:bg-white/22'
-                      }`}
-                    >
-                      {osNotifEnabled ? <Bell className="w-3.5 h-3.5" /> : <BellOff className="w-3.5 h-3.5" />}
-                      <span>
-                        {osNotifEnabled
-                          ? lang === 'ar'
-                            ? 'الإشعارات مفعلة'
-                            : 'Alerts On'
-                          : lang === 'ar'
-                          ? 'تنبيه الإشعارات'
-                          : 'Notifications'}
-                      </span>
-                    </button>
-                    <span className="font-mono font-bold text-base sm:text-lg tabular-nums text-white">
-                      {formatFullCountdown(
-                        schedule.nextPrayerTime,
-                        nowMs,
-                        lang,
-                        Boolean(schedule.activePrayerNowName)
-                      )}
+
+                  <div className="flex flex-wrap items-baseline gap-3">
+                    <h2 className="font-quran text-3xl sm:text-4xl font-bold leading-tight text-white">
+                      {heroPrayerLabel}
+                    </h2>
+                    <span className="font-mono text-lg sm:text-xl font-bold text-[#AEEEEB] tabular-nums">
+                      {heroPrayerTimeLabel}
                     </span>
                   </div>
                 </div>
 
-                {notifFeedback && (
-                  <div className="rounded-2xl bg-[#FFDAD6]/75 dark:bg-[#93000A]/35 border border-[#BA1A1A]/30 px-3.5 py-2 text-xs text-[#93000A] dark:text-[#FFDAD6]">
-                    {notifFeedback}
+                {/* Live Countdown & Circular Lock / Bell Quick Triggers */}
+                <div className="flex items-center gap-2.5 ms-auto">
+                  <div className="text-end me-1">
+                    <p className="text-[11px] text-[#FFA8B9] font-medium">
+                      {lang === 'ar' ? 'المتبقي' : 'Remaining'}
+                    </p>
+                    <p className="font-mono text-xl sm:text-2xl font-bold tabular-nums text-white leading-tight">
+                      {heroCountdownText}
+                    </p>
                   </div>
-                )}
 
-                {remotePrayerCfg?.enabled &&
-                  remotePrayerCfg.announcementEnabled &&
-                  (remotePrayerCfg.announcementAr.trim() || remotePrayerCfg.announcementEn.trim()) && (
-                    <div className="rounded-2xl border border-[#276866]/25 dark:border-[#93D2CF]/30 bg-[#AEEEEB]/30 dark:bg-[#00504E]/35 px-4 py-3 flex items-start gap-2.5 text-xs">
-                      <Sparkles className="w-4 h-4 text-[#276866] dark:text-[#93D2CF] shrink-0 mt-0.5" />
-                      <div className="space-y-0.5">
-                        <p className="font-bold text-[#276866] dark:text-[#93D2CF]">
-                          {lang === 'ar' ? 'توجيه وتنبيه الصلاة' : 'Prayer Readiness Notice'}
-                        </p>
-                        <p className="text-[#1C1B1C] dark:text-[#E6E1E2] leading-relaxed">
-                          {lang === 'ar'
-                            ? remotePrayerCfg.announcementAr.trim() || remotePrayerCfg.announcementEn.trim()
-                            : remotePrayerCfg.announcementEn.trim() || remotePrayerCfg.announcementAr.trim()}
-                        </p>
-                      </div>
-                    </div>
-                  )}
-
-                {/* 6-Slot Prayer Times Grid */}
-                <div className="grid grid-cols-3 sm:grid-cols-6 gap-2.5 pt-1">
-                  {prayerRows.map((p) => {
-                    const isNext = schedule.nextPrayerName === p.key;
-                    return (
-                      <div
-                        key={p.key}
-                        className={`rounded-2xl px-2.5 py-3 text-center transition-all border ${
-                          isNext
-                            ? 'bg-[#F8DCDF]/80 dark:bg-[#8A2D46]/45 border-[#6C1530]/25 dark:border-[#FFB2BF]/30 text-[#6C1530] dark:text-[#FFB2BF] shadow-xs'
-                            : 'bg-[#F7F2F3]/85 dark:bg-[#201F20]/88 border-[#DBC0C3]/35 dark:border-white/8 text-[#1C1B1C] dark:text-[#E6E1E2]'
-                        }`}
-                      >
-                        <p
-                          className={`text-[11px] font-bold flex items-center justify-center gap-1 ${
-                            isNext ? 'text-[#6C1530] dark:text-[#FFB2BF]' : 'text-[#554245] dark:text-[#DBC0C3]'
-                          }`}
-                        >
-                          <span>{p.label}</span>
-                          {isNext && (
-                            <span
-                              className="w-1.5 h-1.5 rounded-full bg-[#6C1530] dark:bg-[#FFB2BF] shrink-0"
-                              aria-hidden="true"
-                            />
-                          )}
-                        </p>
-                        <p className="font-mono text-sm sm:text-base font-bold tabular-nums mt-1">
-                          {formatTime(p.time)}
-                        </p>
-                      </div>
-                    );
-                  })}
-                </div>
-
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#DBC0C3]/35 dark:border-white/10">
-                  <p className="text-[11px] text-[#554245] dark:text-[#DBC0C3]">
-                    {lang === 'ar'
-                      ? 'عرض الصلوات الخمس والعداد التنازلي مباشرة على شاشة القفل'
-                      : 'Show all 5 prayers and live countdown on your lock screen'}
-                  </p>
                   <button
                     type="button"
                     onClick={() => {
                       setLockPreviewTab('lockscreen');
                       setLockPreviewOpen(true);
                     }}
-                    className="min-h-[38px] px-3.5 rounded-full bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/70 dark:border-white/12 text-[11px] font-bold text-[#6C1530] dark:text-[#FFB2BF] inline-flex items-center gap-1.5 hover:bg-[#F8DCDF]/55 dark:hover:bg-white/10 transition-colors"
+                    aria-label={lang === 'ar' ? 'معاينة شاشة القفل' : 'Lock Screen Preview'}
+                    title={lang === 'ar' ? 'معاينة شاشة القفل' : 'Lock Screen Preview'}
+                    className="min-h-[44px] min-w-[44px] rounded-full bg-white/16 hover:bg-white/25 border border-white/25 text-white flex items-center justify-center transition-colors shrink-0"
                   >
-                    <Lock className="w-3.5 h-3.5" />
-                    <span>{lang === 'ar' ? 'معاينة شاشة القفل' : 'Lock Screen Preview'}</span>
+                    <Lock className="w-4 h-4" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => void handleToggleOsNotifications()}
+                    aria-label={
+                      osNotifEnabled
+                        ? lang === 'ar'
+                          ? 'إيقاف تنبيه شريط الإشعارات'
+                          : 'Turn off prayer shade alerts'
+                        : lang === 'ar'
+                        ? 'تفعيل تنبيه شريط الإشعارات'
+                        : 'Enable prayer shade alerts'
+                    }
+                    title={
+                      osNotifEnabled
+                        ? lang === 'ar'
+                          ? 'بطاقة الإشعارات مفعلة'
+                          : 'Notification board active'
+                        : lang === 'ar'
+                        ? 'تفعيل بطاقة الإشعارات'
+                        : 'Enable notification board'
+                    }
+                    className={`min-h-[44px] min-w-[44px] rounded-full border flex items-center justify-center transition-colors shrink-0 ${
+                      osNotifEnabled
+                        ? 'bg-[#AEEEEB] border-[#AEEEEB] text-[#003736]'
+                        : 'bg-white/16 hover:bg-white/25 border-white/25 text-white'
+                    }`}
+                  >
+                    {osNotifEnabled ? <Bell className="w-4 h-4" /> : <BellOff className="w-4 h-4" />}
                   </button>
                 </div>
               </div>
-            )}
-          </section>
 
-          {/* Accordion 2: Pre-Prayer Readiness, Android Overlay & Background Alerts */}
-          <section className="rounded-[28px] bg-white/85 dark:bg-[#1C1B1C]/86 backdrop-blur-xl border border-white/90 dark:border-white/12 shadow-[0_20px_50px_-12px_rgba(108,21,48,0.12)] dark:shadow-[0_20px_50px_-12px_rgba(0,0,0,0.5)] overflow-hidden transition-all">
-            <button
-              type="button"
-              onClick={() => setPrepAccordionOpen((o) => !o)}
-              aria-expanded={prepAccordionOpen}
-              className="w-full p-5 sm:p-6 flex items-center justify-between gap-3 text-start hover:bg-[#AEEEEB]/18 dark:hover:bg-white/5 transition-colors"
-            >
-              <div className="flex items-center gap-3.5 min-w-0">
-                <span className="w-11 h-11 rounded-2xl bg-[#AEEEEB]/75 dark:bg-[#00504E]/60 text-[#2E6E6C] dark:text-[#93D2CF] flex items-center justify-center shrink-0">
-                  {prepReminderOn ? <Bell className="w-5 h-5" /> : <BellOff className="w-5 h-5" />}
-                </span>
-                <div className="min-w-0 space-y-0.5">
-                  <h2 className="text-base sm:text-lg font-bold text-[#1C1B1C] dark:text-[#E6E1E2] truncate">
-                    {lang === 'ar' ? 'تذكير الاستعداد للصلاة' : 'Pre-Prayer Readiness'}
-                  </h2>
-                  <p className="text-xs font-medium text-[#554245] dark:text-[#DBC0C3] truncate tabular-nums">
-                    {prepReminderOn
+              {/* Hero Bottom Quick Actions */}
+              <div className="pt-3.5 border-t border-white/18 flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    setNotifFeedback(null);
+                    if (audioPlaying) {
+                      stopPrayerAlertSound('manual');
+                      return;
+                    }
+                    const res = await testPrayerNotificationSound(lang);
+                    if (res.osNotified) setOsNotifEnabled(true);
+                  }}
+                  className={`min-h-[42px] px-4 rounded-full text-xs font-bold flex items-center gap-1.5 transition-all whitespace-nowrap ${
+                    audioPlaying
+                      ? 'bg-[#FFDAD6] text-[#93000A]'
+                      : 'bg-white text-[#6C1530] hover:bg-[#F8DCDF]'
+                  }`}
+                >
+                  {audioPlaying ? <Square className="w-3.5 h-3.5 fill-current" /> : <Volume2 className="w-4 h-4" />}
+                  <span>
+                    {audioPlaying
                       ? lang === 'ar'
-                        ? `مفعّل • قبل ${formatNumber(firstPrepOffset, lang)} و ${formatNumber(secondPrepOffset, lang)} دقيقة`
-                        : `Active • ${firstPrepOffset} & ${secondPrepOffset} min before`
+                        ? 'إيقاف الصوت'
+                        : 'Stop Sound'
                       : lang === 'ar'
-                      ? 'متوقف • اضغط لضبط التنبيهات'
-                      : 'Paused • Tap to configure'}
-                  </p>
-                </div>
+                      ? 'تجربة الصوت'
+                      : 'Test Sound'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => void handleToggleOsNotifications()}
+                  className={`min-h-[42px] px-4 rounded-full border text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                    osNotifEnabled
+                      ? 'bg-[#AEEEEB] border-[#AEEEEB] text-[#003736]'
+                      : 'bg-white/14 border-white/25 text-white hover:bg-white/22'
+                  }`}
+                >
+                  {osNotifEnabled ? <Bell className="w-4 h-4" /> : <BellOff className="w-4 h-4" />}
+                  <span>
+                    {osNotifEnabled
+                      ? lang === 'ar'
+                        ? 'مثبّت بالإشعارات'
+                        : 'Pinned in Notifications'
+                      : lang === 'ar'
+                      ? 'تثبيت بالإشعارات'
+                      : 'Pin in Notifications'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLockPreviewTab('lockscreen');
+                    setLockPreviewOpen(true);
+                  }}
+                  className="min-h-[42px] px-4 rounded-full bg-white/12 border border-white/20 text-white hover:bg-white/20 text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                >
+                  <Lock className="w-3.5 h-3.5" />
+                  <span>{lang === 'ar' ? 'معاينة شاشة القفل' : 'Lock Screen Preview'}</span>
+                </button>
               </div>
-              <ChevronDown
-                className={`w-5 h-5 text-[#554245] dark:text-[#DBC0C3] shrink-0 transition-transform duration-300 ${
-                  prepAccordionOpen ? 'rotate-180' : ''
-                }`}
-              />
-            </button>
+            </div>
 
-            {prepAccordionOpen && (
-              <div className="px-5 sm:px-6 pb-6 pt-3 border-t border-[#DBC0C3]/35 dark:border-white/10 space-y-4">
-                <div className="rounded-2xl bg-[#F7F2F3]/85 dark:bg-[#201F20]/88 border border-[#DBC0C3]/40 dark:border-white/10 p-4 space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2.5">
-                    <div className="space-y-0.5 max-w-md">
-                      <p className="text-xs font-bold text-[#6C1530] dark:text-[#FFB2BF]">
-                        {lang === 'ar'
-                          ? `تذكير الاستعداد للصلاة (قبل ${formatNumber(firstPrepOffset, lang)} و${formatNumber(secondPrepOffset, lang)} دقيقة)`
-                          : `Pre-Prayer Readiness Alerts (${firstPrepOffset} & ${secondPrepOffset} min before)`}
-                      </p>
-                      <p className="text-[11px] text-[#554245] dark:text-[#DBC0C3] leading-relaxed">
-                        {lang === 'ar'
-                          ? 'ينبّهك بصوت «تجهزوا للصلاة يا عباد الله» وعبارة «اقتربت الصلاة» مع الدعاء المأثور.'
-                          : 'Speaks "Prepare for prayer" and notifies you with the prayer name and dua.'}
-                      </p>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const next = !prepVoiceOn;
-                          setPrePrayerVoiceEnabled(next);
-                          setPrepVoiceOn(next);
-                          void syncPrayerNotificationsSchedule(lang);
-                        }}
-                        className={`min-h-[34px] px-3 rounded-full text-[11px] font-bold border transition-colors whitespace-nowrap ${
-                          prepVoiceOn
-                            ? 'bg-[#AEEEEB]/75 dark:bg-[#00504E]/75 border-[#276866]/35 dark:border-[#93D2CF]/40 text-[#2E6E6C] dark:text-[#93D2CF]'
-                            : 'bg-white/90 dark:bg-[#141314] border-[#DBC0C3]/60 dark:border-white/12 text-[#554245] dark:text-[#DBC0C3]'
-                        }`}
-                      >
-                        {prepVoiceOn
-                          ? lang === 'ar'
-                            ? 'صوت المنبه البشري ✓'
-                            : 'Spoken Alert ✓'
-                          : lang === 'ar'
-                          ? 'بلا صوت بشري'
-                          : 'Voice Off'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const next = !prepReminderOn;
-                          setPrePrayerReminderEnabled(next);
-                          setPrepReminderOn(next);
-                          void syncPrayerNotificationsSchedule(lang);
-                        }}
-                        className={`min-h-[34px] px-3.5 rounded-full text-xs font-bold border transition-colors whitespace-nowrap ${
-                          prepReminderOn
-                            ? 'bg-[#6C1530] dark:bg-[#FFB2BF] border-[#6C1530] dark:border-[#FFB2BF] text-white dark:text-[#620C29]'
-                            : 'bg-white/90 dark:bg-[#141314] border-[#DBC0C3]/60 dark:border-white/12 text-[#554245] dark:text-[#DBC0C3]'
-                        }`}
-                      >
-                        {prepReminderOn
-                          ? lang === 'ar'
-                            ? 'مفعّل'
-                            : 'Enabled'
-                          : lang === 'ar'
-                          ? 'متوقف'
-                          : 'Paused'}
-                      </button>
-                    </div>
-                  </div>
+            {notifFeedback && (
+              <div className="rounded-2xl bg-[#FFDAD6]/80 dark:bg-[#93000A]/35 border border-[#BA1A1A]/30 px-4 py-2.5 text-xs text-[#93000A] dark:text-[#FFDAD6]">
+                {notifFeedback}
+              </div>
+            )}
 
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        const detail = await testPrePrayerReminder(lang, firstPrepOffset);
-                        setPrepPreview(detail);
-                      }}
-                      className="min-h-[34px] px-3.5 rounded-full border border-[#DBC0C3]/60 dark:border-white/15 bg-white/90 dark:bg-[#141314] text-[11px] font-bold text-[#6C1530] dark:text-[#FFB2BF] hover:border-[#6C1530] transition-colors"
-                    >
+            {remotePrayerCfg?.enabled &&
+              remotePrayerCfg.announcementEnabled &&
+              (remotePrayerCfg.announcementAr.trim() || remotePrayerCfg.announcementEn.trim()) && (
+                <div className="rounded-2xl border border-[#276866]/25 dark:border-[#93D2CF]/30 bg-[#AEEEEB]/30 dark:bg-[#00504E]/35 px-4 py-3 flex items-start gap-2.5 text-xs">
+                  <Sparkles className="w-4 h-4 text-[#276866] dark:text-[#93D2CF] shrink-0 mt-0.5" />
+                  <div className="space-y-0.5">
+                    <p className="font-bold text-[#276866] dark:text-[#93D2CF]">
+                      {lang === 'ar' ? 'توجيه وتنبيه الصلاة' : 'Prayer Readiness Notice'}
+                    </p>
+                    <p className="text-[#1C1B1C] dark:text-[#E6E1E2] leading-relaxed">
                       {lang === 'ar'
-                        ? `تجربة تنبيه ${formatNumber(firstPrepOffset, lang)} دقيقة`
-                        : `Preview ${firstPrepOffset}m Alert`}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        const detail = await testPrePrayerReminder(lang, secondPrepOffset);
-                        setPrepPreview(detail);
-                      }}
-                      className="min-h-[34px] px-3.5 rounded-full border border-[#DBC0C3]/60 dark:border-white/15 bg-white/90 dark:bg-[#141314] text-[11px] font-bold text-[#6C1530] dark:text-[#FFB2BF] hover:border-[#6C1530] transition-colors"
-                    >
-                      {lang === 'ar'
-                        ? `تجربة تنبيه ${formatNumber(secondPrepOffset, lang)} دقيقة`
-                        : `Preview ${secondPrepOffset}m Alert`}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        void playPrePrayerVoiceAlert(
-                          lang,
-                          undefined,
-                          undefined,
-                          activePrepPreview?.prayerKey || schedule.nextPrayerName,
-                          undefined,
-                          schedule.nextPrayerTime
-                        )
-                      }
-                      className="min-h-[34px] px-3.5 rounded-full bg-[#AEEEEB]/70 dark:bg-[#00504E]/65 border border-[#276866]/25 dark:border-[#93D2CF]/30 text-[11px] font-bold text-[#2E6E6C] dark:text-[#93D2CF] inline-flex items-center gap-1.5 hover:opacity-90 transition-all"
-                    >
-                      <Volume2 className="w-3.5 h-3.5" />
-                      <span>{lang === 'ar' ? 'سماع: تجهزوا للصلاة' : 'Hear Readiness Voice'}</span>
-                    </button>
+                        ? remotePrayerCfg.announcementAr.trim() || remotePrayerCfg.announcementEn.trim()
+                        : remotePrayerCfg.announcementEn.trim() || remotePrayerCfg.announcementAr.trim()}
+                    </p>
                   </div>
-
-                  {activePrepPreview && (
-                    <div className="rounded-xl border border-[#276866]/25 dark:border-[#93D2CF]/30 bg-white/90 dark:bg-[#141314] px-3.5 py-2.5 space-y-1">
-                      <div className="flex items-center justify-between gap-2">
-                        <p className="text-xs font-bold text-[#6C1530] dark:text-[#FFB2BF]">
-                          {activePrepPreview.headline}
-                        </p>
-                        {prepPreview && (
-                          <button
-                            type="button"
-                            onClick={() => setPrepPreview(null)}
-                            className="text-[10px] font-semibold text-[#554245] dark:text-[#DBC0C3] hover:text-[#6C1530]"
-                          >
-                            {lang === 'ar' ? 'إخفاء' : 'Hide'}
-                          </button>
-                        )}
-                      </div>
-                      <p className="text-xs font-semibold text-[#1C1B1C] dark:text-[#E6E1E2] leading-relaxed">
-                        {lang === 'ar' ? `الدعاء: «${activePrepPreview.dua}»` : `Dua: "${activePrepPreview.dua}"`}
-                      </p>
-                    </div>
-                  )}
                 </div>
+              )}
 
-                {overlayPerm.supported && (
-                  <div className="rounded-2xl bg-[#F7F2F3]/85 dark:bg-[#201F20]/88 border border-[#DBC0C3]/40 dark:border-white/10 p-4 space-y-2.5">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="space-y-0.5">
-                        <p className="text-xs font-bold text-[#6C1530] dark:text-[#FFB2BF] flex items-center gap-1.5">
-                          <Layers className="w-3.5 h-3.5 shrink-0" />
-                          <span>
-                            {lang === 'ar'
-                              ? 'الظهور فوق التطبيقات الأخرى عند الأذان'
-                              : 'Display Over Other Apps on Adhan'}
-                          </span>
-                        </p>
-                        <p className="text-[11px] text-[#554245] dark:text-[#DBC0C3]">
-                          {lang === 'ar'
-                            ? 'تفتح نافذة أذان كاملة فوق أي تطبيق مفتوح وشاشة القفل مع زر الإيقاف أو قلب الهاتف.'
-                            : 'Opens a full-screen Adhan card over active apps and lockscreen with quick silence controls.'}
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const next = !overlayOn;
-                          setAdhanOverlayEnabled(next);
-                          setOverlayOn(next);
-                          void syncPrayerNotificationsSchedule(lang);
-                        }}
-                        className={`min-h-[34px] px-3.5 rounded-full text-xs font-bold border transition-colors whitespace-nowrap ${
-                          overlayOn
-                            ? 'bg-[#6C1530] dark:bg-[#FFB2BF] border-[#6C1530] dark:border-[#FFB2BF] text-white dark:text-[#620C29]'
-                            : 'bg-white/90 dark:bg-[#141314] border-[#DBC0C3]/60 dark:border-white/12 text-[#554245] dark:text-[#DBC0C3]'
-                        }`}
-                      >
-                        {overlayOn
-                          ? lang === 'ar'
-                            ? 'مفعّل'
-                            : 'Enabled'
-                          : lang === 'ar'
-                          ? 'متوقف'
-                          : 'Paused'}
-                      </button>
-                    </div>
-
-                    {overlayOn && (!overlayPerm.granted || !overlayPerm.canUseFullScreenIntent) && (
-                      <div className="rounded-xl border border-[#BA1A1A]/30 bg-[#FFDAD6]/75 dark:bg-[#93000A]/35 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#93000A] dark:text-[#FFDAD6]">
-                        <span>
-                          {!overlayPerm.granted
-                            ? lang === 'ar'
-                              ? 'يرجى منح تطبيق نور إذن «الظهور فوق التطبيقات الأخرى» ليظهر الأذان تلقائياً فوق الشاشة.'
-                              : 'Grant "Display over other apps" permission so Adhan pops up automatically.'
-                            : lang === 'ar'
-                            ? 'يرجى تفعيل إذن «إشعارات ملء الشاشة» لظهور الأذان على شاشة القفل.'
-                            : 'Enable "Full-screen intents" permission for lockscreen Adhan display.'}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => void requestNativeAdhanOverlayAccess()}
-                          className="min-h-[30px] px-3 rounded-full bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29] font-bold whitespace-nowrap"
-                        >
-                          {lang === 'ar' ? 'تفعيل الإذن من الإعدادات' : 'Grant Permission'}
-                        </button>
-                      </div>
-                    )}
-
-                    <div className="flex flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => void testNativeAdhanOverlayScreen(lang)}
-                        className="min-h-[36px] px-3.5 rounded-full bg-[#AEEEEB]/70 dark:bg-[#00504E]/65 border border-[#276866]/25 dark:border-[#93D2CF]/30 text-[11px] font-bold text-[#2E6E6C] dark:text-[#93D2CF] hover:opacity-90 transition-all inline-flex items-center gap-1.5"
-                      >
-                        <Layers className="w-3.5 h-3.5" />
-                        <span>{lang === 'ar' ? 'تجربة شاشة الأذان' : 'Test Adhan Overlay'}</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setLockPreviewTab('overlay');
-                          setLockPreviewOpen(true);
-                        }}
-                        className="min-h-[36px] px-3.5 rounded-full bg-white/90 dark:bg-[#141314] border border-[#DBC0C3]/70 dark:border-white/12 text-[11px] font-bold text-[#6C1530] dark:text-[#FFB2BF] inline-flex items-center gap-1.5 hover:border-[#6C1530] transition-colors"
-                      >
-                        <Lock className="w-3.5 h-3.5" />
-                        <span>{lang === 'ar' ? 'معاينة التصميم' : 'Preview Design'}</span>
-                      </button>
-                      {overlayPerm.granted && overlayPerm.canUseFullScreenIntent && (
-                        <span className="text-[11px] font-semibold text-[#276866] dark:text-[#93D2CF]">
-                          {lang === 'ar' ? '✓ إذن الظهور فوق التطبيقات مفعّل' : '✓ Overlay permission granted'}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                )}
-
-                {/* Background & Lockscreen Athan Scheduling Row */}
-                <div className="rounded-2xl bg-[#F7F2F3]/85 dark:bg-[#201F20]/88 border border-[#DBC0C3]/40 dark:border-white/10 p-3.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                  <div className="text-[#554245] dark:text-[#DBC0C3] leading-relaxed">
-                    {bgInfo.isNative ? (
-                      <span className="font-semibold text-[#276866] dark:text-[#93D2CF]">
-                        {lang === 'ar'
-                          ? `منبّه أندرويد التلقائي نشط: تم جدولة ${formatNumber(bgInfo.scheduledCount, lang)} تنبيه وأذان للعمل حتى عند إغلاق التطبيق`
-                          : `Native Android Alarms Active: ${bgInfo.scheduledCount} prayers & reminders scheduled offline`}
-                      </span>
-                    ) : (
-                      <span>
-                        {lang === 'ar'
-                          ? `جدولة الخلفية (${formatNumber(bgInfo.scheduledCount, lang)} مواعيد): تعمل الإشعارات بالخلفية، ولتشغيل الأذان الصوتي أثناء قفل الشاشة فعّل وضع الإبقاء نشطاً.`
-                          : `Background sync (${bgInfo.scheduledCount} scheduled): enables OS notifications and lockscreen Athan keep-alive.`}
-                      </span>
-                    )}
-                  </div>
-
-                  {!bgInfo.isNative && (
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        const next = !keepAliveOn;
-                        const active = await setBackgroundKeepAliveEnabled(next, lang);
-                        setKeepAliveOn(active);
-                        void syncPrayerNotificationsSchedule(lang);
-                      }}
-                      className={`min-h-[32px] px-3.5 rounded-full font-bold transition-colors border whitespace-nowrap ${
-                        keepAliveOn
-                          ? 'bg-[#6C1530] dark:bg-[#FFB2BF] border-[#6C1530] dark:border-[#FFB2BF] text-white dark:text-[#620C29]'
-                          : 'bg-white/90 dark:bg-[#141314] border-[#DBC0C3]/60 dark:border-white/12 text-[#6C1530] dark:text-[#FFB2BF]'
+            {/* Interactive 6-Slot Prayer Times Strip */}
+            <div className="grid grid-cols-3 sm:grid-cols-6 gap-2.5">
+              {prayerRows.map((p) => {
+                const isNext = schedule.nextPrayerName === p.key;
+                const isInspected = inspectedPrayerKey === p.key;
+                return (
+                  <button
+                    key={p.key}
+                    type="button"
+                    onClick={() =>
+                      setInspectedPrayerKey((prev) => (prev === p.key ? null : (p.key as typeof inspectedPrayerKey)))
+                    }
+                    aria-pressed={isInspected}
+                    className={`min-h-[76px] rounded-2xl px-2.5 py-3 text-center transition-all border flex flex-col items-center justify-center gap-1 ${
+                      isInspected
+                        ? 'bg-[#6C1530] dark:bg-[#8A2D46] border-[#6C1530] dark:border-[#FFB2BF] text-white shadow-sm'
+                        : isNext
+                        ? 'bg-[#F8DCDF]/85 dark:bg-[#8A2D46]/45 border-[#6C1530]/35 dark:border-[#FFB2BF]/40 text-[#6C1530] dark:text-[#FFB2BF] shadow-xs'
+                        : 'bg-[#F7F2F3]/90 dark:bg-[#201F20]/90 border-[#DBC0C3]/45 dark:border-white/10 text-[#1C1B1C] dark:text-[#E6E1E2] hover:border-[#6C1530]/40 dark:hover:border-[#FFB2BF]/35'
+                    }`}
+                  >
+                    <p
+                      className={`text-xs font-bold flex items-center justify-center gap-1 ${
+                        isInspected
+                          ? 'text-[#FFD8DF]'
+                          : isNext
+                          ? 'text-[#6C1530] dark:text-[#FFB2BF]'
+                          : 'text-[#554245] dark:text-[#DBC0C3]'
                       }`}
                     >
-                      {keepAliveOn
-                        ? lang === 'ar'
-                          ? 'البقاء نشطاً بالخلفية: مفعّل'
-                          : 'Background Keep-Alive: On'
-                        : lang === 'ar'
-                        ? 'تشغيل بالخلفية وقفل الشاشة'
-                        : 'Enable Background Mode'}
-                    </button>
-                  )}
-                </div>
-              </div>
-            )}
+                      <span>{p.label}</span>
+                      {isNext && !isInspected && (
+                        <span
+                          className="w-1.5 h-1.5 rounded-full bg-[#6C1530] dark:bg-[#FFB2BF] shrink-0"
+                          aria-hidden="true"
+                        />
+                      )}
+                    </p>
+                    <p className="font-mono text-sm sm:text-base font-bold tabular-nums">
+                      {formatTime(p.time)}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
           </section>
 
-          {/* Accordion 3: Athan Voices & Alert Sound Test */}
-          <section className="rounded-[28px] bg-white/85 dark:bg-[#1C1B1C]/86 backdrop-blur-xl border border-white/90 dark:border-white/12 shadow-[0_20px_50px_-12px_rgba(108,21,48,0.12)] dark:shadow-[0_20px_50px_-12px_rgba(0,0,0,0.5)] overflow-hidden transition-all">
-            <button
-              type="button"
-              onClick={() => setAdhanAccordionOpen((o) => !o)}
-              aria-expanded={adhanAccordionOpen}
-              className="w-full p-5 sm:p-6 flex items-center justify-between gap-3 text-start hover:bg-[#F8DCDF]/20 dark:hover:bg-white/5 transition-colors"
-            >
-              <div className="flex items-center gap-3.5 min-w-0">
-                <span className="w-11 h-11 rounded-2xl bg-[#F8DCDF]/75 dark:bg-[#8A2D46]/45 text-[#6C1530] dark:text-[#FFB2BF] flex items-center justify-center shrink-0">
-                  <AudioLines className="w-5 h-5" />
+          {/* Cards 2 & 3 Balanced Desktop 2-Column Split */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-stretch">
+            {/* Card 2: Adhan Voice Selector & Live Audio Preview */}
+            <section className="rounded-[28px] bg-white/90 dark:bg-[#1C1B1C]/90 backdrop-blur-xl border border-[#DBC0C3]/55 dark:border-white/12 shadow-[0_20px_50px_-14px_rgba(108,21,48,0.12)] dark:shadow-[0_20px_50px_-14px_rgba(0,0,0,0.5)] p-5 sm:p-6 flex flex-col justify-between gap-4">
+              <AthanSoundManager lang={lang} showFlipToggle={false} />
+
+              <div className="pt-3.5 border-t border-[#DBC0C3]/40 dark:border-white/10 flex flex-wrap items-center justify-between gap-2.5">
+                <span className="text-xs font-semibold text-[#554245] dark:text-[#DBC0C3]">
+                  {lang === 'ar' ? `صوت الأذان النشط: ${selectedAdhanLabel}` : `Active Voice: ${selectedAdhanLabel}`}
                 </span>
-                <div className="min-w-0 space-y-0.5">
-                  <h2 className="text-base sm:text-lg font-bold text-[#1C1B1C] dark:text-[#E6E1E2] truncate">
-                    {lang === 'ar' ? 'أصوات الأذان والتنبيه' : 'Athan & Alert Voices'}
-                  </h2>
-                  <p className="text-xs font-medium text-[#554245] dark:text-[#DBC0C3] truncate">
-                    {selectedAdhanLabel}
-                  </p>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    setNotifFeedback(null);
+                    if (audioPlaying) {
+                      stopPrayerAlertSound('manual');
+                      return;
+                    }
+                    const res = await testPrayerNotificationSound(lang);
+                    if (res.osNotified) setOsNotifEnabled(true);
+                  }}
+                  className={`min-h-[40px] px-4 rounded-full text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                    audioPlaying
+                      ? 'bg-[#BA1A1A] text-white dark:bg-[#FFB4AB] dark:text-[#690005]'
+                      : 'bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29] hover:opacity-90'
+                  }`}
+                >
+                  {audioPlaying ? (
+                    <Square className="w-3.5 h-3.5 fill-current" />
+                  ) : (
+                    <Volume2 className="w-4 h-4" />
+                  )}
+                  <span>
+                    {audioPlaying
+                      ? lang === 'ar'
+                        ? 'إيقاف الأذان'
+                        : 'Stop Sound'
+                      : lang === 'ar'
+                      ? 'تجربة الإشعار بالصوت'
+                      : 'Test Alert Sound'}
+                  </span>
+                </button>
+              </div>
+            </section>
+
+            {/* Card 3: Smart Flip Silence, Background Keep-Alive, Pre-Prayer Readiness & Overlay */}
+            <section className="rounded-[28px] bg-white/90 dark:bg-[#1C1B1C]/90 backdrop-blur-xl border border-[#DBC0C3]/55 dark:border-white/12 shadow-[0_20px_50px_-14px_rgba(108,21,48,0.12)] dark:shadow-[0_20px_50px_-14px_rgba(0,0,0,0.5)] p-5 sm:p-6 space-y-4">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className="w-11 h-11 rounded-2xl bg-[#AEEEEB]/75 dark:bg-[#00504E]/60 text-[#2E6E6C] dark:text-[#93D2CF] flex items-center justify-center shrink-0">
+                    {prepReminderOn ? <Bell className="w-5 h-5" /> : <BellOff className="w-5 h-5" />}
+                  </span>
+                  <div className="min-w-0">
+                    <h2 className="text-sm sm:text-base font-bold text-[#1C1B1C] dark:text-[#E6E1E2] truncate">
+                      {lang === 'ar' ? 'تنبيهات الأذان الذكية والاستعداد' : 'Smart Silence & Readiness'}
+                    </h2>
+                    <p className="text-xs font-medium text-[#554245] dark:text-[#DBC0C3] truncate tabular-nums">
+                      {lang === 'ar'
+                        ? `مجدول بالخلفية (${formatNumber(bgInfo.scheduledCount, lang)})`
+                        : `Scheduled in background (${bgInfo.scheduledCount})`}
+                    </p>
+                  </div>
                 </div>
               </div>
-              <ChevronDown
-                className={`w-5 h-5 text-[#554245] dark:text-[#DBC0C3] shrink-0 transition-transform duration-300 ${
-                  adhanAccordionOpen ? 'rotate-180' : ''
-                }`}
-              />
-            </button>
 
-            {adhanAccordionOpen && (
-              <div className="px-5 sm:px-6 pb-6 pt-3 border-t border-[#DBC0C3]/35 dark:border-white/10 space-y-4">
-                <AthanSoundManager lang={lang} />
-
-                <div className="pt-3 border-t border-[#DBC0C3]/35 dark:border-white/10 flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-[#554245] dark:text-[#DBC0C3]">
-                    {lang === 'ar' ? 'اختبار إشعار الأذان الكامل' : 'Test Full Alert & Sound'}
+              {/* Flip-to-Silence Control Row */}
+              <div className="rounded-2xl bg-[#F7F2F3]/95 dark:bg-[#201F20]/95 border border-[#DBC0C3]/50 dark:border-white/10 p-4 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-start gap-3 min-w-0 flex-1">
+                  <span className="w-10 h-10 rounded-xl bg-[#F8DCDF]/80 dark:bg-[#8A2D46]/45 text-[#6C1530] dark:text-[#FFB2BF] flex items-center justify-center shrink-0">
+                    <Smartphone className="w-5 h-5" />
                   </span>
+                  <div className="space-y-0.5 min-w-0">
+                    <p className="text-xs sm:text-sm font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">
+                      {lang === 'ar' ? 'إيقاف الأذان عند قلب الهاتف' : 'Flip-to-Silence Adhan'}
+                    </p>
+                    <p className="text-[11px] text-[#554245] dark:text-[#DBC0C3] leading-relaxed">
+                      {lang === 'ar'
+                        ? 'إيقاف صوت الأذان تلقائياً بمجرد قلب الهاتف على وجهه.'
+                        : 'Automatically silence Adhan audio when phone is placed face-down.'}
+                    </p>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={flipEnabled}
+                  onClick={() => {
+                    const next = !flipEnabled;
+                    setFlipToSilenceEnabled(next);
+                    setFlipEnabledState(next);
+                  }}
+                  className={`min-h-[42px] px-4 rounded-full text-xs font-bold transition-colors border whitespace-nowrap shrink-0 ${
+                    flipEnabled
+                      ? 'bg-[#276866] dark:bg-[#93D2CF] border-[#276866] dark:border-[#93D2CF] text-white dark:text-[#003736]'
+                      : 'bg-white dark:bg-[#141314] border-[#DBC0C3]/75 dark:border-white/14 text-[#554245] dark:text-[#DBC0C3]'
+                  }`}
+                >
+                  {flipEnabled ? (lang === 'ar' ? 'مفعّل' : 'Enabled') : lang === 'ar' ? 'معطّل' : 'Off'}
+                </button>
+              </div>
+
+              {/* Background Keep-Alive Control Row */}
+              <div className="rounded-2xl bg-[#F7F2F3]/95 dark:bg-[#201F20]/95 border border-[#DBC0C3]/50 dark:border-white/10 p-4 flex flex-wrap items-center justify-between gap-3">
+                <div className="space-y-0.5 min-w-0 flex-1">
+                  <p className="text-xs font-bold text-[#276866] dark:text-[#93D2CF] tabular-nums">
+                    {bgInfo.isNative
+                      ? lang === 'ar'
+                        ? `منبّه أندرويد التلقائي نشط (${formatNumber(bgInfo.scheduledCount, lang)} مواعيد)`
+                        : `Native Android Alarms Active (${bgInfo.scheduledCount} scheduled)`
+                      : lang === 'ar'
+                      ? `البقاء نشطاً بالخلفية (${formatNumber(bgInfo.scheduledCount, lang)} مجدول)`
+                      : `Background Keep-Alive (${bgInfo.scheduledCount} scheduled)`}
+                  </p>
+                  <p className="text-[11px] text-[#554245] dark:text-[#DBC0C3] leading-relaxed">
+                    {bgInfo.isNative
+                      ? lang === 'ar'
+                        ? 'يعمل الأذان والتنبيه في الموعد بدقة حتى عند إغلاق التطبيق.'
+                        : 'Alarms and Adhan run offline with zero missed prayers.'
+                      : lang === 'ar'
+                      ? 'يحافظ على تشغيل الأذان الصوتي بدقة أثناء قفل الشاشة.'
+                      : 'Keeps scheduled audio alerts reliable while your screen is locked.'}
+                  </p>
+                </div>
+
+                {!bgInfo.isNative && (
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={keepAliveOn}
+                    onClick={async () => {
+                      const next = !keepAliveOn;
+                      const active = await setBackgroundKeepAliveEnabled(next, lang);
+                      setKeepAliveOn(active);
+                      void syncPrayerNotificationsSchedule(lang);
+                    }}
+                    className={`min-h-[42px] px-4 rounded-full text-xs font-bold transition-colors border whitespace-nowrap shrink-0 ${
+                      keepAliveOn
+                        ? 'bg-[#6C1530] dark:bg-[#FFB2BF] border-[#6C1530] dark:border-[#FFB2BF] text-white dark:text-[#620C29]'
+                        : 'bg-white dark:bg-[#141314] border-[#DBC0C3]/75 dark:border-white/14 text-[#6C1530] dark:text-[#FFB2BF]'
+                    }`}
+                  >
+                    {keepAliveOn
+                      ? lang === 'ar'
+                        ? 'مفعّل بالخلفية'
+                        : 'Keep-Alive On'
+                      : lang === 'ar'
+                      ? 'تفعيل البقاء نشطاً'
+                      : 'Enable Keep-Alive'}
+                  </button>
+                )}
+              </div>
+
+              {/* Pre-Prayer Readiness Alerts Row */}
+              <div className="rounded-2xl bg-[#F7F2F3]/95 dark:bg-[#201F20]/95 border border-[#DBC0C3]/50 dark:border-white/10 p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2.5">
+                  <div className="space-y-0.5 min-w-0 flex-1">
+                    <p className="text-xs font-bold text-[#6C1530] dark:text-[#FFB2BF] tabular-nums">
+                      {lang === 'ar'
+                        ? `تذكير الاستعداد للصلاة (${formatNumber(firstPrepOffset, lang)} و${formatNumber(secondPrepOffset, lang)} د)`
+                        : `Pre-Prayer Readiness (${firstPrepOffset} & ${secondPrepOffset}m)`}
+                    </p>
+                    <p className="text-[11px] text-[#554245] dark:text-[#DBC0C3] leading-relaxed">
+                      {lang === 'ar'
+                        ? 'تنبيه «تجهزوا للصلاة» قبل دخول الوقت مع الدعاء المأثور.'
+                        : 'Reminds you ahead of prayer time with spoken prompt and dua.'}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = !prepVoiceOn;
+                        setPrePrayerVoiceEnabled(next);
+                        setPrepVoiceOn(next);
+                        void syncPrayerNotificationsSchedule(lang);
+                      }}
+                      className={`min-h-[38px] px-3 rounded-full text-[11px] font-bold border transition-colors whitespace-nowrap ${
+                        prepVoiceOn
+                          ? 'bg-[#AEEEEB]/75 dark:bg-[#00504E]/75 border-[#276866]/35 dark:border-[#93D2CF]/40 text-[#2E6E6C] dark:text-[#93D2CF]'
+                          : 'bg-white dark:bg-[#141314] border-[#DBC0C3]/65 dark:border-white/12 text-[#554245] dark:text-[#DBC0C3]'
+                      }`}
+                    >
+                      {prepVoiceOn
+                        ? lang === 'ar'
+                          ? 'صوت بشري ✓'
+                          : 'Voice ✓'
+                        : lang === 'ar'
+                        ? 'بلا صوت'
+                        : 'Voice Off'}
+                    </button>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={prepReminderOn}
+                      onClick={() => {
+                        const next = !prepReminderOn;
+                        setPrePrayerReminderEnabled(next);
+                        setPrepReminderOn(next);
+                        void syncPrayerNotificationsSchedule(lang);
+                      }}
+                      className={`min-h-[38px] px-3.5 rounded-full text-xs font-bold border transition-colors whitespace-nowrap ${
+                        prepReminderOn
+                          ? 'bg-[#6C1530] dark:bg-[#FFB2BF] border-[#6C1530] dark:border-[#FFB2BF] text-white dark:text-[#620C29]'
+                          : 'bg-white dark:bg-[#141314] border-[#DBC0C3]/65 dark:border-white/12 text-[#554245] dark:text-[#DBC0C3]'
+                      }`}
+                    >
+                      {prepReminderOn
+                        ? lang === 'ar'
+                          ? 'مفعّل'
+                          : 'Enabled'
+                        : lang === 'ar'
+                        ? 'متوقف'
+                        : 'Paused'}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
                     onClick={async () => {
-                      setNotifFeedback(null);
-                      if (audioPlaying) {
-                        stopPrayerAlertSound();
-                        return;
-                      }
-                      const res = await testPrayerNotificationSound(lang);
-                      if (res.osNotified) setOsNotifEnabled(true);
+                      const detail = await testPrePrayerReminder(lang, firstPrepOffset);
+                      setPrepPreview(detail);
                     }}
-                    className={`min-h-[36px] px-4 rounded-full text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap ${
-                      audioPlaying
-                        ? 'bg-[#BA1A1A] text-white'
-                        : 'bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29] hover:opacity-90'
-                    }`}
+                    className="min-h-[38px] px-3.5 rounded-full border border-[#DBC0C3]/70 dark:border-white/15 bg-white dark:bg-[#141314] text-[11px] font-bold text-[#6C1530] dark:text-[#FFB2BF] hover:border-[#6C1530] transition-colors whitespace-nowrap"
                   >
-                    {audioPlaying ? (
-                      <Square className="w-3 h-3 fill-current" />
-                    ) : (
-                      <Volume2 className="w-3.5 h-3.5" />
-                    )}
-                    <span>
-                      {audioPlaying
-                        ? lang === 'ar'
-                          ? 'إيقاف الأذان'
-                          : 'Stop Sound'
-                        : lang === 'ar'
-                        ? 'تجربة الإشعار بالصوت'
-                        : 'Test Alert Sound'}
-                    </span>
+                    {lang === 'ar'
+                      ? `تجربة ${formatNumber(firstPrepOffset, lang)} د`
+                      : `Preview ${firstPrepOffset}m`}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const detail = await testPrePrayerReminder(lang, secondPrepOffset);
+                      setPrepPreview(detail);
+                    }}
+                    className="min-h-[38px] px-3.5 rounded-full border border-[#DBC0C3]/70 dark:border-white/15 bg-white dark:bg-[#141314] text-[11px] font-bold text-[#6C1530] dark:text-[#FFB2BF] hover:border-[#6C1530] transition-colors whitespace-nowrap"
+                  >
+                    {lang === 'ar'
+                      ? `تجربة ${formatNumber(secondPrepOffset, lang)} د`
+                      : `Preview ${secondPrepOffset}m`}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void playPrePrayerVoiceAlert(
+                        lang,
+                        undefined,
+                        undefined,
+                        activePrepPreview?.prayerKey || schedule.nextPrayerName,
+                        undefined,
+                        schedule.nextPrayerTime
+                      )
+                    }
+                    className="min-h-[38px] px-3.5 rounded-full bg-[#AEEEEB]/75 dark:bg-[#00504E]/65 border border-[#276866]/25 dark:border-[#93D2CF]/30 text-[11px] font-bold text-[#2E6E6C] dark:text-[#93D2CF] inline-flex items-center gap-1.5 hover:opacity-90 transition-all whitespace-nowrap"
+                  >
+                    <Volume2 className="w-3.5 h-3.5" />
+                    <span>{lang === 'ar' ? 'تجهزوا للصلاة' : 'Hear Prompt'}</span>
                   </button>
                 </div>
+
+                {activePrepPreview && (
+                  <div className="rounded-xl border border-[#276866]/25 dark:border-[#93D2CF]/30 bg-white dark:bg-[#141314] px-3.5 py-2.5 space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-xs font-bold text-[#6C1530] dark:text-[#FFB2BF]">
+                        {activePrepPreview.headline}
+                      </p>
+                      {prepPreview && (
+                        <button
+                          type="button"
+                          onClick={() => setPrepPreview(null)}
+                          className="text-[11px] font-semibold text-[#554245] dark:text-[#DBC0C3] hover:text-[#6C1530]"
+                        >
+                          {lang === 'ar' ? 'إخفاء' : 'Hide'}
+                        </button>
+                      )}
+                    </div>
+                    <p className="text-xs font-semibold text-[#1C1B1C] dark:text-[#E6E1E2] leading-relaxed">
+                      {lang === 'ar' ? `الدعاء: «${activePrepPreview.dua}»` : `Dua: "${activePrepPreview.dua}"`}
+                    </p>
+                  </div>
+                )}
               </div>
-            )}
-          </section>
+
+              {/* Android Overlay & Full-Screen Preview Bar */}
+              <div className="rounded-2xl bg-[#F7F2F3]/95 dark:bg-[#201F20]/95 border border-[#DBC0C3]/50 dark:border-white/10 p-4 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="space-y-0.5 min-w-0 flex-1">
+                    <p className="text-xs font-bold text-[#6C1530] dark:text-[#FFB2BF] flex items-center gap-1.5">
+                      <Layers className="w-4 h-4 shrink-0" />
+                      <span>
+                        {lang === 'ar'
+                          ? 'شاشة الأذان الكاملة فوق التطبيقات'
+                          : 'Full-Screen Adhan Overlay'}
+                      </span>
+                    </p>
+                    <p className="text-[11px] text-[#554245] dark:text-[#DBC0C3]">
+                      {overlayPerm.supported
+                        ? lang === 'ar'
+                          ? 'تفتح نافذة أذان كاملة فوق التطبيقات وشاشة القفل عند دخول الوقت.'
+                          : 'Displays a full-screen Adhan card over apps and lockscreen.'
+                        : lang === 'ar'
+                        ? 'عاين تصميم بطاقة شاشة القفل وشاشة الأذان الكاملة لتطبيق نور.'
+                        : 'Preview the Lock-Screen card and Full-Screen Adhan overlay.'}
+                    </p>
+                  </div>
+
+                  {overlayPerm.supported && (
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={overlayOn}
+                      onClick={() => {
+                        const next = !overlayOn;
+                        setAdhanOverlayEnabled(next);
+                        setOverlayOn(next);
+                        void syncPrayerNotificationsSchedule(lang);
+                      }}
+                      className={`min-h-[38px] px-3.5 rounded-full text-xs font-bold border transition-colors whitespace-nowrap ${
+                        overlayOn
+                          ? 'bg-[#6C1530] dark:bg-[#FFB2BF] border-[#6C1530] dark:border-[#FFB2BF] text-white dark:text-[#620C29]'
+                          : 'bg-white dark:bg-[#141314] border-[#DBC0C3]/65 dark:border-white/12 text-[#554245] dark:text-[#DBC0C3]'
+                      }`}
+                    >
+                      {overlayOn ? (lang === 'ar' ? 'مفعّل' : 'Enabled') : lang === 'ar' ? 'متوقف' : 'Paused'}
+                    </button>
+                  )}
+                </div>
+
+                {overlayPerm.supported && overlayOn && (!overlayPerm.granted || !overlayPerm.canUseFullScreenIntent) && (
+                  <div className="rounded-xl border border-[#BA1A1A]/30 bg-[#FFDAD6]/75 dark:bg-[#93000A]/35 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#93000A] dark:text-[#FFDAD6]">
+                    <span>
+                      {!overlayPerm.granted
+                        ? lang === 'ar'
+                          ? 'يرجى منح إذن «الظهور فوق التطبيقات الأخرى» ليظهر الأذان تلقائياً.'
+                          : 'Grant "Display over other apps" permission for automatic Adhan overlay.'
+                        : lang === 'ar'
+                        ? 'يرجى تفعيل إذن «إشعارات ملء الشاشة» لظهور الأذان على شاشة القفل.'
+                        : 'Enable "Full-screen intents" permission for lockscreen Adhan display.'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void requestNativeAdhanOverlayAccess()}
+                      className="min-h-[34px] px-3 rounded-full bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29] font-bold whitespace-nowrap"
+                    >
+                      {lang === 'ar' ? 'تفعيل الإذن' : 'Grant Permission'}
+                    </button>
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center gap-2">
+                  {overlayPerm.supported && (
+                    <button
+                      type="button"
+                      onClick={() => void testNativeAdhanOverlayScreen(lang)}
+                      className="min-h-[38px] px-3.5 rounded-full bg-[#AEEEEB]/75 dark:bg-[#00504E]/65 border border-[#276866]/25 dark:border-[#93D2CF]/30 text-[11px] font-bold text-[#2E6E6C] dark:text-[#93D2CF] hover:opacity-90 transition-all inline-flex items-center gap-1.5 whitespace-nowrap"
+                    >
+                      <Layers className="w-3.5 h-3.5" />
+                      <span>{lang === 'ar' ? 'تجربة شاشة الأذان' : 'Test Adhan Overlay'}</span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLockPreviewTab('overlay');
+                      setLockPreviewOpen(true);
+                    }}
+                    className="min-h-[38px] px-4 rounded-full bg-white dark:bg-[#141314] border border-[#DBC0C3]/75 dark:border-white/14 text-[11px] font-bold text-[#6C1530] dark:text-[#FFB2BF] inline-flex items-center gap-1.5 hover:border-[#6C1530] transition-colors whitespace-nowrap"
+                  >
+                    <Lock className="w-3.5 h-3.5" />
+                    <span>{lang === 'ar' ? 'معاينة شاشة الأذان والقفل' : 'Preview Overlay & Lock'}</span>
+                  </button>
+
+                  {overlayPerm.supported && overlayPerm.granted && overlayPerm.canUseFullScreenIntent && (
+                    <span className="text-[11px] font-semibold text-[#276866] dark:text-[#93D2CF]">
+                      {lang === 'ar' ? '✓ الإذن مفعّل' : '✓ Permission active'}
+                    </span>
+                  )}
+                </div>
+              </div>
+            </section>
+          </div>
         </div>
       )}
 

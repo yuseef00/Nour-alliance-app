@@ -59,6 +59,11 @@ import {
   AppDownloadConfig,
   AppDownloadSourceType,
   AppLogoScale,
+  SeasonalEffectType,
+  AppNotificationCategory,
+  AppNotificationRecord,
+  AppNotificationStatus,
+  AppNotificationTargetRoute,
   AppReleaseChannel,
   AppReleaseRecord,
   AppReleaseRolloutMode,
@@ -283,6 +288,7 @@ async function fetchFirestoreRestAppearance(): Promise<AppAppearance | null> {
         backgroundOpacity?: { doubleValue?: number; integerValue?: string };
         backgroundBlur?: { integerValue?: string; doubleValue?: number };
         appLogoScale?: { stringValue?: string };
+        seasonalEffect?: { stringValue?: string };
         updatedBy?: { stringValue?: string };
         updatedAt?: { timestampValue?: string };
       };
@@ -299,6 +305,7 @@ async function fetchFirestoreRestAppearance(): Promise<AppAppearance | null> {
       backgroundOpacity: Math.min(0.9, Math.max(0.05, Number.isFinite(opacityRaw) ? opacityRaw : 0.26)),
       backgroundBlur: Math.min(24, Math.max(0, Math.round(Number.isFinite(blurRaw) ? blurRaw : 0))),
       appLogoScale: normalizeAppLogoScale(f.appLogoScale?.stringValue),
+      seasonalEffect: normalizeSeasonalEffect(f.seasonalEffect?.stringValue),
       updatedBy: f.updatedBy?.stringValue,
       updatedAt: f.updatedAt?.timestampValue,
     };
@@ -476,7 +483,143 @@ export async function testConnection(): Promise<boolean> {
   }
 }
 
-const connectionReadyPromise = testConnection();
+let currentSdkReachable: boolean | null = null;
+let activeProbePromise: Promise<boolean> | null = null;
+let lastProbeStartedAt = 0;
+const sdkRecoveryListeners = new Set<() => void>();
+const networkRestRefreshListeners = new Set<() => void>();
+
+export async function ensureFirestoreSdkReachable(forceRecheck = false): Promise<boolean> {
+  if (!forceRecheck && currentSdkReachable === true) {
+    return true;
+  }
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    currentSdkReachable = false;
+    return false;
+  }
+  if (activeProbePromise) {
+    return activeProbePromise;
+  }
+  const prev = currentSdkReachable;
+  lastProbeStartedAt = Date.now();
+  activeProbePromise = testConnection()
+    .then((reachable) => {
+      currentSdkReachable = reachable;
+      if (reachable && prev !== true) {
+        for (const fn of Array.from(sdkRecoveryListeners)) {
+          try {
+            fn();
+          } catch {
+            // Isolate callback errors
+          }
+        }
+      }
+      return reachable;
+    })
+    .finally(() => {
+      activeProbePromise = null;
+    });
+  return activeProbePromise;
+}
+
+if (typeof window !== 'undefined') {
+  void ensureFirestoreSdkReachable(false);
+  let lastAutoSyncAt = 0;
+  const triggerNetworkRecovery = (forceSdk: boolean) => {
+    const now = Date.now();
+    if (now - lastAutoSyncAt < 15_000) return;
+    lastAutoSyncAt = now;
+    if (currentSdkReachable !== true && (forceSdk || now - lastProbeStartedAt >= 20_000)) {
+      void ensureFirestoreSdkReachable(true);
+    }
+    for (const fn of Array.from(networkRestRefreshListeners)) {
+      try {
+        fn();
+      } catch {
+        // Isolate callback errors
+      }
+    }
+  };
+  window.addEventListener('online', () => {
+    lastAutoSyncAt = 0;
+    triggerNetworkRecovery(true);
+  });
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') {
+        triggerNetworkRecovery(false);
+      }
+    });
+  }
+}
+
+function subscribeSdkWithRecovery(
+  attachSnapshot: () => () => void,
+  onRestSync?: () => void
+): () => void {
+  let cancelled = false;
+  let unsub: (() => void) | null = null;
+  let retryTimer: number | null = null;
+  let retryCount = 0;
+
+  if (onRestSync) {
+    onRestSync();
+    networkRestRefreshListeners.add(onRestSync);
+  }
+
+  const clearRetry = () => {
+    if (retryTimer !== null && typeof window !== 'undefined') {
+      window.clearTimeout(retryTimer);
+      retryTimer = null;
+    }
+  };
+
+  const attach = () => {
+    if (cancelled || unsub) return;
+    clearRetry();
+    sdkRecoveryListeners.delete(attach);
+    unsub = attachSnapshot();
+  };
+
+  const attemptAttach = () => {
+    if (cancelled || unsub) return;
+    void ensureFirestoreSdkReachable(false).then((reachable) => {
+      if (cancelled || unsub) return;
+      if (reachable) {
+        attach();
+        return;
+      }
+      sdkRecoveryListeners.add(attach);
+      if (typeof window !== 'undefined' && retryCount < 6) {
+        const delayMs = Math.min(60_000, 8_000 * Math.pow(1.6, retryCount));
+        retryCount += 1;
+        clearRetry();
+        retryTimer = window.setTimeout(() => {
+          void ensureFirestoreSdkReachable(true).then((ok) => {
+            if (!cancelled && ok) {
+              attach();
+            } else if (!cancelled) {
+              attemptAttach();
+            }
+          });
+        }, delayMs);
+      }
+    });
+  };
+
+  attemptAttach();
+
+  return () => {
+    cancelled = true;
+    clearRetry();
+    sdkRecoveryListeners.delete(attach);
+    if (onRestSync) {
+      networkRestRefreshListeners.delete(onRestSync);
+    }
+    unsub?.();
+    unsub = null;
+  };
+}
 
 export function subscribeToAuth(cb: (user: User | null) => void) {
   return onAuthStateChanged(auth, cb);
@@ -1472,12 +1615,29 @@ export function getAppLogoSizeClass(
   return LOGO_SIZE_CLASS_MAP[context][safeScale];
 }
 
+export function normalizeSeasonalEffect(raw?: unknown): SeasonalEffectType {
+  if (
+    raw === 'winter_snow' ||
+    raw === 'ramadan' ||
+    raw === 'shaban' ||
+    raw === 'rajab' ||
+    raw === 'eid_adha' ||
+    raw === 'eid_fitr' ||
+    raw === 'syrian_national' ||
+    raw === 'none'
+  ) {
+    return raw;
+  }
+  return 'none';
+}
+
 export const DEFAULT_APP_APPEARANCE: AppAppearance = {
   backgroundType: 'default_mosque',
   backgroundUrl: '/src/assets/images/mosque_backdrop.png',
   backgroundOpacity: 0.26,
   backgroundBlur: 0,
   appLogoScale: 'md',
+  seasonalEffect: 'none',
 };
 
 export function sanitizeAppearanceUrl(rawUrl: string): string {
@@ -1497,22 +1657,18 @@ export function sanitizeAppearanceUrl(rawUrl: string): string {
 }
 
 export function subscribeToAppAppearance(cb: (appearance: AppAppearance) => void): () => void {
-  let cancelled = false;
-  let unsub: (() => void) | null = null;
-
-  void fetchFirestoreRestAppearance().then((restAppearance) => {
-    if (!cancelled && restAppearance) {
-      cb(restAppearance);
-    }
-  });
-
-  void connectionReadyPromise.then((sdkReachable) => {
-    if (cancelled || !sdkReachable) return;
+  let active = true;
+  const syncRest = () => {
+    void fetchFirestoreRestAppearance().then((restAppearance) => {
+      if (active && restAppearance) cb(restAppearance);
+    });
+  };
+  const stopSdk = subscribeSdkWithRecovery(() => {
     const ref = doc(db, 'appConfig', 'appearance');
-    unsub = onSnapshot(
+    return onSnapshot(
       ref,
       (snap) => {
-        if (cancelled) return;
+        if (!active) return;
         if (!snap.exists()) {
           cb(DEFAULT_APP_APPEARANCE);
           return;
@@ -1525,6 +1681,7 @@ export function subscribeToAppAppearance(cb: (appearance: AppAppearance) => void
           backgroundOpacity: Math.min(0.9, Math.max(0.05, Number(d.backgroundOpacity ?? 0.26))),
           backgroundBlur: Math.min(24, Math.max(0, Math.round(Number(d.backgroundBlur ?? 0)))),
           appLogoScale: normalizeAppLogoScale(d.appLogoScale),
+          seasonalEffect: normalizeSeasonalEffect(d.seasonalEffect),
           updatedBy: d.updatedBy ? String(d.updatedBy) : undefined,
           updatedAt: d.updatedAt instanceof Timestamp ? d.updatedAt.toDate().toISOString() : undefined,
         });
@@ -1533,11 +1690,10 @@ export function subscribeToAppAppearance(cb: (appearance: AppAppearance) => void
         console.warn('Appearance subscription warning:', error);
       }
     );
-  });
-
+  }, syncRest);
   return () => {
-    cancelled = true;
-    unsub?.();
+    active = false;
+    stopSdk();
   };
 }
 
@@ -1558,6 +1714,7 @@ export async function updateAppAppearance(appearance: AppAppearance): Promise<vo
     backgroundOpacity: cleanOpacity,
     backgroundBlur: cleanBlur,
     appLogoScale: normalizeAppLogoScale(appearance.appLogoScale),
+    seasonalEffect: normalizeSeasonalEffect(appearance.seasonalEffect),
     updatedBy: currentUser.uid,
     updatedAt: serverTimestamp(),
   };
@@ -1712,22 +1869,18 @@ async function fetchFirestoreRestNavIcons(): Promise<NavIconsConfig | null> {
 }
 
 export function subscribeToNavIcons(cb: (icons: NavIconsConfig) => void): () => void {
-  let cancelled = false;
-  let unsub: (() => void) | null = null;
-
-  void fetchFirestoreRestNavIcons().then((restIcons) => {
-    if (!cancelled && restIcons) {
-      cb(restIcons);
-    }
-  });
-
-  void connectionReadyPromise.then((sdkReachable) => {
-    if (cancelled || !sdkReachable) return;
+  let active = true;
+  const syncRest = () => {
+    void fetchFirestoreRestNavIcons().then((restIcons) => {
+      if (active && restIcons) cb(restIcons);
+    });
+  };
+  const stopSdk = subscribeSdkWithRecovery(() => {
     const ref = doc(db, 'appConfig', 'navIcons');
-    unsub = onSnapshot(
+    return onSnapshot(
       ref,
       (snap) => {
-        if (cancelled) return;
+        if (!active) return;
         if (!snap.exists()) {
           cb(DEFAULT_NAV_ICONS);
           return;
@@ -1747,11 +1900,10 @@ export function subscribeToNavIcons(cb: (icons: NavIconsConfig) => void): () => 
         console.warn('Nav icons subscription warning:', error);
       }
     );
-  });
-
+  }, syncRest);
   return () => {
-    cancelled = true;
-    unsub?.();
+    active = false;
+    stopSdk();
   };
 }
 
@@ -1817,22 +1969,18 @@ async function fetchFirestoreRestCustomIcons(): Promise<CustomIconRecord[] | nul
 }
 
 export function subscribeToCustomIcons(cb: (icons: CustomIconRecord[]) => void): () => void {
-  let cancelled = false;
-  let unsub: (() => void) | null = null;
-
-  void fetchFirestoreRestCustomIcons().then((restList) => {
-    if (!cancelled && restList) {
-      cb(restList);
-    }
-  });
-
-  void connectionReadyPromise.then((sdkReachable) => {
-    if (cancelled || !sdkReachable) return;
+  let active = true;
+  const syncRest = () => {
+    void fetchFirestoreRestCustomIcons().then((restList) => {
+      if (active && restList) cb(restList);
+    });
+  };
+  const stopSdk = subscribeSdkWithRecovery(() => {
     const q = query(collection(db, 'customIcons'), where('iconId', '>=', ''));
-    unsub = onSnapshot(
+    return onSnapshot(
       q,
       (snap) => {
-        if (cancelled) return;
+        if (!active) return;
         const list: CustomIconRecord[] = [];
         snap.docs.forEach((d) => {
           const data = d.data();
@@ -1856,11 +2004,10 @@ export function subscribeToCustomIcons(cb: (icons: CustomIconRecord[]) => void):
         console.warn('Custom icons subscription warning:', error);
       }
     );
-  });
-
+  }, syncRest);
   return () => {
-    cancelled = true;
-    unsub?.();
+    active = false;
+    stopSdk();
   };
 }
 
@@ -1960,22 +2107,18 @@ export function sanitizeAppUpdateUrl(rawUrl: string): string {
 }
 
 export function subscribeToAppUpdate(cb: (config: AppUpdateConfig) => void): () => void {
-  let cancelled = false;
-  let unsub: (() => void) | null = null;
-
-  void fetchFirestoreRestAppUpdate().then((restUpdate) => {
-    if (!cancelled && restUpdate) {
-      cb(restUpdate);
-    }
-  });
-
-  void connectionReadyPromise.then((sdkReachable) => {
-    if (cancelled || !sdkReachable) return;
+  let active = true;
+  const syncRest = () => {
+    void fetchFirestoreRestAppUpdate().then((restUpdate) => {
+      if (active && restUpdate) cb(restUpdate);
+    });
+  };
+  const stopSdk = subscribeSdkWithRecovery(() => {
     const ref = doc(db, 'appConfig', 'appUpdate');
-    unsub = onSnapshot(
+    return onSnapshot(
       ref,
       (snap) => {
-        if (cancelled) return;
+        if (!active) return;
         if (!snap.exists()) {
           cb(DEFAULT_APP_UPDATE_CONFIG);
           return;
@@ -2004,11 +2147,10 @@ export function subscribeToAppUpdate(cb: (config: AppUpdateConfig) => void): () 
         console.warn('App update subscription warning:', error);
       }
     );
-  });
-
+  }, syncRest);
   return () => {
-    cancelled = true;
-    unsub?.();
+    active = false;
+    stopSdk();
   };
 }
 
@@ -2050,16 +2192,12 @@ export async function updateAppUpdateConfig(config: AppUpdateConfig): Promise<vo
   }
 }
 
-export const APK_CHUNK_SIZE_BYTES = 480 * 1024;
-export const MAX_APK_FILE_BYTES = 65_000_000;
-export const MAX_APK_CHUNKS = 150;
-
 export const DEFAULT_APP_DOWNLOAD_CONFIG: AppDownloadConfig = {
   enabled: false,
   sourceType: 'link',
   downloadUrl: '',
   packageId: '',
-  fileName: 'Nour-Quran.apk',
+  fileName: '',
   fileSizeBytes: 0,
   totalChunks: 0,
   versionLabel: CURRENT_APP_VERSION,
@@ -2088,75 +2226,35 @@ export function sanitizeAppDownloadUrl(rawUrl: string): string {
 
 export function isAppDownloadAvailable(config: AppDownloadConfig): boolean {
   if (!config.enabled) return false;
-  if (config.sourceType === 'link') {
-    return Boolean(sanitizeAppDownloadUrl(config.downloadUrl));
-  }
-  return Boolean(config.packageId) && config.totalChunks > 0 && config.fileSizeBytes > 0;
-}
-
-export function formatApkSizeMb(bytes: number): string {
-  if (!bytes || bytes <= 0) return '0 MB';
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
-function uint8ToBase64(bytes: Uint8Array): string {
-  const sliceLen = 0x4000;
-  let binary = '';
-  for (let i = 0; i < bytes.length; i += sliceLen) {
-    const sub = bytes.subarray(i, Math.min(i + sliceLen, bytes.length));
-    let chunkStr = '';
-    for (let j = 0; j < sub.length; j += 1) {
-      chunkStr += String.fromCharCode(sub[j]);
-    }
-    binary += chunkStr;
-  }
-  return btoa(binary);
-}
-
-function base64ToUint8(base64: string): Uint8Array<ArrayBuffer> {
-  const binary = atob(base64);
-  const len = binary.length;
-  const buffer = new ArrayBuffer(len);
-  const bytes = new Uint8Array(buffer);
-  for (let i = 0; i < len; i += 1) {
-    bytes[i] = binary.charCodeAt(i);
-  }
-  return bytes;
+  return Boolean(sanitizeAppDownloadUrl(config.downloadUrl));
 }
 
 export function subscribeToAppDownload(cb: (config: AppDownloadConfig) => void): () => void {
-  let cancelled = false;
-  let unsub: (() => void) | null = null;
-
-  void fetchFirestoreRestAppDownload().then((restConfig) => {
-    if (!cancelled && restConfig) {
-      cb(restConfig);
-    }
-  });
-
-  void connectionReadyPromise.then((sdkReachable) => {
-    if (cancelled || !sdkReachable) return;
+  let active = true;
+  const syncRest = () => {
+    void fetchFirestoreRestAppDownload().then((restConfig) => {
+      if (active && restConfig) cb(restConfig);
+    });
+  };
+  const stopSdk = subscribeSdkWithRecovery(() => {
     const ref = doc(db, 'appConfig', 'appDownload');
-    unsub = onSnapshot(
+    return onSnapshot(
       ref,
       (snap) => {
-        if (cancelled) return;
+        if (!active) return;
         if (!snap.exists()) {
           cb(DEFAULT_APP_DOWNLOAD_CONFIG);
           return;
         }
         const d = snap.data();
-        const sourceType: AppDownloadSourceType = d.sourceType === 'file' ? 'file' : 'link';
-        const fileSizeRaw = Number(d.fileSizeBytes ?? 0);
-        const totalChunksRaw = Number(d.totalChunks ?? 0);
         cb({
           enabled: Boolean(d.enabled),
-          sourceType,
+          sourceType: 'link',
           downloadUrl: sanitizeAppDownloadUrl(String(d.downloadUrl || '')),
-          packageId: String(d.packageId || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128),
-          fileName: String(d.fileName || 'Nour-Quran.apk').slice(0, 120),
-          fileSizeBytes: Math.max(0, Math.min(MAX_APK_FILE_BYTES, Math.round(Number.isFinite(fileSizeRaw) ? fileSizeRaw : 0))),
-          totalChunks: Math.max(0, Math.min(MAX_APK_CHUNKS, Math.round(Number.isFinite(totalChunksRaw) ? totalChunksRaw : 0))),
+          packageId: '',
+          fileName: '',
+          fileSizeBytes: 0,
+          totalChunks: 0,
           versionLabel: String(d.versionLabel || CURRENT_APP_VERSION).slice(0, 32),
           notesAr: String(d.notesAr ?? DEFAULT_APP_DOWNLOAD_CONFIG.notesAr).slice(0, 500),
           notesEn: String(d.notesEn ?? DEFAULT_APP_DOWNLOAD_CONFIG.notesEn).slice(0, 500),
@@ -2168,43 +2266,32 @@ export function subscribeToAppDownload(cb: (config: AppDownloadConfig) => void):
         console.warn('App download subscription warning:', error);
       }
     );
-  });
-
+  }, syncRest);
   return () => {
-    cancelled = true;
-    unsub?.();
+    active = false;
+    stopSdk();
   };
 }
 
 export async function updateAppDownloadConfig(config: AppDownloadConfig): Promise<void> {
   const currentUser = await ensureFreshVerifiedAuthToken();
-  const sourceType: AppDownloadSourceType = config.sourceType === 'file' ? 'file' : 'link';
   const trimmedUrl = config.downloadUrl.trim();
   const safeUrl = sanitizeAppDownloadHttpsUrl(trimmedUrl);
-  if (sourceType === 'link' && config.enabled && !safeUrl) {
+  if (config.enabled && !safeUrl) {
     throw new Error('Download URL must start with https://');
   }
   if (trimmedUrl && !safeUrl) {
     throw new Error('Download URL must start with https://');
   }
-  const safePackageId = config.packageId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128);
-  if (safePackageId) {
-    assertValidId(safePackageId);
-  }
-  if (sourceType === 'file' && config.enabled && (!safePackageId || config.totalChunks <= 0)) {
-    throw new Error('Please upload an APK file first');
-  }
-  const rawSize = Number(config.fileSizeBytes);
-  const rawChunks = Number(config.totalChunks);
   const path = 'appConfig/appDownload';
   const payload = {
     enabled: Boolean(config.enabled),
-    sourceType,
+    sourceType: 'link' as AppDownloadSourceType,
     downloadUrl: safeUrl,
-    packageId: safePackageId,
-    fileName: (config.fileName.trim() || 'Nour-Quran.apk').slice(0, 120),
-    fileSizeBytes: Math.trunc(Math.max(0, Math.min(MAX_APK_FILE_BYTES, Math.round(Number.isFinite(rawSize) ? rawSize : 0)))),
-    totalChunks: Math.trunc(Math.max(0, Math.min(MAX_APK_CHUNKS, Math.round(Number.isFinite(rawChunks) ? rawChunks : 0)))),
+    packageId: '',
+    fileName: '',
+    fileSizeBytes: 0,
+    totalChunks: 0,
     versionLabel: (config.versionLabel.trim() || CURRENT_APP_VERSION).slice(0, 32),
     notesAr: config.notesAr.trim().slice(0, 500),
     notesEn: config.notesEn.trim().slice(0, 500),
@@ -2218,235 +2305,27 @@ export async function updateAppDownloadConfig(config: AppDownloadConfig): Promis
   }
 }
 
-export async function deleteApkPackageFromFirestore(
-  packageId: string,
-  knownTotalChunks?: number
-): Promise<void> {
-  await ensureFreshVerifiedAuthToken();
-  const cleanId = packageId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128);
-  if (!cleanId) return;
-  assertValidId(cleanId);
-
-  let totalChunks = Math.max(0, Math.min(MAX_APK_CHUNKS, Math.round(knownTotalChunks || 0)));
-  if (!totalChunks) {
-    try {
-      const metaSnap = await getDoc(doc(db, 'appPackages', cleanId));
-      if (metaSnap.exists()) {
-        totalChunks = Math.max(0, Math.min(MAX_APK_CHUNKS, Number(metaSnap.data().totalChunks || 0)));
-      }
-    } catch {
-      // Ignore read failure and still attempt removing parent doc
-    }
-  }
-
-  for (let start = 0; start < totalChunks; start += 8) {
-    const batchIndices: number[] = [];
-    for (let idx = start; idx < Math.min(start + 8, totalChunks); idx += 1) {
-      batchIndices.push(idx);
-    }
-    await Promise.all(
-      batchIndices.map((idx) =>
-        deleteDoc(doc(db, 'appPackages', cleanId, 'chunks', `chunk_${idx}`)).catch(() => {})
-      )
-    );
-  }
-
-  try {
-    await deleteDoc(doc(db, 'appPackages', cleanId));
-  } catch (error) {
-    handleFirestoreError(error, OperationType.DELETE, `appPackages/${cleanId}`);
-  }
-}
-
-export async function uploadApkFileToFirestore(
-  file: File,
-  versionLabel: string,
-  onProgress?: (pct: number) => void
-): Promise<{
-  packageId: string;
-  fileName: string;
-  fileSizeBytes: number;
-  totalChunks: number;
-}> {
-  const currentUser = await ensureFreshVerifiedAuthToken();
-  if (!file || file.size <= 0) {
-    throw new Error('Empty file selected');
-  }
-  if (file.size > MAX_APK_FILE_BYTES) {
-    throw new Error('File exceeds maximum allowed 62 MB limit');
-  }
-
-  const totalChunks = Math.ceil(file.size / APK_CHUNK_SIZE_BYTES);
-  if (totalChunks < 1 || totalChunks > MAX_APK_CHUNKS) {
-    throw new Error('File exceeds maximum chunk count');
-  }
-
-  const rawName = (file.name || 'Nour-Quran.apk').trim();
-  const safeFileName = (rawName.replace(/[^\w.\-\u0600-\u06FF ]+/g, '_').slice(0, 120) || 'Nour-Quran.apk');
-  const packageId = `apk_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-  assertValidId(packageId);
-
-  const buffer = await file.arrayBuffer();
-  const allBytes = new Uint8Array(buffer);
-  const safeVersion = (versionLabel.trim() || CURRENT_APP_VERSION).slice(0, 32);
-
-  onProgress?.(2);
-
-  try {
-    await setDoc(doc(db, 'appPackages', packageId), {
-      packageId,
-      fileName: safeFileName,
-      mimeType: 'application/vnd.android.package-archive',
-      fileSizeBytes: allBytes.byteLength,
-      chunkSizeBytes: APK_CHUNK_SIZE_BYTES,
-      totalChunks,
-      versionLabel: safeVersion,
-      uploadedBy: currentUser.uid,
-      createdAt: serverTimestamp(),
-    });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, `appPackages/${packageId}`);
-  }
-
-  let completed = 0;
-  try {
-    for (let start = 0; start < totalChunks; start += 3) {
-      const batch: number[] = [];
-      for (let i = start; i < Math.min(start + 3, totalChunks); i += 1) {
-        batch.push(i);
-      }
-      await Promise.all(
-        batch.map(async (chunkIndex) => {
-          const offset = chunkIndex * APK_CHUNK_SIZE_BYTES;
-          const end = Math.min(offset + APK_CHUNK_SIZE_BYTES, allBytes.byteLength);
-          const chunkBytes = allBytes.subarray(offset, end);
-          const dataBase64 = uint8ToBase64(chunkBytes);
-          const chunkId = `chunk_${chunkIndex}`;
-          await setDoc(doc(db, 'appPackages', packageId, 'chunks', chunkId), {
-            packageId,
-            chunkId,
-            chunkIndex,
-            dataBase64,
-            uploadedBy: currentUser.uid,
-            createdAt: serverTimestamp(),
-          });
-          completed += 1;
-          onProgress?.(Math.min(99, Math.round((completed / totalChunks) * 100)));
-        })
-      );
-    }
-    onProgress?.(100);
-    return {
-      packageId,
-      fileName: safeFileName,
-      fileSizeBytes: allBytes.byteLength,
-      totalChunks,
-    };
-  } catch (error) {
-    void deleteApkPackageFromFirestore(packageId, totalChunks).catch(() => {});
-    handleFirestoreError(error, OperationType.CREATE, `appPackages/${packageId}/chunks`);
-  }
-}
-
-async function fetchFirestoreRestApkChunk(packageId: string, chunkId: string): Promise<string | null> {
-  if (typeof fetch !== 'function') return null;
-  const endpoint = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
-    firebaseConfig.projectId
-  )}/databases/${encodeURIComponent(
-    firebaseConfig.firestoreDatabaseId
-  )}/documents/appPackages/${encodeURIComponent(packageId)}/chunks/${encodeURIComponent(
-    chunkId
-  )}?key=${encodeURIComponent(firebaseConfig.apiKey)}`;
-  const res = await fetch(endpoint);
-  if (!res.ok) return null;
-  const json = (await res.json()) as {
-    fields?: {
-      dataBase64?: { stringValue?: string };
-    };
-  };
-  return json?.fields?.dataBase64?.stringValue || null;
-}
-
 export async function downloadAppFromConfig(
   config: AppDownloadConfig,
   onProgress?: (pct: number) => void
 ): Promise<void> {
   if (typeof window === 'undefined') return;
-
-  if (config.sourceType === 'link') {
-    const safeUrl = sanitizeAppDownloadUrl(config.downloadUrl);
-    if (!safeUrl) {
-      throw new Error('Download link is unavailable');
-    }
-    const anchor = document.createElement('a');
-    anchor.href = safeUrl;
-    anchor.target = '_blank';
-    anchor.rel = 'noopener noreferrer';
-    if (config.fileName) {
-      anchor.download = config.fileName;
-    }
-    document.body.appendChild(anchor);
-    anchor.click();
-    anchor.remove();
+  const safeUrl = sanitizeAppDownloadUrl(config.downloadUrl);
+  if (!safeUrl) {
+    throw new Error('Download link is unavailable');
+  }
+  onProgress?.(100);
+  if (Capacitor.isNativePlatform()) {
+    await openExternalBrowserUrl(safeUrl);
     return;
   }
-
-  const packageId = config.packageId.replace(/[^a-zA-Z0-9_-]/g, '');
-  const totalChunks = config.totalChunks;
-  if (!packageId || totalChunks <= 0) {
-    throw new Error('Uploaded app package is unavailable');
-  }
-  assertValidId(packageId);
-
-  onProgress?.(1);
-  const sdkReachable = await connectionReadyPromise;
-  const orderedParts: Uint8Array<ArrayBuffer>[] = new Array(totalChunks);
-  let completed = 0;
-
-  for (let start = 0; start < totalChunks; start += 4) {
-    const batch: number[] = [];
-    for (let i = start; i < Math.min(start + 4, totalChunks); i += 1) {
-      batch.push(i);
-    }
-    await Promise.all(
-      batch.map(async (chunkIndex) => {
-        const chunkId = `chunk_${chunkIndex}`;
-        let base64: string | null = null;
-        if (sdkReachable) {
-          try {
-            const snap = await getDoc(doc(db, 'appPackages', packageId, 'chunks', chunkId));
-            if (snap.exists()) {
-              base64 = String(snap.data().dataBase64 || '');
-            }
-          } catch {
-            // Fall back to REST API
-          }
-        }
-        if (!base64) {
-          base64 = await fetchFirestoreRestApkChunk(packageId, chunkId);
-        }
-        if (!base64) {
-          throw new Error(`Missing package chunk ${chunkIndex + 1}/${totalChunks}`);
-        }
-        orderedParts[chunkIndex] = base64ToUint8(base64);
-        completed += 1;
-        onProgress?.(Math.min(99, Math.round((completed / totalChunks) * 100)));
-      })
-    );
-  }
-
-  onProgress?.(100);
-  const blob = new Blob(orderedParts, { type: 'application/vnd.android.package-archive' });
-  const blobUrl = URL.createObjectURL(blob);
   const anchor = document.createElement('a');
-  anchor.href = blobUrl;
-  anchor.download = (config.fileName || 'Nour-Quran.apk').trim();
+  anchor.href = safeUrl;
+  anchor.target = '_blank';
+  anchor.rel = 'noopener noreferrer';
   document.body.appendChild(anchor);
   anchor.click();
   anchor.remove();
-  window.setTimeout(() => {
-    URL.revokeObjectURL(blobUrl);
-  }, 60_000);
 }
 
 export async function checkIsAdmin(user: User | null): Promise<boolean> {
@@ -2542,7 +2421,7 @@ async function resolveGeoLocation(): Promise<{ country: string; countryCode: str
 
 export async function recordSiteVisit(lang: Language): Promise<void> {
   try {
-    const sdkReachable = await connectionReadyPromise;
+    const sdkReachable = await ensureFirestoreSdkReachable(false);
     if (!sdkReachable) return;
     const visitSessionKey = `nour_visit_logged_${CURRENT_APP_VERSION}_${CURRENT_BUILD_NUMBER}`;
     if (sessionStorage.getItem(visitSessionKey) === '1') return;
@@ -2741,16 +2620,13 @@ export function sanitizeReciterPhotoUrl(rawUrl: string): string {
 export function subscribeToReciterPortraits(
   cb: (portraits: Record<number, string>) => void
 ): () => void {
-  let cancelled = false;
-  let unsub: (() => void) | null = null;
-
-  void connectionReadyPromise.then((sdkReachable) => {
-    if (cancelled || !sdkReachable) return;
+  let active = true;
+  const stopSdk = subscribeSdkWithRecovery(() => {
     const q = query(collection(db, 'reciterPortraits'), where('reciterId', '>=', 1));
-    unsub = onSnapshot(
+    return onSnapshot(
       q,
       (snap) => {
-        if (cancelled) return;
+        if (!active) return;
         const nextMap: Record<number, string> = {};
         snap.docs.forEach((d) => {
           const data = d.data();
@@ -2767,10 +2643,9 @@ export function subscribeToReciterPortraits(
       }
     );
   });
-
   return () => {
-    cancelled = true;
-    unsub?.();
+    active = false;
+    stopSdk();
   };
 }
 
@@ -3370,22 +3245,18 @@ async function fetchFirestoreRestPrayerConfig(): Promise<PrayerRemoteConfig | nu
 }
 
 export function subscribeToPrayerRemoteConfig(cb: (config: PrayerRemoteConfig) => void): () => void {
-  let cancelled = false;
-  let unsub: (() => void) | null = null;
-
-  void fetchFirestoreRestPrayerConfig().then((restCfg) => {
-    if (!cancelled && restCfg) {
-      cb(restCfg);
-    }
-  });
-
-  void connectionReadyPromise.then((sdkReachable) => {
-    if (cancelled || !sdkReachable) return;
+  let active = true;
+  const syncRest = () => {
+    void fetchFirestoreRestPrayerConfig().then((restCfg) => {
+      if (active && restCfg) cb(restCfg);
+    });
+  };
+  const stopSdk = subscribeSdkWithRecovery(() => {
     const ref = doc(db, 'appConfig', 'prayerConfig');
-    unsub = onSnapshot(
+    return onSnapshot(
       ref,
       (snap) => {
-        if (cancelled) return;
+        if (!active) return;
         if (!snap.exists()) {
           cb(DEFAULT_PRAYER_REMOTE_CONFIG);
           return;
@@ -3396,11 +3267,10 @@ export function subscribeToPrayerRemoteConfig(cb: (config: PrayerRemoteConfig) =
         console.warn('Prayer config subscription warning:', error);
       }
     );
-  });
-
+  }, syncRest);
   return () => {
-    cancelled = true;
-    unsub?.();
+    active = false;
+    stopSdk();
   };
 }
 
@@ -3517,6 +3387,25 @@ export async function updatePrayerRemoteConfig(config: PrayerRemoteConfig): Prom
 const MAX_PRAYER_AUDIO_FILE_BYTES = 5_000_000;
 const INLINE_PRAYER_AUDIO_THRESHOLD_BYTES = 380_000;
 const PRAYER_AUDIO_CHUNK_BYTES = 500_000;
+
+function uint8ToBase64(bytes: Uint8Array): string {
+  const CHUNK = 0x8000;
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += CHUNK) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + CHUNK));
+  }
+  return btoa(binary);
+}
+
+function base64ToUint8(b64: string): Uint8Array<ArrayBuffer> {
+  const bin = atob(b64);
+  const len = bin.length;
+  const bytes = new Uint8Array(new ArrayBuffer(len));
+  for (let i = 0; i < len; i++) {
+    bytes[i] = bin.charCodeAt(i);
+  }
+  return bytes;
+}
 
 export async function uploadPrayerAudioAsset(
   file: File,
@@ -3647,7 +3536,7 @@ export async function fetchPrayerAudioAssetBlob(assetId: string): Promise<{
   let inlineBase64 = '';
   let loadedMeta = false;
 
-  const sdkReachable = await connectionReadyPromise;
+  const sdkReachable = await ensureFirestoreSdkReachable(false);
   if (sdkReachable) {
     try {
       const snap = await getDoc(doc(db, 'prayerAudioAssets', cleanId));
@@ -3882,22 +3771,18 @@ async function fetchFirestoreRestAiConfig(): Promise<AiConfig | null> {
 }
 
 export function subscribeToAiConfig(cb: (config: AiConfig) => void): () => void {
-  let cancelled = false;
-  let unsub: (() => void) | null = null;
-
-  void fetchFirestoreRestAiConfig().then((restCfg) => {
-    if (!cancelled && restCfg) {
-      cb(restCfg);
-    }
-  });
-
-  void connectionReadyPromise.then((sdkReachable) => {
-    if (cancelled || !sdkReachable) return;
+  let active = true;
+  const syncRest = () => {
+    void fetchFirestoreRestAiConfig().then((restCfg) => {
+      if (active && restCfg) cb(restCfg);
+    });
+  };
+  const stopSdk = subscribeSdkWithRecovery(() => {
     const ref = doc(db, 'appConfig', 'aiConfig');
-    unsub = onSnapshot(
+    return onSnapshot(
       ref,
       (snap) => {
-        if (cancelled) return;
+        if (!active) return;
         if (!snap.exists()) {
           cb(DEFAULT_AI_CONFIG);
           return;
@@ -3908,11 +3793,10 @@ export function subscribeToAiConfig(cb: (config: AiConfig) => void): () => void 
         console.warn('AI config subscription warning:', error);
       }
     );
-  });
-
+  }, syncRest);
   return () => {
-    cancelled = true;
-    unsub?.();
+    active = false;
+    stopSdk();
   };
 }
 
@@ -4123,22 +4007,18 @@ async function fetchFirestoreRestOfficialPlatforms(): Promise<OfficialPlatformsC
 }
 
 export function subscribeToOfficialPlatforms(cb: (config: OfficialPlatformsConfig) => void): () => void {
-  let cancelled = false;
-  let unsub: (() => void) | null = null;
-
-  void fetchFirestoreRestOfficialPlatforms().then((restCfg) => {
-    if (!cancelled && restCfg) {
-      cb(restCfg);
-    }
-  });
-
-  void connectionReadyPromise.then((sdkReachable) => {
-    if (cancelled || !sdkReachable) return;
+  let active = true;
+  const syncRest = () => {
+    void fetchFirestoreRestOfficialPlatforms().then((restCfg) => {
+      if (active && restCfg) cb(restCfg);
+    });
+  };
+  const stopSdk = subscribeSdkWithRecovery(() => {
     const ref = doc(db, 'appConfig', 'officialPlatforms');
-    unsub = onSnapshot(
+    return onSnapshot(
       ref,
       (snap) => {
-        if (cancelled) return;
+        if (!active) return;
         if (!snap.exists()) {
           cb(DEFAULT_OFFICIAL_PLATFORMS_CONFIG);
           return;
@@ -4149,11 +4029,10 @@ export function subscribeToOfficialPlatforms(cb: (config: OfficialPlatformsConfi
         console.warn('Official platforms subscription warning:', error);
       }
     );
-  });
-
+  }, syncRest);
   return () => {
-    cancelled = true;
-    unsub?.();
+    active = false;
+    stopSdk();
   };
 }
 
@@ -4217,16 +4096,13 @@ export async function updateOfficialPlatformsConfig(
 }
 
 export function subscribeToAppReleases(cb: (releases: AppReleaseRecord[]) => void): () => void {
-  let cancelled = false;
-  let unsub: (() => void) | null = null;
-
-  void connectionReadyPromise.then((sdkReachable) => {
-    if (cancelled || !sdkReachable) return;
+  let active = true;
+  const stopSdk = subscribeSdkWithRecovery(() => {
     const q = query(collection(db, 'appReleases'), orderBy('createdAt', 'desc'), limit(40));
-    unsub = onSnapshot(
+    return onSnapshot(
       q,
       (snap) => {
-        if (cancelled) return;
+        if (!active) return;
         const rows: AppReleaseRecord[] = snap.docs.map((docSnap) => {
           const d = docSnap.data();
           const ch = d.channel === 'beta' || d.channel === 'hotfix' ? d.channel : 'stable';
@@ -4259,10 +4135,9 @@ export function subscribeToAppReleases(cb: (releases: AppReleaseRecord[]) => voi
       }
     );
   });
-
   return () => {
-    cancelled = true;
-    unsub?.();
+    active = false;
+    stopSdk();
   };
 }
 
@@ -4291,7 +4166,7 @@ export async function publishAppRelease(input: {
     Math.max(1, Math.min(1000000, Math.round(Number.isFinite(rawBuild) ? rawBuild : CURRENT_BUILD_NUMBER)))
   );
   const cleanSize = Math.trunc(
-    Math.max(0, Math.min(MAX_APK_FILE_BYTES, Math.round(Number.isFinite(rawSize) ? rawSize : 0)))
+    Math.max(0, Math.min(65_000_000, Math.round(Number.isFinite(rawSize) ? rawSize : 0)))
   );
 
   const path = `appReleases/${releaseId}`;
@@ -4304,7 +4179,7 @@ export async function publishAppRelease(input: {
     sourceType: input.sourceType,
     downloadUrl: cleanUrl,
     packageId: cleanPkgId,
-    fileName: (input.fileName.trim() || 'Nour-Quran.apk').slice(0, 120),
+    fileName: input.fileName.trim().slice(0, 120),
     fileSizeBytes: cleanSize,
     notesAr: input.notesAr.trim().slice(0, 1000),
     notesEn: input.notesEn.trim().slice(0, 1000),
@@ -4483,7 +4358,7 @@ async function fetchFirestoreRestSurvey(surveyId: string): Promise<SurveyRecord 
 export async function fetchSurveyById(surveyId: string): Promise<SurveyRecord | null> {
   assertValidId(surveyId);
   const path = `surveys/${surveyId}`;
-  const sdkReachable = await connectionReadyPromise;
+  const sdkReachable = await ensureFirestoreSdkReachable(false);
   if (sdkReachable) {
     try {
       const snap = await getDoc(doc(db, 'surveys', surveyId));
@@ -4505,20 +4380,115 @@ export async function fetchSurveyById(surveyId: string): Promise<SurveyRecord | 
   }
 }
 
+async function fetchFirestoreRestActiveSurveys(): Promise<SurveyRecord[] | null> {
+  if (typeof fetch !== 'function') return null;
+  const endpoint = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+    firebaseConfig.projectId
+  )}/databases/${encodeURIComponent(
+    firebaseConfig.firestoreDatabaseId
+  )}/documents:runQuery?key=${encodeURIComponent(firebaseConfig.apiKey)}`;
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = controller && typeof window !== 'undefined' ? window.setTimeout(() => controller.abort(), 9000) : null;
+  try {
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        structuredQuery: {
+          from: [{ collectionId: 'surveys' }],
+          where: {
+            compositeFilter: {
+              op: 'AND',
+              filters: [
+                {
+                  fieldFilter: {
+                    field: { fieldPath: 'status' },
+                    op: 'EQUAL',
+                    value: { stringValue: 'active' },
+                  },
+                },
+                {
+                  fieldFilter: {
+                    field: { fieldPath: 'notifyInApp' },
+                    op: 'EQUAL',
+                    value: { booleanValue: true },
+                  },
+                },
+              ],
+            },
+          },
+          limit: 10,
+        },
+      }),
+      ...(controller ? { signal: controller.signal } : {}),
+    });
+    if (!res.ok) return null;
+    const rows = (await res.json()) as Array<{
+      document?: { name?: string; fields?: Record<string, FirestoreRestValue> };
+    }>;
+    const out: SurveyRecord[] = [];
+    for (const row of rows) {
+      const f = row.document?.fields;
+      if (!f) continue;
+      const docId = row.document?.name?.split('/').pop() || '';
+      const rawQuestions: SurveyQuestion[] = (f.questions?.arrayValue?.values || []).map((item, idx) => {
+        const qf = item.mapValue?.fields || {};
+        const opts = (qf.options?.arrayValue?.values || [])
+          .map((v) => String(v.stringValue || '').trim())
+          .filter(Boolean);
+        return {
+          id: String(qf.id?.stringValue || `q_${idx + 1}`),
+          type: (qf.type?.stringValue || 'single') as SurveyQuestionType,
+          promptAr: String(qf.promptAr?.stringValue || ''),
+          promptEn: String(qf.promptEn?.stringValue || ''),
+          required: Boolean(qf.required?.booleanValue),
+          options: opts,
+        };
+      });
+      const createdAt = f.createdAt?.timestampValue || new Date().toISOString();
+      const updatedAt = f.updatedAt?.timestampValue || createdAt;
+      out.push({
+        surveyId: String(f.surveyId?.stringValue || docId),
+        titleAr: String(f.titleAr?.stringValue || ''),
+        titleEn: String(f.titleEn?.stringValue || ''),
+        descriptionAr: String(f.descriptionAr?.stringValue || ''),
+        descriptionEn: String(f.descriptionEn?.stringValue || ''),
+        status: 'active',
+        notifyInApp: Boolean(f.notifyInApp?.booleanValue),
+        questions: normalizeSurveyQuestions(rawQuestions),
+        createdBy: String(f.createdBy?.stringValue || ''),
+        createdAt,
+        updatedAt,
+      });
+    }
+    return out.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  } catch {
+    return null;
+  } finally {
+    if (timer !== null && typeof window !== 'undefined') {
+      window.clearTimeout(timer);
+    }
+  }
+}
+
 export function subscribeToActiveInAppSurveys(cb: (surveys: SurveyRecord[]) => void): () => void {
-  let cancelled = false;
-  let unsub: (() => void) | null = null;
-  const q = query(
-    collection(db, 'surveys'),
-    where('status', '==', 'active'),
-    where('notifyInApp', '==', true),
-    limit(10)
-  );
-  void connectionReadyPromise.then((sdkReachable) => {
-    if (cancelled || !sdkReachable) return;
-    unsub = onSnapshot(
+  let active = true;
+  const syncRest = () => {
+    void fetchFirestoreRestActiveSurveys().then((list) => {
+      if (active && list) cb(list);
+    });
+  };
+  const stopSdk = subscribeSdkWithRecovery(() => {
+    const q = query(
+      collection(db, 'surveys'),
+      where('status', '==', 'active'),
+      where('notifyInApp', '==', true),
+      limit(10)
+    );
+    return onSnapshot(
       q,
       (snap) => {
+        if (!active) return;
         const list = snap.docs
           .map((d) => mapSurveySnapshot(d.id, d.data() as Record<string, unknown>))
           .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
@@ -4528,22 +4498,21 @@ export function subscribeToActiveInAppSurveys(cb: (surveys: SurveyRecord[]) => v
         cb([]);
       }
     );
-  });
+  }, syncRest);
   return () => {
-    cancelled = true;
-    unsub?.();
+    active = false;
+    stopSdk();
   };
 }
 
 export function subscribeToAllSurveysAdmin(cb: (surveys: SurveyRecord[]) => void): () => void {
-  let cancelled = false;
-  let unsub: (() => void) | null = null;
-  const q = query(collection(db, 'surveys'), orderBy('createdAt', 'desc'), limit(60));
-  void connectionReadyPromise.then((sdkReachable) => {
-    if (cancelled || !sdkReachable) return;
-    unsub = onSnapshot(
+  let active = true;
+  const stopSdk = subscribeSdkWithRecovery(() => {
+    const q = query(collection(db, 'surveys'), orderBy('createdAt', 'desc'), limit(60));
+    return onSnapshot(
       q,
       (snap) => {
+        if (!active) return;
         const list = snap.docs.map((d) => mapSurveySnapshot(d.id, d.data() as Record<string, unknown>));
         cb(list);
       },
@@ -4553,8 +4522,8 @@ export function subscribeToAllSurveysAdmin(cb: (surveys: SurveyRecord[]) => void
     );
   });
   return () => {
-    cancelled = true;
-    unsub?.();
+    active = false;
+    stopSdk();
   };
 }
 
@@ -4713,18 +4682,17 @@ export function subscribeToSurveyResponsesAdmin(
     return () => {};
   }
   assertValidId(surveyId);
-  let cancelled = false;
-  let unsub: (() => void) | null = null;
-  const q = query(
-    collection(db, 'surveys', surveyId, 'responses'),
-    orderBy('createdAt', 'desc'),
-    limit(500)
-  );
-  void connectionReadyPromise.then((sdkReachable) => {
-    if (cancelled || !sdkReachable) return;
-    unsub = onSnapshot(
+  let active = true;
+  const stopSdk = subscribeSdkWithRecovery(() => {
+    const q = query(
+      collection(db, 'surveys', surveyId, 'responses'),
+      orderBy('createdAt', 'desc'),
+      limit(500)
+    );
+    return onSnapshot(
       q,
       (snap) => {
+        if (!active) return;
         const list: SurveyResponseRecord[] = snap.docs.map((d) => {
           const data = d.data();
           const createdAt =
@@ -4756,11 +4724,310 @@ export function subscribeToSurveyResponsesAdmin(
     );
   });
   return () => {
-    cancelled = true;
-    unsub?.();
+    active = false;
+    stopSdk();
   };
 }
 
+// ============================================================
+// App Broadcast Notifications (/appNotifications/{notificationId})
+// ============================================================
 
+const VALID_NOTIFICATION_ROUTES = new Set<AppNotificationTargetRoute>([
+  '',
+  '/',
+  '/quran',
+  '/tafsir',
+  '/recitations',
+  '/library',
+  '/adhkar',
+  '/prayer-times',
+  '/profile',
+]);
 
+export function sanitizeNotificationRoute(raw: string | undefined): AppNotificationTargetRoute {
+  const val = (raw || '').trim() as AppNotificationTargetRoute;
+  return VALID_NOTIFICATION_ROUTES.has(val) ? val : '';
+}
 
+export function sanitizeNotificationActionUrl(raw: string | undefined): string {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return '';
+  if (/^https:\/\/[^\s]+$/i.test(trimmed)) {
+    return trimmed.replace(/^https:\/\//i, 'https://').slice(0, 1000);
+  }
+  return '';
+}
+
+function normalizeNotificationCategory(raw: unknown): AppNotificationCategory {
+  if (raw === 'update' || raw === 'reminder' || raw === 'maintenance') return raw;
+  return 'announcement';
+}
+
+function mapAppNotificationSnapshot(id: string, data: Record<string, unknown>): AppNotificationRecord {
+  const createdAt =
+    data.createdAt instanceof Timestamp
+      ? data.createdAt.toDate().toISOString()
+      : typeof data.createdAt === 'string'
+      ? data.createdAt
+      : new Date().toISOString();
+  const updatedAt =
+    data.updatedAt instanceof Timestamp
+      ? data.updatedAt.toDate().toISOString()
+      : typeof data.updatedAt === 'string'
+      ? data.updatedAt
+      : createdAt;
+  return {
+    notificationId: String(data.notificationId || id),
+    titleAr: String(data.titleAr || '').slice(0, 140),
+    titleEn: String(data.titleEn || '').slice(0, 140),
+    bodyAr: String(data.bodyAr || '').slice(0, 1000),
+    bodyEn: String(data.bodyEn || '').slice(0, 1000),
+    category: normalizeNotificationCategory(data.category),
+    targetRoute: sanitizeNotificationRoute(typeof data.targetRoute === 'string' ? data.targetRoute : ''),
+    actionUrl: sanitizeNotificationActionUrl(typeof data.actionUrl === 'string' ? data.actionUrl : ''),
+    status: data.status === 'archived' ? 'archived' : 'active',
+    sendPush: Boolean(data.sendPush),
+    createdBy: String(data.createdBy || ''),
+    createdAt,
+    updatedAt,
+  };
+}
+
+async function fetchFirestoreRestAppNotifications(): Promise<AppNotificationRecord[] | null> {
+  if (typeof fetch !== 'function') return null;
+  const endpoint = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+    firebaseConfig.projectId
+  )}/databases/${encodeURIComponent(
+    firebaseConfig.firestoreDatabaseId
+  )}/documents:runQuery?key=${encodeURIComponent(firebaseConfig.apiKey)}`;
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = controller && typeof window !== 'undefined' ? window.setTimeout(() => controller.abort(), 9000) : null;
+  try {
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        structuredQuery: {
+          from: [{ collectionId: 'appNotifications' }],
+          where: {
+            fieldFilter: {
+              field: { fieldPath: 'status' },
+              op: 'EQUAL',
+              value: { stringValue: 'active' },
+            },
+          },
+          limit: 30,
+        },
+      }),
+      ...(controller ? { signal: controller.signal } : {}),
+    });
+    if (!res.ok) return null;
+    const rows = (await res.json()) as Array<{
+      document?: { name?: string; fields?: Record<string, FirestoreRestValue> };
+    }>;
+    const list: AppNotificationRecord[] = [];
+    for (const row of rows) {
+      const f = row.document?.fields;
+      if (!f) continue;
+      const docId = row.document?.name?.split('/').pop() || '';
+      const createdAt = f.createdAt?.timestampValue || new Date().toISOString();
+      const updatedAt = f.updatedAt?.timestampValue || createdAt;
+      list.push({
+        notificationId: String(f.notificationId?.stringValue || docId),
+        titleAr: String(f.titleAr?.stringValue || '').slice(0, 140),
+        titleEn: String(f.titleEn?.stringValue || '').slice(0, 140),
+        bodyAr: String(f.bodyAr?.stringValue || '').slice(0, 1000),
+        bodyEn: String(f.bodyEn?.stringValue || '').slice(0, 1000),
+        category: normalizeNotificationCategory(f.category?.stringValue),
+        targetRoute: sanitizeNotificationRoute(f.targetRoute?.stringValue),
+        actionUrl: sanitizeNotificationActionUrl(f.actionUrl?.stringValue),
+        status: 'active',
+        sendPush: Boolean(f.sendPush?.booleanValue),
+        createdBy: String(f.createdBy?.stringValue || ''),
+        createdAt,
+        updatedAt,
+      });
+    }
+    return list.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  } catch {
+    return null;
+  } finally {
+    if (timer !== null && typeof window !== 'undefined') {
+      window.clearTimeout(timer);
+    }
+  }
+}
+
+export function subscribeToActiveAppNotifications(
+  cb: (notifications: AppNotificationRecord[]) => void
+): () => void {
+  let active = true;
+  const syncRest = () => {
+    void fetchFirestoreRestAppNotifications().then((list) => {
+      if (active && list) cb(list);
+    });
+  };
+  const stopSdk = subscribeSdkWithRecovery(() => {
+    const q = query(
+      collection(db, 'appNotifications'),
+      where('status', '==', 'active'),
+      limit(30)
+    );
+    return onSnapshot(
+      q,
+      (snap) => {
+        if (!active) return;
+        const list = snap.docs
+          .map((d) => mapAppNotificationSnapshot(d.id, d.data() as Record<string, unknown>))
+          .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+        cb(list);
+      },
+      (error) => {
+        console.warn('App notifications subscription warning:', error);
+      }
+    );
+  }, syncRest);
+  return () => {
+    active = false;
+    stopSdk();
+  };
+}
+
+export function subscribeToAllAppNotificationsAdmin(
+  cb: (notifications: AppNotificationRecord[]) => void
+): () => void {
+  let active = true;
+  const stopSdk = subscribeSdkWithRecovery(() => {
+    const q = query(collection(db, 'appNotifications'), orderBy('createdAt', 'desc'), limit(60));
+    return onSnapshot(
+      q,
+      (snap) => {
+        if (!active) return;
+        const list = snap.docs.map((d) =>
+          mapAppNotificationSnapshot(d.id, d.data() as Record<string, unknown>)
+        );
+        cb(list);
+      },
+      () => {
+        cb([]);
+      }
+    );
+  });
+  return () => {
+    active = false;
+    stopSdk();
+  };
+}
+
+export async function createAppNotificationAdmin(input: {
+  titleAr: string;
+  titleEn: string;
+  bodyAr: string;
+  bodyEn: string;
+  category: AppNotificationCategory;
+  targetRoute: AppNotificationTargetRoute;
+  actionUrl: string;
+  status: AppNotificationStatus;
+  sendPush: boolean;
+}): Promise<AppNotificationRecord> {
+  const currentUser = await ensureFreshVerifiedAuthToken();
+  const notificationId = `ntf_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+  assertValidId(notificationId);
+
+  const titleAr = input.titleAr.trim().slice(0, 140);
+  const bodyAr = input.bodyAr.trim().slice(0, 1000);
+  if (!titleAr || !bodyAr) {
+    throw new Error('Notification Arabic title and body are required');
+  }
+  const rawActionUrl = (input.actionUrl || '').trim();
+  const safeActionUrl = sanitizeNotificationActionUrl(rawActionUrl);
+  if (rawActionUrl && !safeActionUrl) {
+    throw new Error('Notification external link must start with https://');
+  }
+
+  const path = `appNotifications/${notificationId}`;
+  const payload = {
+    notificationId,
+    titleAr,
+    titleEn: (input.titleEn || '').trim().slice(0, 140),
+    bodyAr,
+    bodyEn: (input.bodyEn || '').trim().slice(0, 1000),
+    category: normalizeNotificationCategory(input.category),
+    targetRoute: sanitizeNotificationRoute(input.targetRoute),
+    actionUrl: safeActionUrl,
+    status: (input.status === 'archived' ? 'archived' : 'active') as AppNotificationStatus,
+    sendPush: Boolean(input.sendPush),
+    createdBy: currentUser.uid,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    await setDoc(doc(db, 'appNotifications', notificationId), payload);
+    const nowIso = new Date().toISOString();
+    return {
+      ...payload,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateAppNotificationAdmin(
+  notificationId: string,
+  patch: {
+    titleAr: string;
+    titleEn: string;
+    bodyAr: string;
+    bodyEn: string;
+    category: AppNotificationCategory;
+    targetRoute: AppNotificationTargetRoute;
+    actionUrl: string;
+    status: AppNotificationStatus;
+    sendPush: boolean;
+  }
+): Promise<void> {
+  await ensureFreshVerifiedAuthToken();
+  assertValidId(notificationId);
+  const titleAr = patch.titleAr.trim().slice(0, 140);
+  const bodyAr = patch.bodyAr.trim().slice(0, 1000);
+  if (!titleAr || !bodyAr) {
+    throw new Error('Notification Arabic title and body are required');
+  }
+  const rawActionUrl = (patch.actionUrl || '').trim();
+  const safeActionUrl = sanitizeNotificationActionUrl(rawActionUrl);
+  if (rawActionUrl && !safeActionUrl) {
+    throw new Error('Notification external link must start with https://');
+  }
+  const path = `appNotifications/${notificationId}`;
+  try {
+    await updateDoc(doc(db, 'appNotifications', notificationId), {
+      titleAr,
+      titleEn: (patch.titleEn || '').trim().slice(0, 140),
+      bodyAr,
+      bodyEn: (patch.bodyEn || '').trim().slice(0, 1000),
+      category: normalizeNotificationCategory(patch.category),
+      targetRoute: sanitizeNotificationRoute(patch.targetRoute),
+      actionUrl: safeActionUrl,
+      status: (patch.status === 'archived' ? 'archived' : 'active') as AppNotificationStatus,
+      sendPush: Boolean(patch.sendPush),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteAppNotificationAdmin(notificationId: string): Promise<void> {
+  await ensureFreshVerifiedAuthToken();
+  assertValidId(notificationId);
+  const path = `appNotifications/${notificationId}`;
+  try {
+    await deleteDoc(doc(db, 'appNotifications', notificationId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}

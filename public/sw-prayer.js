@@ -284,9 +284,37 @@ async function checkBackgroundPrayersNow() {
   }
 }
 
+const SW_VERSION = '1.2.0';
+
 self.addEventListener('message', (event) => {
   const data = event.data;
   if (!data || typeof data !== 'object') return;
+  if (data.type === 'SKIP_WAITING') {
+    self.skipWaiting();
+    return;
+  }
+  if (data.type === 'SHOW_ADMIN_NOTIFICATION' && data.payload) {
+    const p = data.payload;
+    const isAr = p.lang === 'ar';
+    event.waitUntil(
+      self.registration.showNotification(String(p.title || 'نور — تنبيه جديد'), {
+        body: String(p.body || ''),
+        icon: '/pwa-192x192.png',
+        badge: '/pwa-192x192.png',
+        tag: `nour-admin-notif-${String(p.notificationId || Date.now())}`,
+        renotify: true,
+        dir: isAr ? 'rtl' : 'ltr',
+        lang: isAr ? 'ar' : 'en',
+        data: {
+          type: 'admin-broadcast',
+          notificationId: String(p.notificationId || ''),
+          route: String(p.targetRoute || ''),
+          url: String(p.actionUrl || p.targetRoute || '/'),
+        },
+      }).catch(() => {})
+    );
+    return;
+  }
   if (data.type === 'SYNC_PRAYER_SCHEDULE') {
     event.waitUntil(
       (async () => {
@@ -326,7 +354,28 @@ self.addEventListener('install', () => {
 });
 
 self.addEventListener('activate', (event) => {
-  event.waitUntil(self.clients.claim().then(() => checkBackgroundPrayersNow()));
+  event.waitUntil(
+    (async () => {
+      if ('caches' in self) {
+        try {
+          const keys = await caches.keys();
+          await Promise.all(
+            keys
+              .filter((k) => {
+                const lower = k.toLowerCase();
+                const isMedia = lower.includes('quran') || lower.includes('mp3') || lower.includes('audio') || lower.includes('offline');
+                return !isMedia && !lower.includes(SW_VERSION);
+              })
+              .map((k) => caches.delete(k).catch(() => false))
+          );
+        } catch {
+          // Ignore cache cleanup failures
+        }
+      }
+      await self.clients.claim();
+      await checkBackgroundPrayersNow();
+    })()
+  );
 });
 
 self.addEventListener('notificationclick', (event) => {
@@ -348,6 +397,27 @@ self.addEventListener('notificationclick', (event) => {
       if (action === 'stop-athan') {
         for (const client of allClients) {
           client.postMessage({ type: 'NOUR_STOP_ATHAN' });
+        }
+        return;
+      }
+
+      if (data.type === 'admin-broadcast') {
+        const targetUrl = data.url || data.route || '/';
+        if (allClients.length > 0) {
+          const client = allClients[0];
+          if ('focus' in client) {
+            await client.focus();
+          }
+          client.postMessage({
+            type: 'NOUR_OPEN_ROUTE_FROM_NOTIF',
+            route: data.route || '',
+            url: targetUrl,
+            notificationId: data.notificationId || '',
+          });
+          return;
+        }
+        if (self.clients.openWindow) {
+          await self.clients.openWindow(targetUrl);
         }
         return;
       }

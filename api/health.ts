@@ -81,6 +81,7 @@ export default async function handler(req: ReqLike, res: ServerResponse): Promis
       ok: true,
       provider: 'cloudflare-workers-ai',
       aiConfigured,
+      adminCopilotConfigured: aiConfigured,
       hasAccountId: Boolean(accountId),
       hasApiToken: Boolean(apiToken),
       firebaseConfigured: hasFirebaseConfig(),

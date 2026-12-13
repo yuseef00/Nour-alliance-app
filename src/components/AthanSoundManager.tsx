@@ -1,5 +1,6 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AudioLines,
   Check,
   Link2,
   Plus,
@@ -33,9 +34,14 @@ import {
 interface AthanSoundManagerProps {
   lang: Language;
   compact?: boolean;
+  showFlipToggle?: boolean;
 }
 
-export const AthanSoundManager: React.FC<AthanSoundManagerProps> = ({ lang, compact = false }) => {
+export const AthanSoundManager: React.FC<AthanSoundManagerProps> = ({
+  lang,
+  compact = false,
+  showFlipToggle = true,
+}) => {
   const [options, setOptions] = useState(() => getAllPrayerSoundOptions());
   const [soundMode, setSoundModeState] = useState<PrayerSoundMode>(() => getPrayerSoundMode());
   const [audioPlaying, setAudioPlaying] = useState(() => isPrayerAudioPlaying());
@@ -69,6 +75,12 @@ export const AthanSoundManager: React.FC<AthanSoundManagerProps> = ({ lang, comp
       window.removeEventListener(PRAYER_FLIP_SETTING_CHANGED_EVENT, onFlipChanged);
     };
   }, []);
+
+  const selectedLabel = useMemo(() => {
+    const matched = options.find((opt) => opt.id === soundMode);
+    if (!matched) return lang === 'ar' ? 'أذان الحرم المكي' : 'Makkah Adhan';
+    return lang === 'ar' ? matched.labelAr : matched.labelEn;
+  }, [options, soundMode, lang]);
 
   const handleSelectMode = (mode: PrayerSoundMode) => {
     setFeedback(null);
@@ -158,29 +170,38 @@ export const AthanSoundManager: React.FC<AthanSoundManagerProps> = ({ lang, comp
   };
 
   return (
-    <div className={compact ? 'space-y-2.5' : 'space-y-3'}>
-      {/* Header row with preview + add new voice */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 text-xs font-semibold text-[#554245] dark:text-[#DBC0C3]">
-          {soundMode === 'silent' ? (
-            <VolumeX className="w-4 h-4 text-[#887275] dark:text-[#A38B8E] shrink-0" />
-          ) : (
-            <Volume2 className="w-4 h-4 text-[#6C1530] dark:text-[#FFB2BF] shrink-0" />
-          )}
-          <span>{lang === 'ar' ? 'اختر صوت الأذان المفضل' : 'Select Preferred Adhan Voice'}</span>
+    <div className={compact ? 'space-y-3' : 'space-y-4'}>
+      {/* Card Header with Audio Badge, Selected Voice Subtitle & Actions */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
+          <span className="w-11 h-11 rounded-2xl bg-[#F8DCDF]/80 dark:bg-[#8A2D46]/45 text-[#6C1530] dark:text-[#FFB2BF] flex items-center justify-center shrink-0">
+            {soundMode === 'silent' ? (
+              <VolumeX className="w-5 h-5" />
+            ) : (
+              <AudioLines className="w-5 h-5" />
+            )}
+          </span>
+          <div className="min-w-0">
+            <h3 className="text-sm sm:text-base font-bold text-[#1C1B1C] dark:text-[#E6E1E2] truncate">
+              {lang === 'ar' ? 'اختر صوت الأذان المفضل' : 'Select Preferred Adhan Voice'}
+            </h3>
+            <p className="text-xs font-medium text-[#554245] dark:text-[#DBC0C3] truncate">
+              {selectedLabel}
+            </p>
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => void handlePreviewToggle()}
-            className={`min-h-[36px] px-3.5 rounded-full text-[11px] font-bold flex items-center gap-1.5 transition-all whitespace-nowrap ${
+            className={`min-h-[42px] px-4 rounded-full text-xs font-bold flex items-center gap-1.5 transition-all whitespace-nowrap shrink-0 ${
               audioPlaying
                 ? 'bg-[#BA1A1A] text-white dark:bg-[#FFB4AB] dark:text-[#690005]'
                 : 'bg-[#276866] text-white dark:bg-[#93D2CF] dark:text-[#003736] hover:opacity-90'
             }`}
           >
-            {audioPlaying ? <Square className="w-3 h-3 fill-current" /> : <Volume2 className="w-3.5 h-3.5" />}
+            {audioPlaying ? <Square className="w-3.5 h-3.5 fill-current" /> : <Volume2 className="w-4 h-4" />}
             <span>
               {audioPlaying
                 ? lang === 'ar'
@@ -198,17 +219,42 @@ export const AthanSoundManager: React.FC<AthanSoundManagerProps> = ({ lang, comp
               setFeedback(null);
               setAddOpen((v) => !v);
             }}
-            className={`min-h-[36px] px-3.5 rounded-full border text-[11px] font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+            className={`min-h-[42px] px-4 rounded-full border text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
               addOpen
                 ? 'bg-[#F8DCDF]/80 dark:bg-[#8A2D46]/45 border-[#6C1530]/45 dark:border-[#FFB2BF]/45 text-[#6C1530] dark:text-[#FFB2BF]'
-                : 'bg-white/90 dark:bg-[#2B292B]/85 border-[#DBC0C3]/75 dark:border-[#554245]/75 text-[#6C1530] dark:text-[#FFB2BF] hover:border-[#6C1530] dark:hover:border-[#FFB2BF]'
+                : 'bg-[#F7F2F3] dark:bg-[#201F20] border-[#DBC0C3]/75 dark:border-white/12 text-[#6C1530] dark:text-[#FFB2BF] hover:border-[#6C1530] dark:hover:border-[#FFB2BF]'
             }`}
           >
-            <Plus className="w-3.5 h-3.5" />
+            <Plus className="w-4 h-4" />
             <span>{lang === 'ar' ? 'إضافة صوت' : 'Add Voice'}</span>
           </button>
         </div>
       </div>
+
+      {/* Live Animated Audio Equalizer Bar when Previewing */}
+      {audioPlaying && (
+        <div className="rounded-2xl bg-[#AEEEEB]/55 dark:bg-[#00504E]/55 border border-[#276866]/25 dark:border-[#93D2CF]/30 px-4 py-2.5 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="flex items-end gap-1 h-4 shrink-0" aria-hidden="true">
+              <span className="w-1 h-4 rounded-full bg-[#276866] dark:bg-[#93D2CF] eq-bar eq-bar-1" />
+              <span className="w-1 h-4 rounded-full bg-[#276866] dark:bg-[#93D2CF] eq-bar eq-bar-2" />
+              <span className="w-1 h-4 rounded-full bg-[#276866] dark:bg-[#93D2CF] eq-bar eq-bar-3" />
+              <span className="w-1 h-4 rounded-full bg-[#276866] dark:bg-[#93D2CF] eq-bar eq-bar-4" />
+            </div>
+            <p className="text-xs font-bold text-[#276866] dark:text-[#93D2CF] truncate">
+              {lang === 'ar' ? `جاري تشغيل: ${selectedLabel}` : `Now playing: ${selectedLabel}`}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => stopPrayerAlertSound('manual')}
+            className="min-h-[34px] px-3 rounded-full bg-[#BA1A1A] dark:bg-[#FFB4AB] text-white dark:text-[#690005] text-[11px] font-bold flex items-center gap-1 whitespace-nowrap shrink-0"
+          >
+            <Square className="w-3 h-3 fill-current" />
+            <span>{lang === 'ar' ? 'إيقاف' : 'Stop'}</span>
+          </button>
+        </div>
+      )}
 
       {/* Voices Selection Pills */}
       <div className="flex flex-wrap gap-2">
@@ -219,12 +265,12 @@ export const AthanSoundManager: React.FC<AthanSoundManagerProps> = ({ lang, comp
               <button
                 type="button"
                 onClick={() => handleSelectMode(opt.id)}
-                className={`min-h-[38px] px-3.5 py-1.5 text-xs font-semibold transition-all flex items-center gap-1.5 whitespace-nowrap ${
+                className={`min-h-[42px] px-4 py-2 text-xs font-bold transition-all flex items-center gap-1.5 whitespace-nowrap ${
                   opt.isCustom ? 'rounded-s-full' : 'rounded-full'
                 } border ${
                   active
                     ? 'bg-[#AEEEEB]/85 dark:bg-[#00504E] border-[#276866]/35 dark:border-[#93D2CF]/35 text-[#2E6E6C] dark:text-[#93D2CF] shadow-xs'
-                    : 'bg-white/90 dark:bg-[#201F20]/90 border-[#DBC0C3]/70 dark:border-[#554245]/70 text-[#1C1B1C] dark:text-[#E6E1E2] hover:border-[#6C1530]/45 dark:hover:border-[#FFB2BF]/45'
+                    : 'bg-[#F7F2F3]/90 dark:bg-[#201F20]/90 border-[#DBC0C3]/70 dark:border-white/12 text-[#1C1B1C] dark:text-[#E6E1E2] hover:border-[#6C1530]/45 dark:hover:border-[#FFB2BF]/45'
                 }`}
               >
                 {active && <Check className="w-3.5 h-3.5 shrink-0" />}
@@ -235,7 +281,7 @@ export const AthanSoundManager: React.FC<AthanSoundManagerProps> = ({ lang, comp
                   type="button"
                   onClick={() => void handleDeleteCustom(opt.id as `custom_${string}`)}
                   aria-label={lang === 'ar' ? `حذف ${opt.labelAr}` : `Delete ${opt.labelEn}`}
-                  className="min-h-[38px] px-2.5 rounded-e-full border border-s-0 border-[#DBC0C3]/70 dark:border-[#554245]/70 bg-white/90 dark:bg-[#201F20]/90 text-[#BA1A1A] dark:text-[#FFB4AB] hover:bg-[#FFDAD6]/50 dark:hover:bg-[#93000A]/30 flex items-center justify-center"
+                  className="min-h-[42px] px-3 rounded-e-full border border-s-0 border-[#DBC0C3]/70 dark:border-white/12 bg-[#F7F2F3]/90 dark:bg-[#201F20]/90 text-[#BA1A1A] dark:text-[#FFB4AB] hover:bg-[#FFDAD6]/50 dark:hover:bg-[#93000A]/30 flex items-center justify-center"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                 </button>
@@ -247,12 +293,12 @@ export const AthanSoundManager: React.FC<AthanSoundManagerProps> = ({ lang, comp
 
       {/* Add Custom Athan Panel */}
       {addOpen && (
-        <div className="rounded-2xl bg-[#F7F2F3]/90 dark:bg-[#201F20]/90 border border-[#DBC0C3]/65 dark:border-[#554245]/65 p-3.5 space-y-2.5">
-          <div className="flex items-center gap-1 p-1 rounded-full bg-[#E6E1E2]/70 dark:bg-[#141314]/85 w-fit">
+        <div className="rounded-2xl bg-[#F7F2F3]/95 dark:bg-[#201F20]/95 border border-[#DBC0C3]/65 dark:border-white/12 p-4 space-y-3">
+          <div className="flex items-center gap-1 p-1 rounded-full bg-[#E6E1E2]/75 dark:bg-[#141314]/85 w-fit">
             <button
               type="button"
               onClick={() => setAddMode('file')}
-              className={`min-h-[34px] px-3.5 rounded-full text-[11px] font-bold flex items-center gap-1.5 transition-colors ${
+              className={`min-h-[38px] px-4 rounded-full text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap ${
                 addMode === 'file'
                   ? 'bg-[#6C1530] text-white dark:bg-[#FFB2BF] dark:text-[#620C29] shadow-xs'
                   : 'text-[#554245] dark:text-[#DBC0C3]'
@@ -264,7 +310,7 @@ export const AthanSoundManager: React.FC<AthanSoundManagerProps> = ({ lang, comp
             <button
               type="button"
               onClick={() => setAddMode('url')}
-              className={`min-h-[34px] px-3.5 rounded-full text-[11px] font-bold flex items-center gap-1.5 transition-colors ${
+              className={`min-h-[38px] px-4 rounded-full text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap ${
                 addMode === 'url'
                   ? 'bg-[#6C1530] text-white dark:bg-[#FFB2BF] dark:text-[#620C29] shadow-xs'
                   : 'text-[#554245] dark:text-[#DBC0C3]'
@@ -280,7 +326,7 @@ export const AthanSoundManager: React.FC<AthanSoundManagerProps> = ({ lang, comp
             value={customTitle}
             onChange={(e) => setCustomTitle(e.target.value)}
             placeholder={lang === 'ar' ? 'اسم الصوت (مثلاً: أذان الشيخ محمد)' : 'Voice name (e.g. Custom Athan)'}
-            className="w-full min-h-[40px] px-3.5 rounded-full bg-white/95 dark:bg-[#141314]/85 border border-[#DBC0C3]/70 dark:border-[#554245]/75 text-xs text-[#1C1B1C] dark:text-[#E6E1E2] focus:outline-none focus:border-[#6C1530] dark:focus:border-[#FFB2BF]"
+            className="w-full min-h-[44px] px-4 rounded-full bg-white/95 dark:bg-[#141314]/85 border border-[#DBC0C3]/70 dark:border-white/14 text-xs text-[#1C1B1C] dark:text-[#E6E1E2] focus:outline-none focus:border-[#6C1530] dark:focus:border-[#FFB2BF]"
           />
 
           {addMode === 'file' ? (
@@ -296,7 +342,7 @@ export const AthanSoundManager: React.FC<AthanSoundManagerProps> = ({ lang, comp
                 type="button"
                 disabled={saving}
                 onClick={() => fileInputRef.current?.click()}
-                className="min-h-[40px] px-4 rounded-full bg-[#6C1530] hover:bg-[#8A2D46] text-white dark:bg-[#FFB2BF] dark:text-[#620C29] text-xs font-bold flex items-center gap-2 disabled:opacity-60"
+                className="min-h-[42px] px-4 rounded-full bg-[#6C1530] hover:bg-[#8A2D46] text-white dark:bg-[#FFB2BF] dark:text-[#620C29] text-xs font-bold flex items-center gap-2 disabled:opacity-60 whitespace-nowrap"
               >
                 <Upload className="w-4 h-4" />
                 <span>
@@ -321,11 +367,11 @@ export const AthanSoundManager: React.FC<AthanSoundManagerProps> = ({ lang, comp
                 value={customUrl}
                 onChange={(e) => setCustomUrl(e.target.value)}
                 placeholder="https://example.com/athan.mp3"
-                className="flex-1 min-w-[180px] min-h-[40px] px-3.5 rounded-full bg-white/95 dark:bg-[#141314]/85 border border-[#DBC0C3]/70 dark:border-[#554245]/75 text-xs text-[#1C1B1C] dark:text-[#E6E1E2] focus:outline-none focus:border-[#6C1530] dark:focus:border-[#FFB2BF]"
+                className="flex-1 min-w-[180px] min-h-[42px] px-4 rounded-full bg-white/95 dark:bg-[#141314]/85 border border-[#DBC0C3]/70 dark:border-white/14 text-xs text-[#1C1B1C] dark:text-[#E6E1E2] focus:outline-none focus:border-[#6C1530] dark:focus:border-[#FFB2BF]"
               />
               <button
                 type="submit"
-                className="min-h-[40px] px-4 rounded-full bg-[#6C1530] hover:bg-[#8A2D46] text-white dark:bg-[#FFB2BF] dark:text-[#620C29] text-xs font-bold"
+                className="min-h-[42px] px-4 rounded-full bg-[#6C1530] hover:bg-[#8A2D46] text-white dark:bg-[#FFB2BF] dark:text-[#620C29] text-xs font-bold whitespace-nowrap"
               >
                 {lang === 'ar' ? 'حفظ الصوت' : 'Save Voice'}
               </button>
@@ -334,43 +380,45 @@ export const AthanSoundManager: React.FC<AthanSoundManagerProps> = ({ lang, comp
         </div>
       )}
 
-      {/* Flip Phone Face-Down to Silence Athan Control */}
-      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#DBC0C3]/40 dark:border-[#554245]/40 text-[11px]">
-        <div className="flex items-center gap-2 text-[#554245] dark:text-[#DBC0C3]">
-          <Smartphone className="w-3.5 h-3.5 text-[#6C1530] dark:text-[#FFB2BF] shrink-0" />
-          <span>
-            {lang === 'ar'
-              ? 'إيقاف الأذان تلقائياً عند قلب الهاتف على وجهه'
-              : 'Stop Athan automatically when phone is flipped face-down'}
-          </span>
+      {/* Optional Flip Phone Face-Down to Silence Athan Control */}
+      {showFlipToggle && (
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-[#DBC0C3]/40 dark:border-white/10 text-xs">
+          <div className="flex items-center gap-2 text-[#554245] dark:text-[#DBC0C3]">
+            <Smartphone className="w-4 h-4 text-[#6C1530] dark:text-[#FFB2BF] shrink-0" />
+            <span>
+              {lang === 'ar'
+                ? 'إيقاف الأذان تلقائياً عند قلب الهاتف على وجهه'
+                : 'Stop Athan automatically when phone is flipped face-down'}
+            </span>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={flipEnabled}
+            onClick={() => {
+              const next = !flipEnabled;
+              setFlipToSilenceEnabled(next);
+              setFlipEnabledState(next);
+            }}
+            className={`min-h-[38px] px-4 rounded-full font-bold transition-colors border whitespace-nowrap ${
+              flipEnabled
+                ? 'bg-[#AEEEEB]/85 dark:bg-[#00504E] border-[#276866]/35 dark:border-[#93D2CF]/35 text-[#2E6E6C] dark:text-[#93D2CF]'
+                : 'bg-[#F7F2F3] dark:bg-[#201F20] border-[#DBC0C3]/70 dark:border-white/12 text-[#554245] dark:text-[#DBC0C3]'
+            }`}
+          >
+            {flipEnabled
+              ? lang === 'ar'
+                ? 'مفعّل'
+                : 'Enabled'
+              : lang === 'ar'
+              ? 'معطّل'
+              : 'Off'}
+          </button>
         </div>
-        <button
-          type="button"
-          role="switch"
-          aria-checked={flipEnabled}
-          onClick={() => {
-            const next = !flipEnabled;
-            setFlipToSilenceEnabled(next);
-            setFlipEnabledState(next);
-          }}
-          className={`min-h-[34px] px-3.5 rounded-full font-bold transition-colors border whitespace-nowrap ${
-            flipEnabled
-              ? 'bg-[#AEEEEB]/85 dark:bg-[#00504E] border-[#276866]/35 dark:border-[#93D2CF]/35 text-[#2E6E6C] dark:text-[#93D2CF]'
-              : 'bg-white/90 dark:bg-[#2B292B]/85 border-[#DBC0C3]/70 dark:border-[#554245]/70 text-[#554245] dark:text-[#DBC0C3]'
-          }`}
-        >
-          {flipEnabled
-            ? lang === 'ar'
-              ? 'مفعّل'
-              : 'Enabled'
-            : lang === 'ar'
-            ? 'معطّل'
-            : 'Off'}
-        </button>
-      </div>
+      )}
 
       {feedback && (
-        <p className="text-[11px] font-semibold text-[#276866] dark:text-[#93D2CF]">{feedback}</p>
+        <p className="text-xs font-semibold text-[#276866] dark:text-[#93D2CF]">{feedback}</p>
       )}
     </div>
   );

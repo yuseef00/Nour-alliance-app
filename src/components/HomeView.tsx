@@ -35,6 +35,7 @@ import {
   MemorizationItem,
   NavIconsConfig,
   Reciter,
+  SeasonalEffectType,
   UserProfile,
   Verse,
 } from '../types/nour';
@@ -43,6 +44,8 @@ import { formatNumber, t } from '../i18n/translations';
 import {
   fetchVerseOfTheDay,
   fetchVersesByChapter,
+  fetchVersesByPage,
+  getVersesByPageSync,
   searchQuranGlobal,
   SearchHit,
 } from '../services/quranApi';
@@ -56,11 +59,12 @@ import {
   saveUserLocation,
 } from '../services/worshipService';
 import { formatFullCountdown, getPrayerLabel } from '../services/prayerNotificationService';
-import { formatApkSizeMb, isAppDownloadAvailable, resolveAppIconSlot } from '../services/firebase';
+import { isAppDownloadAvailable, resolveAppIconSlot } from '../services/firebase';
 import { readUserScoped, writeUserScoped } from '../utils/userStorage';
 import { shareNourApp } from '../utils/shareApp';
 import { ReciterAvatar } from './ReciterAvatar';
 import { CrystalSlotIcon } from './CrystalSymbolIcon';
+import { SeasonalSearchTrim } from './SeasonalEffects';
 import assistantEmblemUrl from '../assets/images/crystal_assistant_icon_1796505104077.jpg';
 import openingMihrabUrl from '../assets/images/nour_opening_mihrab_1796313688079.jpg';
 
@@ -88,6 +92,7 @@ interface HomeViewProps {
   onDownloadApp?: () => void;
   navIcons?: NavIconsConfig;
   customIcons?: CustomIconRecord[];
+  seasonalEffect?: SeasonalEffectType;
   isActive?: boolean;
 }
 
@@ -117,6 +122,7 @@ export const HomeView: React.FC<HomeViewProps> = React.memo(({
   onDownloadApp,
   navIcons,
   customIcons,
+  seasonalEffect = 'none',
   isActive = true,
 }) => {
   const copy = t(lang);
@@ -182,6 +188,38 @@ export const HomeView: React.FC<HomeViewProps> = React.memo(({
       .then(setVotd)
       .catch(() => {});
   }, []);
+
+  const [readingVerse, setReadingVerse] = useState<Verse | null>(() => {
+    const syncList = getVersesByPageSync(profile.lastReadPage || 1);
+    if (!syncList?.length) return null;
+    const targetKey = `${profile.lastReadSurah}:${profile.lastReadAyah}`;
+    return syncList.find((v) => v.verse_key === targetKey) || syncList[0];
+  });
+
+  useEffect(() => {
+    const safePage = Math.max(1, Math.min(604, profile.lastReadPage || 1));
+    const targetKey = `${profile.lastReadSurah}:${profile.lastReadAyah}`;
+    const pickVerse = (list: Verse[]) =>
+      list.find((v) => v.verse_key === targetKey) || list[0] || null;
+
+    const syncList = getVersesByPageSync(safePage);
+    if (syncList?.length) {
+      setReadingVerse(pickVerse(syncList));
+      return;
+    }
+
+    let cancelled = false;
+    void fetchVersesByPage(safePage)
+      .then((list) => {
+        if (!cancelled && list.length > 0) {
+          setReadingVerse(pickVerse(list));
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [profile.lastReadPage, profile.lastReadSurah, profile.lastReadAyah]);
 
   useEffect(() => {
     let cancelled = false;
@@ -487,6 +525,7 @@ export const HomeView: React.FC<HomeViewProps> = React.memo(({
           className="flex items-center gap-2"
         >
           <div className="relative flex-1">
+            <SeasonalSearchTrim effect={seasonalEffect} />
             <Search className="w-4 h-4 text-[#554245] dark:text-[#DBC0C3] absolute top-1/2 -translate-y-1/2 start-4 pointer-events-none" />
             <input
               type="text"
@@ -695,32 +734,15 @@ export const HomeView: React.FC<HomeViewProps> = React.memo(({
               <div className="space-y-1 min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <h2 className="text-sm font-bold">
-                    {lang === 'ar' ? 'تطبيق نور للأندرويد (APK)' : 'Nour Android App (APK)'}
+                    {lang === 'ar' ? 'تطبيق نور للأندرويد' : 'Nour Android App'}
                   </h2>
                   <span className="text-[11px] font-bold text-[#AEEEEB] tabular-nums">
                     v{appDownloadConfig.versionLabel}
-                    {appDownloadConfig.sourceType === 'file' && appDownloadConfig.fileSizeBytes > 0
-                      ? ` · ${formatApkSizeMb(appDownloadConfig.fileSizeBytes)}`
-                      : ''}
                   </span>
                 </div>
                 <p className="text-xs text-white/85 leading-relaxed">
                   {lang === 'ar' ? appDownloadConfig.notesAr : appDownloadConfig.notesEn}
                 </p>
-                {downloadingApp && appDownloadConfig.sourceType === 'file' && (
-                  <div className="pt-1 space-y-1 max-w-xs">
-                    <progress
-                      value={downloadAppProgress}
-                      max={100}
-                      className="crystal-download-progress w-full h-2 rounded-full overflow-hidden block"
-                    />
-                    <p className="text-[10px] text-[#AEEEEB] font-bold tabular-nums">
-                      {lang === 'ar'
-                        ? `جاري تجهيز الملف... ${downloadAppProgress}%`
-                        : `Preparing APK... ${downloadAppProgress}%`}
-                    </p>
-                  </div>
-                )}
                 {downloadAppError && (
                   <p className="text-[11px] text-[#FFA8B9] font-semibold">{downloadAppError}</p>
                 )}
@@ -742,8 +764,8 @@ export const HomeView: React.FC<HomeViewProps> = React.memo(({
                 <span>
                   {downloadingApp
                     ? lang === 'ar'
-                      ? `جاري التحميل ${downloadAppProgress}%`
-                      : `Downloading ${downloadAppProgress}%`
+                      ? 'جاري فتح الرابط...'
+                      : 'Opening Link...'
                     : lang === 'ar'
                     ? 'تحميل التطبيق الآن'
                     : 'Download App'}
@@ -782,11 +804,22 @@ export const HomeView: React.FC<HomeViewProps> = React.memo(({
 
       {/* 3. Primary Fold: Continue Reading Crystal Hero + Last Listened & Verse of the Day */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
-        <div className="relative overflow-hidden lg:col-span-7 rounded-[28px] bg-[#6C1530] dark:bg-[#8A2D46] card-lift text-white border border-white/20 shadow-[0_24px_50px_-12px_rgba(108,21,48,0.38)] p-5 sm:p-7 flex flex-col justify-between gap-5">
+        <div className="relative overflow-hidden lg:col-span-7 rounded-[28px] bg-white/94 dark:bg-[#1C1B1C]/92 backdrop-blur-xl card-lift border border-[#6C1530]/20 dark:border-[#FFB2BF]/25 shadow-[0_24px_50px_-14px_rgba(108,21,48,0.16)] dark:shadow-[0_24px_50px_-12px_rgba(0,0,0,0.58)] p-5 sm:p-7 flex flex-col justify-between gap-4">
+          {/* Top specular edge & diagonal crystal sheen */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-[#6C1530]/25 dark:via-white/30 to-transparent"
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 bg-gradient-to-br from-[#6C1530]/[0.05] via-transparent to-[#276866]/[0.06] dark:from-[#8A2D46]/[0.16] dark:via-transparent dark:to-[#00504E]/[0.14]"
+          />
+
+          {/* Slow rotating octagonal geometric watermark */}
           <svg
             viewBox="0 0 120 120"
             aria-hidden="true"
-            className="w-44 h-44 text-white/10 absolute -top-10 -end-10 pointer-events-none"
+            className="octagon-orbit w-44 h-44 text-[#6C1530]/[0.07] dark:text-[#FFB2BF]/[0.09] absolute -top-10 -end-10 pointer-events-none"
             fill="none"
             stroke="currentColor"
             strokeWidth="1.2"
@@ -795,10 +828,16 @@ export const HomeView: React.FC<HomeViewProps> = React.memo(({
             <polygon points="60,18 89,31 102,60 89,89 60,102 31,89 18,60 31,31" />
             <circle cx="60" cy="60" r="22" />
           </svg>
+
           <div className="relative z-10 flex items-start justify-between gap-4">
             <div className="space-y-1.5 min-w-0">
-              <p className="text-xs font-bold text-[#FFA8B9]">{copy.continueReading}</p>
-              <h2 className="font-quran text-3xl sm:text-4xl font-bold text-balance leading-snug">
+              <div className="flex items-center gap-2">
+                <span className="inline-block w-1.5 h-4 rounded-full bg-[#6C1530] dark:bg-[#FFB2BF]" aria-hidden="true" />
+                <p className="text-xs font-bold text-[#6C1530] dark:text-[#FFB2BF]">
+                  {copy.continueReading}
+                </p>
+              </div>
+              <h2 className="font-quran text-3xl sm:text-4xl font-bold text-[#1C1B1C] dark:text-[#E6E1E2] text-balance leading-snug">
                 {currentChapter
                   ? lang === 'ar'
                     ? `سورة ${currentChapter.name_arabic}`
@@ -807,7 +846,7 @@ export const HomeView: React.FC<HomeViewProps> = React.memo(({
                   ? 'سورة الفاتحة'
                   : 'Surah Al-Fatihah'}
               </h2>
-              <p className="text-xs sm:text-sm text-white/85 tabular-nums">
+              <p className="text-xs sm:text-sm text-[#554245] dark:text-[#DBC0C3] tabular-nums">
                 {copy.page} {formatNumber(profile.lastReadPage, lang)} · {copy.ayah}{' '}
                 {formatNumber(profile.lastReadAyah, lang)} ·{' '}
                 {lang === 'ar'
@@ -816,45 +855,88 @@ export const HomeView: React.FC<HomeViewProps> = React.memo(({
               </p>
             </div>
 
-            <div className="relative w-16 h-16 shrink-0 flex items-center justify-center">
-              <svg className="w-16 h-16 -rotate-90" viewBox="0 0 64 64" aria-hidden="true">
-                <circle cx="32" cy="32" r="26" fill="none" stroke="rgba(255,255,255,0.18)" strokeWidth="5" />
+            {/* Luminous Crystal Progress Ring */}
+            <div className="relative w-16 h-16 sm:w-[70px] sm:h-[70px] shrink-0 flex items-center justify-center">
+              <svg
+                className="w-full h-full -rotate-90 drop-shadow-[0_0_8px_rgba(108,21,48,0.18)] dark:drop-shadow-[0_0_8px_rgba(255,178,191,0.28)]"
+                viewBox="0 0 64 64"
+                aria-hidden="true"
+              >
                 <circle
                   cx="32"
                   cy="32"
                   r="26"
                   fill="none"
-                  stroke="#FFA8B9"
+                  className="stroke-[#DBC0C3]/45 dark:stroke-[#554245]/45"
+                  strokeWidth="5"
+                />
+                <circle
+                  cx="32"
+                  cy="32"
+                  r="26"
+                  fill="none"
+                  className="stroke-[#6C1530] dark:stroke-[#FFB2BF] transition-[stroke-dashoffset] duration-700 ease-out"
                   strokeWidth="5"
                   strokeDasharray={2 * Math.PI * 26}
                   strokeDashoffset={2 * Math.PI * 26 * (1 - khatmaPct / 100)}
                   strokeLinecap="round"
                 />
               </svg>
-              <span className="absolute text-xs font-bold text-white tabular-nums">
-                {formatNumber(khatmaPct, lang)}%
-              </span>
+              <div className="absolute inset-0 flex flex-col items-center justify-center leading-none">
+                <span className="text-xs font-bold text-[#1C1B1C] dark:text-[#E6E1E2] tabular-nums">
+                  {formatNumber(khatmaPct, lang)}%
+                </span>
+                <span className="text-[9px] text-[#554245] dark:text-[#DBC0C3] mt-0.5">
+                  {lang === 'ar' ? 'الختمة' : 'Khatma'}
+                </span>
+              </div>
             </div>
           </div>
 
-          <div className="relative z-10 flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-white/15">
-            <div className="flex flex-wrap items-center gap-2.5">
+          {/* Live Current Ayah Snippet */}
+          {readingVerse && (
+            <button
+              type="button"
+              onClick={() => onOpenMushafPage(profile.lastReadPage)}
+              className="relative z-10 w-full text-start rounded-2xl bg-[#F7F2F3]/85 dark:bg-[#201F20]/80 border border-[#DBC0C3]/65 dark:border-[#554245]/50 px-4 py-3 hover:border-[#6C1530]/40 dark:hover:border-[#FFB2BF]/45 transition-colors group"
+            >
+              <p
+                className="font-quran text-lg sm:text-xl leading-[2] text-[#1C1B1C] dark:text-[#E6E1E2] line-clamp-2 group-hover:text-[#6C1530] dark:group-hover:text-[#FFB2BF] transition-colors"
+                dir="rtl"
+              >
+                ﴿{readingVerse.text_uthmani}﴾
+              </p>
+              <p className="mt-1 text-[11px] font-medium text-[#276866] dark:text-[#93D2CF] tabular-nums flex items-center justify-between gap-2">
+                <span>
+                  {lang === 'ar'
+                    ? `آية ${formatNumber(readingVerse.verse_number, lang)}`
+                    : `Ayah ${readingVerse.verse_number}`}
+                </span>
+                <span className="opacity-80 group-hover:opacity-100">
+                  {lang === 'ar' ? 'فتح الصفحة في المصحف ←' : 'Open Mushaf →'}
+                </span>
+              </p>
+            </button>
+          )}
+
+          <div className="relative z-10 flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-[#DBC0C3]/50 dark:border-[#554245]/45">
+            <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
               <button
                 type="button"
                 onClick={() => onOpenMushafPage(profile.lastReadPage)}
-                className="min-h-[46px] px-5 rounded-full bg-white text-[#6C1530] text-xs sm:text-sm font-bold flex items-center gap-2 hover:brightness-105 transition-all shadow-md whitespace-nowrap"
+                className="min-h-[46px] flex-1 sm:flex-initial px-5 rounded-full bg-[#6C1530] text-white dark:bg-[#FFB2BF] dark:text-[#620C29] text-xs sm:text-sm font-bold flex items-center justify-center gap-2 hover:brightness-105 transition-all shadow-[0_8px_20px_-6px_rgba(108,21,48,0.45)] dark:shadow-[0_8px_20px_-6px_rgba(255,178,191,0.35)] whitespace-nowrap"
               >
-                <BookOpen className="w-4 h-4" />
+                <BookOpen className="w-4 h-4 shrink-0" />
                 <span>{lang === 'ar' ? 'ابدأ القراءة' : 'Start Reading'}</span>
-                {lang === 'ar' ? <ArrowLeft className="w-4 h-4" /> : <ArrowRight className="w-4 h-4" />}
+                {lang === 'ar' ? <ArrowLeft className="w-4 h-4 shrink-0" /> : <ArrowRight className="w-4 h-4 shrink-0" />}
               </button>
 
               <button
                 type="button"
                 onClick={() => onOpenMushafPage(Math.max(1, profile.khatmaCurrentPage))}
-                className="min-h-[46px] px-4 rounded-full bg-white/15 hover:bg-white/22 text-white border border-white/20 text-xs font-semibold flex items-center gap-2 transition-colors whitespace-nowrap"
+                className="min-h-[46px] px-4 rounded-full bg-[#AEEEEB]/60 hover:bg-[#AEEEEB]/85 text-[#276866] border border-[#276866]/20 dark:bg-[#2B292B]/85 dark:hover:bg-[#363435] dark:text-[#93D2CF] dark:border-[#554245]/60 text-xs font-bold flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
               >
-                <Calendar className="w-4 h-4 text-[#FFA8B9]" />
+                <Calendar className="w-4 h-4 shrink-0" />
                 <span>
                   {lang === 'ar'
                     ? `ورد اليوم (ص ${formatNumber(profile.khatmaCurrentPage, lang)})`
