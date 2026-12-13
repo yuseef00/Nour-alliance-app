@@ -205,7 +205,7 @@ export function applyRouteDocumentMeta(pathname: string, isAdmin: boolean, isNot
   }
 
   if (isDl) {
-    document.title = 'تحميل تطبيق نور للقرآن الكريم (APK) — Nour';
+    document.title = 'تحميل تطبيق نور للقرآن الكريم — Nour';
     return;
   }
 

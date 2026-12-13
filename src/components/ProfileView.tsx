@@ -40,7 +40,6 @@ import { AppDownloadConfig, AudioTrack, Chapter, Language, OfficialPlatformsConf
 import { formatNumber, t } from '../i18n/translations';
 import {
   DEFAULT_OFFICIAL_PLATFORMS_CONFIG,
-  formatApkSizeMb,
   isAppDownloadAvailable,
   mapFirebaseAuthError,
   resendVerificationEmail,
@@ -672,11 +671,7 @@ export const ProfileView: React.FC<ProfileViewProps> = React.memo(({
               )}
 
               <p className="text-xs text-[#554245] dark:text-[#DBC0C3]">
-                {profile.isGuest
-                  ? lang === 'ar'
-                    ? 'وضع الضيف · بيانات محلية مستقلة'
-                    : 'Guest Mode · Isolated Local Profile'
-                  : profile.email || 'Firebase Cloud Sync'}
+                {profile.email || (lang === 'ar' ? 'حساب نور' : 'Nour Account')}
               </p>
 
               <div className="flex flex-wrap items-center gap-3 pt-0.5">
@@ -1790,18 +1785,15 @@ export const ProfileView: React.FC<ProfileViewProps> = React.memo(({
                         <span>
                           {downloadingApp
                             ? lang === 'ar'
-                              ? `جاري التحميل (${downloadAppProgress}%)`
-                              : `Downloading (${downloadAppProgress}%)`
+                              ? 'جاري فتح الرابط...'
+                              : 'Opening Link...'
                             : lang === 'ar'
-                            ? 'تحميل تطبيق الأندرويد (APK)'
-                            : 'Download Android App (APK)'}
+                            ? 'تحميل تطبيق الأندرويد'
+                            : 'Download Android App'}
                         </span>
                       </span>
                       <span className="tabular-nums opacity-85">
                         v{appDownloadConfig.versionLabel}
-                        {appDownloadConfig.sourceType === 'file' && appDownloadConfig.fileSizeBytes > 0
-                          ? ` · ${formatApkSizeMb(appDownloadConfig.fileSizeBytes)}`
-                          : ''}
                       </span>
                     </button>
                     {downloadAppError && (

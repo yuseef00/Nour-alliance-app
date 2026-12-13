@@ -7,11 +7,13 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { Capacitor } from '@capacitor/core';
 import { LocalNotifications } from '@capacitor/local-notifications';
 import { AnimatePresence } from 'motion/react';
-import { Bell, CheckCircle2, ClipboardList, Compass, Download, ExternalLink, HeartHandshake, Loader2, MailCheck, Menu, Moon, RefreshCw, Rocket, Share2, ShieldCheck, Smartphone, Square, Sun, Volume2, X } from 'lucide-react';
+import { Bell, Check, CheckCheck, CheckCircle2, ClipboardList, Compass, Download, ExternalLink, HeartHandshake, Loader2, MailCheck, Megaphone, Menu, Moon, RefreshCw, Rocket, Share2, ShieldCheck, Smartphone, Sparkles, Square, Sun, Volume2, X } from 'lucide-react';
 import {
   AiConfig,
   AppAppearance,
   AppDownloadConfig,
+  AppNotificationCategory,
+  AppNotificationRecord,
   CustomIconRecord,
   NavIconsConfig,
   AppTab,
@@ -68,6 +70,7 @@ import {
   resendVerificationEmail,
   resolveAppIconSlot,
   signInWithGoogleNativeCallbackUrl,
+  subscribeToActiveAppNotifications,
   subscribeToActiveInAppSurveys,
   subscribeToAiConfig,
   subscribeToAppAppearance,
@@ -80,13 +83,14 @@ import {
   subscribeToAuth,
   subscribeToReciterPortraits,
   syncUserProfilePatch,
+  testConnection,
   toggleFavoriteRadioRemote,
   updateUserDisplayName,
   upsertMemorizationItem,
   upsertVerseBookmark,
   waitForPendingSignUp,
 } from './services/firebase';
-import { compareSemver, CURRENT_APP_VERSION, doesAppRequireUpdate } from './config/appVersion';
+import { compareSemver, CURRENT_APP_VERSION, CURRENT_BUILD_NUMBER, doesAppRequireUpdate, isValidHttpsUpdateLink } from './config/appVersion';
 import {
   fetchAyahAudioUrl,
   fetchChapters,
@@ -101,6 +105,11 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { LaunchSplash } from './components/LaunchSplash';
 import type { AuthActionPageState } from './components/AuthActionPage';
 import { AppBackdrop } from './components/AppBackdrop';
+import {
+  SeasonalGlobalOverlay,
+  SeasonalDockTrim,
+  SeasonalCompanionCrown,
+} from './components/SeasonalEffects';
 import { HomeView } from './components/HomeView';
 import type { WorshipSectionTab } from './components/WorshipView';
 import { AudioPlayerBar } from './components/AudioPlayerBar';
@@ -174,6 +183,7 @@ import {
   addNativeAuthCallbackListener,
   addNativeMediaActionListener,
   consumePendingNativeAuthCallback,
+  openExternalBrowserUrl,
   syncNativeMediaPlayback,
 } from './services/nourNativeBridge';
 import {
@@ -207,6 +217,9 @@ const SPLASH_EMBLEM = '/assets/aistudio/1000510656_59c81d11.png';
 const SURVEY_COMPLETED_KEY = 'nour_completed_surveys_v1';
 const SURVEY_DISMISSED_KEY = 'nour_dismissed_surveys_v1';
 const SURVEY_NOTIFIED_KEY = 'nour_notified_surveys_v1';
+const NOTIF_READ_KEY = 'nour_read_app_notifications_v1';
+const NOTIF_DISMISSED_BANNER_KEY = 'nour_dismissed_app_notifications_v1';
+const NOTIF_PUSHED_KEY = 'nour_pushed_app_notifications_v1';
 
 function readStringArrayFromStorage(key: string): string[] {
   try {
@@ -310,7 +323,7 @@ function NourRoot() {
   useEffect(() => {
     themeRef.current = theme;
   }, [theme]);
-  const [stage, setStage] = useState<AuthStage>('app');
+  const [stage, setStage] = useState<AuthStage>(() => (auth.currentUser ? 'app' : 'splash'));
   const [showLaunchSplash, setShowLaunchSplash] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
     if (isAdminRoutePath(window.location.pathname, window.location.hash)) return false;
@@ -425,6 +438,17 @@ function NourRoot() {
   const [downloadAppProgress, setDownloadAppProgress] = useState(0);
   const [downloadAppError, setDownloadAppError] = useState<string | null>(null);
   const [updatingAppNow, setUpdatingAppNow] = useState(false);
+  const [activeAppNotifications, setActiveAppNotifications] = useState<AppNotificationRecord[]>([]);
+  const [notificationsCenterOpen, setNotificationsCenterOpen] = useState(false);
+  const [readNotificationIds, setReadNotificationIds] = useState<string[]>(() =>
+    typeof window !== 'undefined' ? readStringArrayFromStorage(NOTIF_READ_KEY) : []
+  );
+  const [dismissedBannerNotificationIds, setDismissedBannerNotificationIds] = useState<string[]>(() =>
+    typeof window !== 'undefined' ? readStringArrayFromStorage(NOTIF_DISMISSED_BANNER_KEY) : []
+  );
+  const [liveWebUpdate, setLiveWebUpdate] = useState<{ version: string; buildNumber: number } | null>(null);
+  const [dismissedLiveWebUpdate, setDismissedLiveWebUpdate] = useState(false);
+  const lastVersionCheckRef = useRef<number>(0);
   const [showPrayerBoard, setShowPrayerBoard] = useState<boolean>(() => isInAppPrayerBoardVisible());
   const [athanPlaying, setAthanPlaying] = useState<boolean>(() => isPrayerAudioPlaying());
   const [athanAlertLabel, setAthanAlertLabel] = useState<string | null>(null);
@@ -436,7 +460,7 @@ function NourRoot() {
   const [flipToSilenceOn, setFlipToSilenceOn] = useState<boolean>(() => isFlipToSilenceEnabled());
   const [flipStoppedNotice, setFlipStoppedNotice] = useState(false);
   const [pendingAuthAction, setPendingAuthAction] = useState<AuthActionPageState>(null);
-  const [authInitialMode, setAuthInitialMode] = useState<'login' | 'signup'>('login');
+  const [authInitialMode, setAuthInitialMode] = useState<'login' | 'signup'>('signup');
   const [googleRedirectError, setGoogleRedirectError] = useState<string | null>(null);
   const [resetPrefillEmail, setResetPrefillEmail] = useState<string>('');
   const [verificationNotice, setVerificationNotice] = useState<{ type: 'info' | 'error'; text: string } | null>(null);
@@ -627,7 +651,12 @@ function NourRoot() {
       return next;
     });
     setActiveTab(tab);
-    setStage('app');
+    if (auth.currentUser) {
+      setStage('app');
+    } else {
+      setAuthInitialMode('signup');
+      setStage('auth');
+    }
     if (typeof window !== 'undefined') {
       const curNorm = normalizePathname(window.location.pathname);
       if (tab !== 'profile' && curNorm !== nextPath) {
@@ -644,8 +673,67 @@ function NourRoot() {
     }
   }, []);
 
-  // Subscribe to global appearance config, AI config, icons, forced update config, custom reciter portraits & record anonymous visit
+  const navigateInternalRoute = useCallback(
+    (rawPath: string) => {
+      const norm = normalizePathname(rawPath);
+      if (norm === '/privacy-policy') {
+        if (typeof window !== 'undefined') {
+          window.history.pushState(null, '', '/privacy-policy');
+        }
+        setIsPrivacyPolicyRoute(true);
+        setIsAdminRoute(false);
+        setIsNotFoundRoute(false);
+        applyRouteDocumentMeta('/privacy-policy', false, false);
+        return;
+      }
+      if (norm === '/download') {
+        setIsDownloadRoute(true);
+        setIsPrivacyPolicyRoute(false);
+        setIsAdminRoute(false);
+        setIsNotFoundRoute(false);
+        applyRouteDocumentMeta('/download', false, false);
+        return;
+      }
+      if (norm === '/reset-password') {
+        setPendingAuthAction({ kind: 'resetPassword', email: accountBundle.profile.email });
+        return;
+      }
+      if (norm === '/verify-email') {
+        setPendingAuthAction({ kind: 'verifyEmail', email: accountBundle.profile.email });
+        return;
+      }
+      if (norm === '/profile') {
+        navigateToTab('profile');
+        return;
+      }
+      if (norm === '/quran' || norm === '/tafsir') {
+        navigateToTab('quran', norm);
+        return;
+      }
+      if (norm === '/recitations') {
+        navigateToTab('listen', '/recitations');
+        return;
+      }
+      if (norm === '/library') {
+        navigateToTab('library', '/library');
+        return;
+      }
+      if (norm === '/adhkar') {
+        navigateToTab('worship', '/adhkar');
+        return;
+      }
+      if (norm === '/prayer-times') {
+        navigateToTab('worship', '/prayer-times');
+        return;
+      }
+      navigateToTab('home', '/');
+    },
+    [accountBundle.profile.email, navigateToTab]
+  );
+
+  // Subscribe to global appearance config, AI config, icons, forced update config, broadcast notifications, custom reciter portraits & record anonymous visit
   useEffect(() => {
+    void testConnection();
     const unsubAppearance = subscribeToAppAppearance(setAppearance);
     const unsubAiConfig = subscribeToAiConfig(setAiConfig);
     const unsubOfficialPlatforms = subscribeToOfficialPlatforms(setOfficialPlatforms);
@@ -659,6 +747,9 @@ function NourRoot() {
     });
     const unsubSurveys = subscribeToActiveInAppSurveys((surveys) => {
       setActiveInAppSurveys(surveys);
+    });
+    const unsubNotifications = subscribeToActiveAppNotifications((notifications) => {
+      setActiveAppNotifications(notifications);
     });
     const unsubPortraits = subscribeToReciterPortraits((portraits) => {
       setCustomReciterPortraitsMap(portraits);
@@ -679,6 +770,7 @@ function NourRoot() {
       unsubAppDownload();
       unsubPrayerConfig();
       unsubSurveys();
+      unsubNotifications();
       unsubPortraits();
       window.removeEventListener(RECITER_PORTRAITS_UPDATED_EVENT, onPortraitsUpdated);
     };
@@ -833,6 +925,216 @@ function NourRoot() {
     }
   }, [activeInAppSurveys, completedSurveyIds, isAdminRoute, lang]);
 
+  const markNotificationRead = useCallback((notificationId: string) => {
+    setReadNotificationIds((prev) => {
+      if (prev.includes(notificationId)) return prev;
+      const next = [...prev, notificationId];
+      try {
+        localStorage.setItem(NOTIF_READ_KEY, JSON.stringify(next));
+      } catch {
+        // ignore storage error
+      }
+      return next;
+    });
+  }, []);
+
+  const markAllNotificationsRead = useCallback(() => {
+    setReadNotificationIds((prev) => {
+      const ids = activeAppNotifications.map((n) => n.notificationId);
+      const merged = Array.from(new Set([...prev, ...ids]));
+      try {
+        localStorage.setItem(NOTIF_READ_KEY, JSON.stringify(merged));
+      } catch {
+        // ignore storage error
+      }
+      return merged;
+    });
+  }, [activeAppNotifications]);
+
+  const dismissNotificationBanner = useCallback((notificationId: string) => {
+    setDismissedBannerNotificationIds((prev) => {
+      if (prev.includes(notificationId)) return prev;
+      const next = [...prev, notificationId];
+      try {
+        localStorage.setItem(NOTIF_DISMISSED_BANNER_KEY, JSON.stringify(next));
+      } catch {
+        // ignore storage error
+      }
+      return next;
+    });
+  }, []);
+
+  const openNotificationTarget = useCallback(
+    (notif: AppNotificationRecord) => {
+      markNotificationRead(notif.notificationId);
+      dismissNotificationBanner(notif.notificationId);
+      setNotificationsCenterOpen(false);
+      if (notif.actionUrl && isValidHttpsUpdateLink(notif.actionUrl)) {
+        if (Capacitor.isNativePlatform()) {
+          void openExternalBrowserUrl(notif.actionUrl);
+        } else {
+          const anchor = document.createElement('a');
+          anchor.href = notif.actionUrl;
+          anchor.target = '_blank';
+          anchor.rel = 'noopener noreferrer';
+          document.body.appendChild(anchor);
+          anchor.click();
+          anchor.remove();
+        }
+        return;
+      }
+      if (notif.targetRoute) {
+        navigateInternalRoute(notif.targetRoute);
+      }
+    },
+    [dismissNotificationBanner, markNotificationRead, navigateInternalRoute]
+  );
+
+  // Listen for notification tap opening a Nour broadcast directly
+  useEffect(() => {
+    const onOpenBroadcastNotif = (e: Event) => {
+      const detail = (e as CustomEvent<{ notificationId?: string; targetRoute?: string; actionUrl?: string }>).detail;
+      if (!detail?.notificationId) return;
+      const found = activeAppNotifications.find((n) => n.notificationId === detail.notificationId);
+      if (found) {
+        openNotificationTarget(found);
+      } else {
+        markNotificationRead(detail.notificationId);
+        if (detail.targetRoute) {
+          navigateInternalRoute(detail.targetRoute);
+        } else {
+          setNotificationsCenterOpen(true);
+        }
+      }
+    };
+    window.addEventListener('nour:open-notification', onOpenBroadcastNotif);
+    return () => window.removeEventListener('nour:open-notification', onOpenBroadcastNotif);
+  }, [activeAppNotifications, markNotificationRead, navigateInternalRoute, openNotificationTarget]);
+
+  // Fire one-time OS/Web notification when an active Admin Broadcast Notification has sendPush enabled
+  useEffect(() => {
+    if (isAdminRoute || activeAppNotifications.length === 0) return;
+    const candidate = activeAppNotifications.find((n) => n.sendPush && !readNotificationIds.includes(n.notificationId));
+    if (!candidate) return;
+    const pushed = readStringArrayFromStorage(NOTIF_PUSHED_KEY);
+    if (pushed.includes(candidate.notificationId)) return;
+
+    const nextPushed = [...pushed, candidate.notificationId];
+    try {
+      localStorage.setItem(NOTIF_PUSHED_KEY, JSON.stringify(nextPushed));
+    } catch {
+      // ignore storage error
+    }
+
+    const title = lang === 'ar' ? candidate.titleAr : candidate.titleEn || candidate.titleAr;
+    const body = lang === 'ar' ? candidate.bodyAr : candidate.bodyEn || candidate.bodyAr;
+
+    if (Capacitor.isNativePlatform()) {
+      void (async () => {
+        try {
+          const perm = await LocalNotifications.checkPermissions();
+          if (perm.display !== 'granted') return;
+          await LocalNotifications.createChannel({
+            id: 'nour_broadcast_alerts',
+            name: lang === 'ar' ? 'إشعارات وإعلانات نور' : 'Nour Broadcast Alerts',
+            description: lang === 'ar' ? 'تنبيهات وإشعارات مباشرة من تطبيق نور' : 'Direct notices from Nour app',
+            importance: 4,
+            visibility: 1,
+          }).catch(() => {});
+          let hash = 0;
+          for (let i = 0; i < candidate.notificationId.length; i++) {
+            hash = (hash * 31 + candidate.notificationId.charCodeAt(i)) % 95;
+          }
+          await LocalNotifications.schedule({
+            notifications: [
+              {
+                id: 3500 + Math.abs(hash),
+                title,
+                body,
+                channelId: 'nour_broadcast_alerts',
+                schedule: { at: new Date(Date.now() + 900) },
+                extra: {
+                  notificationId: candidate.notificationId,
+                  targetRoute: candidate.targetRoute,
+                  actionUrl: candidate.actionUrl,
+                },
+              },
+            ],
+          });
+        } catch {
+          // ignore local notification error
+        }
+      })();
+    } else if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
+      try {
+        const notif = new Notification(title, {
+          body,
+          icon: '/pwa-192x192.png',
+          badge: '/pwa-192x192.png',
+          tag: `nour-broadcast-${candidate.notificationId}`,
+        });
+        notif.onclick = () => {
+          window.focus();
+          openNotificationTarget(candidate);
+          notif.close();
+        };
+      } catch {
+        // ignore browser notification warning
+      }
+    }
+  }, [activeAppNotifications, isAdminRoute, lang, openNotificationTarget, readNotificationIds]);
+
+  // Live Version Sync: keep older web/PWA sessions updated with newly deployed features
+  useEffect(() => {
+    if (typeof window === 'undefined' || Capacitor.isNativePlatform()) return;
+
+    const checkRemoteBuild = async (force = false) => {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      const now = Date.now();
+      if (!force && now - lastVersionCheckRef.current < 5 * 60 * 1000) return;
+      lastVersionCheckRef.current = now;
+      try {
+        const res = await fetch(`/version.json?t=${now}`, { cache: 'no-store' });
+        if (!res.ok) return;
+        const data = (await res.json()) as { version?: string; buildNumber?: number };
+        const remoteVer = typeof data.version === 'string' ? data.version.trim() : '';
+        const remoteBuild = Number(data.buildNumber || 0);
+        if (
+          (remoteVer && compareSemver(remoteVer, CURRENT_APP_VERSION) > 0) ||
+          (Number.isFinite(remoteBuild) && remoteBuild > CURRENT_BUILD_NUMBER)
+        ) {
+          setLiveWebUpdate({
+            version: remoteVer || CURRENT_APP_VERSION,
+            buildNumber: Number.isFinite(remoteBuild) && remoteBuild > 0 ? remoteBuild : CURRENT_BUILD_NUMBER + 1,
+          });
+          setDismissedLiveWebUpdate(false);
+        }
+      } catch {
+        // ignore transient network check failures
+      }
+    };
+
+    const onSwUpdated = () => {
+      setLiveWebUpdate((prev) => prev || { version: CURRENT_APP_VERSION, buildNumber: CURRENT_BUILD_NUMBER + 1 });
+      setDismissedLiveWebUpdate(false);
+    };
+
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void checkRemoteBuild(false);
+      }
+    };
+
+    const initialTimer = window.setTimeout(() => void checkRemoteBuild(true), 1600);
+    window.addEventListener('nour:sw-updated', onSwUpdated);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.clearTimeout(initialTimer);
+      window.removeEventListener('nour:sw-updated', onSwUpdated);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, []);
+
   // Resolve active preferred reciter ID & display name for Mushaf/VerseSheet avatars
   useEffect(() => {
     let cancelled = false;
@@ -980,8 +1282,10 @@ function NourRoot() {
       if (!user && !auth.currentUser) {
         setIsAdminUser(false);
         let hadStaleUid = false;
+        let hasOnboarded = false;
         try {
           hadStaleUid = Boolean(localStorage.getItem(ACTIVE_UID_KEY));
+          hasOnboarded = localStorage.getItem('nour_onboarded') === '1';
           if (hadStaleUid) {
             localStorage.removeItem(ACTIVE_UID_KEY);
           }
@@ -992,6 +1296,7 @@ function NourRoot() {
           setAccountBundle(loadAccountBundleFromLocal('guest', curLang, curTheme, true));
           setLastListened(readUserScoped<LastListenedInfo | null>('guest', 'last_listened', null));
         }
+        setStage((prev) => (prev === 'app' ? (hasOnboarded ? 'auth' : 'onboarding') : prev));
         return;
       }
 
@@ -1303,18 +1608,6 @@ function NourRoot() {
       syncUserProfilePatch(profile.uid, { theme: next }).catch(() => {});
     }
   }, [theme, profile.isGuest, profile.uid]);
-
-  const handleGuestContinue = () => {
-    try {
-      localStorage.removeItem(ACTIVE_UID_KEY);
-      localStorage.setItem('nour_onboarded', '1');
-    } catch {
-      // ignore
-    }
-    setAccountBundle(loadAccountBundleFromLocal('guest', lang, theme, true));
-    setLastListened(readUserScoped<LastListenedInfo | null>('guest', 'last_listened', null));
-    setStage('app');
-  };
 
   const safePauseAudio = async () => {
     const audio = audioRef.current;
@@ -2346,6 +2639,7 @@ function NourRoot() {
     }
     setAccountBundle(loadAccountBundleFromLocal('guest', lang, theme, true));
     setLastListened(readUserScoped<LastListenedInfo | null>('guest', 'last_listened', null));
+    setAuthInitialMode('login');
     setStage('auth');
   };
 
@@ -2379,6 +2673,7 @@ function NourRoot() {
     setDeleteModalInfo(null);
     setAccountBundle(loadAccountBundleFromLocal('guest', lang, theme, true));
     setLastListened(readUserScoped<LastListenedInfo | null>('guest', 'last_listened', null));
+    setAuthInitialMode('signup');
     setStage('auth');
   };
 
@@ -2680,46 +2975,24 @@ function NourRoot() {
         </div>
 
         <div className="space-y-2.5 pt-1">
-          {appUpdateConfig.updateUrl ? (
-            <>
-              <a
-                href={appUpdateConfig.updateUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="w-full min-h-[48px] px-5 rounded-full bg-[#0f6b4f] text-white text-sm font-bold flex items-center justify-center gap-2 hover:bg-[#0a4e39] shadow-md transition-colors"
-              >
-                <ExternalLink className="w-4 h-4 text-[#c9a44c]" />
-                <span>{lang === 'ar' ? 'تحديث التطبيق الآن' : 'Update App Now'}</span>
-              </a>
-              <button
-                type="button"
-                disabled={updatingAppNow}
-                onClick={() => void handleApplyAppUpdateNow()}
-                className="w-full min-h-[42px] px-4 rounded-full border border-[#0f6b4f]/25 text-xs font-bold text-[#0f6b4f] dark:text-[#c9a44c] flex items-center justify-center gap-1.5 hover:bg-[#0f6b4f]/10 disabled:opacity-60"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${updatingAppNow ? 'animate-spin' : ''}`} />
-                <span>{lang === 'ar' ? 'إعادة فحص النسخة' : 'Re-check Version'}</span>
-              </button>
-            </>
-          ) : (
-            <button
-              type="button"
-              disabled={updatingAppNow}
-              onClick={() => void handleApplyAppUpdateNow()}
-              className="w-full min-h-[48px] px-5 rounded-full bg-[#0f6b4f] text-white text-sm font-bold flex items-center justify-center gap-2 hover:bg-[#0a4e39] shadow-md transition-colors disabled:opacity-60"
-            >
-              <RefreshCw className={`w-4 h-4 text-[#c9a44c] ${updatingAppNow ? 'animate-spin' : ''}`} />
-              <span>
-                {updatingAppNow
-                  ? lang === 'ar'
-                    ? 'جاري التحديث...'
-                    : 'Updating...'
-                  : lang === 'ar'
-                  ? 'تحديث التطبيق الآن'
-                  : 'Update App Now'}
-              </span>
-            </button>
-          )}
+          <a
+            href={appUpdateConfig.updateUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="w-full min-h-[48px] px-5 rounded-full bg-[#0f6b4f] text-white text-sm font-bold flex items-center justify-center gap-2 hover:bg-[#0a4e39] shadow-md transition-colors"
+          >
+            <ExternalLink className="w-4 h-4 text-[#c9a44c]" />
+            <span>{lang === 'ar' ? 'تحديث التطبيق الآن عبر الرابط الرسمي' : 'Update App Now (Official Link)'}</span>
+          </a>
+          <button
+            type="button"
+            disabled={updatingAppNow}
+            onClick={() => void handleApplyAppUpdateNow()}
+            className="w-full min-h-[42px] px-4 rounded-full border border-[#0f6b4f]/25 text-xs font-bold text-[#0f6b4f] dark:text-[#c9a44c] flex items-center justify-center gap-1.5 hover:bg-[#0f6b4f]/10 disabled:opacity-60"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${updatingAppNow ? 'animate-spin' : ''}`} />
+            <span>{lang === 'ar' ? 'تحديث الواجهة وفحص النسخة' : 'Refresh & Re-check Version'}</span>
+          </button>
         </div>
 
         <button
@@ -2750,16 +3023,44 @@ function NourRoot() {
           navIcons={navIcons}
           customIcons={customIcons}
           onFinish={() => setShowLaunchSplash(false)}
-          onEnterMushaf={() => {
-            setShowLaunchSplash(false);
-            navigateToTab('quran', '/quran');
-          }}
+          onEnterMushaf={
+            auth.currentUser
+              ? () => {
+                  setShowLaunchSplash(false);
+                  navigateToTab('quran', '/quran');
+                }
+              : undefined
+          }
         />
       )}
     </AnimatePresence>
   );
 
-  if (stage !== 'app') {
+  if (isPrivacyPolicyRoute && !auth.currentUser) {
+    return (
+      <div className="relative min-h-screen bg-[#FDF8F9] dark:bg-[#141314] text-[#1C1B1C] dark:text-[#E6E1E2]">
+        <AppBackdrop appearance={appearance} />
+        <div className="relative z-10 max-w-4xl mx-auto px-4 py-8">
+          <Suspense fallback={routeSpinner}>
+            <PrivacyPolicyView
+              lang={lang}
+              onNavigateHome={() => {
+                setIsPrivacyPolicyRoute(false);
+                setIsNotFoundRoute(false);
+                if (typeof window !== 'undefined') {
+                  window.history.replaceState(null, '', '/');
+                  applyRouteDocumentMeta('/', false, false);
+                }
+                setStage('auth');
+              }}
+            />
+          </Suspense>
+        </div>
+      </div>
+    );
+  }
+
+  if (stage !== 'app' || !auth.currentUser) {
     return (
       <div className="relative min-h-screen bg-[#f7f3ea] dark:bg-[#0b1411] geometric-pattern">
         {launchSplashOverlay}
@@ -2768,7 +3069,7 @@ function NourRoot() {
         <div className="relative z-10">
           <Suspense fallback={routeSpinner}>
             <AuthFlow
-              stage={stage}
+              stage={stage === 'app' ? 'auth' : stage}
               lang={lang}
               theme={theme}
               logoScale={appearance.appLogoScale}
@@ -2780,7 +3081,6 @@ function NourRoot() {
               onToggleLang={toggleLanguage}
               onToggleTheme={toggleTheme}
               onChangeStage={setStage}
-              onGuestContinue={handleGuestContinue}
               onOpenPasswordResetPage={(prefillEmail) => {
                 setPendingAuthAction({ kind: 'resetPassword', email: prefillEmail });
               }}
@@ -2791,8 +3091,7 @@ function NourRoot() {
                 setIsPrivacyPolicyRoute(true);
                 setIsAdminRoute(false);
                 setIsNotFoundRoute(false);
-                setStage('app');
-                applyRouteDocumentMeta('/privacy-policy', false, true);
+                applyRouteDocumentMeta('/privacy-policy', false, false);
               }}
             />
           </Suspense>
@@ -2826,12 +3125,17 @@ function NourRoot() {
     navigateToTab(tab, href);
   };
 
+  const unreadNotificationsCount = activeAppNotifications.filter(
+    (n) => !readNotificationIds.includes(n.notificationId)
+  ).length;
+
   return (
     <>
       {launchSplashOverlay}
       {forceUpdateOverlay}
-      <div className="relative min-h-dvh bg-[#FDF8F9] dark:bg-[#141314] text-[#1C1B1C] dark:text-[#E6E1E2] geometric-pattern flex flex-col lg:flex-row">
+      <div className="relative min-h-dvh bg-[#FDF8F9] dark:bg-[#141314] text-[#1C1B1C] dark:text-[#E6E1E2] geometric-pattern flex flex-col lg:flex-row overflow-x-hidden">
       <AppBackdrop appearance={appearance} />
+      <SeasonalGlobalOverlay effect={appearance.seasonalEffect} />
       {/* Desktop Side Rail */}
       <aside className="hidden lg:flex lg:w-64 xl:w-72 lg:flex-col lg:fixed lg:inset-y-0 lg:start-0 bg-white/82 dark:bg-[#1C1B1C]/88 backdrop-blur-2xl border-e border-[#DBC0C3]/40 dark:border-white/10 p-5 justify-between z-30 shadow-[0_20px_50px_-18px_rgba(108,21,48,0.12)]">
         <div className="space-y-6">
@@ -2950,8 +3254,8 @@ function NourRoot() {
               <span>
                 {downloadingApp
                   ? lang === 'ar'
-                    ? `جاري التحميل ${downloadAppProgress}%`
-                    : `Downloading ${downloadAppProgress}%`
+                    ? 'جاري فتح الرابط...'
+                    : 'Opening Link...'
                   : lang === 'ar'
                   ? 'تحميل تطبيق الأندرويد'
                   : 'Download Android App'}
@@ -2994,15 +3298,20 @@ function NourRoot() {
             </button>
             <button
               type="button"
-              onClick={togglePrayerBoard}
-              aria-label={lang === 'ar' ? 'لوحة إشعارات الصلاة' : 'Prayer Notification Board'}
+              onClick={() => setNotificationsCenterOpen(true)}
+              aria-label={lang === 'ar' ? 'إشعارات نور ولوحة الصلاة' : 'Nour Notifications'}
               className={`w-11 h-11 rounded-full border flex items-center justify-center transition-colors relative ${
-                showPrayerBoard
-                  ? 'border-[#276866] bg-[#AEEEEB] dark:bg-[#00504E] text-[#2E6E6C] dark:text-[#93D2CF]'
+                notificationsCenterOpen || unreadNotificationsCount > 0
+                  ? 'border-[#6C1530]/45 bg-[#F8DCDF]/70 dark:bg-[#8A2D46]/40 text-[#6C1530] dark:text-[#FFB2BF]'
                   : 'border-[#DBC0C3]/45 dark:border-white/12 bg-white/75 dark:bg-white/5 hover:bg-[#F8DCDF]/40 dark:hover:bg-white/10'
               }`}
             >
               <Bell className="w-4 h-4" />
+              {unreadNotificationsCount > 0 && (
+                <span className="absolute -top-1 -end-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29] text-[10px] font-extrabold flex items-center justify-center shadow-xs tabular-nums">
+                  {unreadNotificationsCount > 9 ? '9+' : unreadNotificationsCount}
+                </span>
+              )}
             </button>
             <button
               type="button"
@@ -3042,15 +3351,20 @@ function NourRoot() {
           </button>
           <button
             type="button"
-            onClick={togglePrayerBoard}
-            aria-label={lang === 'ar' ? 'لوحة إشعارات الصلاة' : 'Prayer Notification Board'}
-            className={`w-10 h-10 rounded-full backdrop-blur-xl border shadow-sm flex items-center justify-center transition-colors ${
-              showPrayerBoard
-                ? 'border-[#276866]/40 bg-[#AEEEEB] dark:bg-[#00504E] text-[#2E6E6C] dark:text-[#93D2CF]'
+            onClick={() => setNotificationsCenterOpen(true)}
+            aria-label={lang === 'ar' ? 'إشعارات نور ولوحة الصلاة' : 'Nour Notifications'}
+            className={`relative w-10 h-10 rounded-full backdrop-blur-xl border shadow-sm flex items-center justify-center transition-colors ${
+              notificationsCenterOpen || unreadNotificationsCount > 0
+                ? 'border-[#6C1530]/40 bg-[#F8DCDF]/85 dark:bg-[#8A2D46]/45 text-[#6C1530] dark:text-[#FFB2BF]'
                 : 'bg-white/86 dark:bg-[#1C1B1C]/86 border-white/90 dark:border-white/12 text-[#554245] dark:text-[#DBC0C3]'
             }`}
           >
             <Bell className="w-4 h-4" />
+            {unreadNotificationsCount > 0 && (
+              <span className="absolute -top-1 -end-1 min-w-[17px] h-[17px] px-1 rounded-full bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29] text-[10px] font-extrabold flex items-center justify-center shadow-xs tabular-nums">
+                {unreadNotificationsCount > 9 ? '9+' : unreadNotificationsCount}
+              </span>
+            )}
           </button>
           <button
             type="button"
@@ -3212,11 +3526,11 @@ function NourRoot() {
                     <span className="truncate">
                       {downloadingApp
                         ? lang === 'ar'
-                          ? `جاري تحميل التطبيق (${downloadAppProgress}%)`
-                          : `Downloading App (${downloadAppProgress}%)`
+                          ? 'جاري فتح الرابط...'
+                          : 'Opening Link...'
                         : lang === 'ar'
-                        ? 'تحميل تطبيق نور للأندرويد (APK)'
-                        : 'Download Nour Android App (APK)'}
+                        ? 'تحميل تطبيق نور للأندرويد'
+                        : 'Download Nour Android App'}
                     </span>
                   </span>
                   <span className="text-[10px] font-bold opacity-85 shrink-0">
@@ -3362,8 +3676,127 @@ function NourRoot() {
       )}
 
       {/* Main Content with generous clearance above sticky audio player & floating Crystal pill nav */}
-      <main className={`relative z-10 flex-1 lg:ps-64 xl:ps-72 ${activeTrack ? 'pb-44 sm:pb-44 lg:pb-28' : 'pb-28 lg:pb-12'}`}>
+      <main className={`relative z-10 flex-1 lg:ps-64 xl:ps-72 min-w-0 ${activeTrack ? 'pb-44 sm:pb-44 lg:pb-28' : 'pb-28 lg:pb-12'}`}>
         <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-3 sm:py-7 space-y-4">
+          {liveWebUpdate && !requiresForceUpdate && !dismissedLiveWebUpdate && (
+            <div
+              role="status"
+              className="rounded-2xl border border-[#276866]/35 bg-[#276866] dark:bg-[#00504E] text-white px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-md"
+            >
+              <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                <span className="w-8 h-8 rounded-full bg-white text-[#276866] flex items-center justify-center shrink-0 mt-0.5">
+                  <Sparkles className="w-4 h-4" />
+                </span>
+                <div className="space-y-0.5 min-w-0">
+                  <p className="text-xs sm:text-sm font-bold text-[#AEEEEB]">
+                    {lang === 'ar'
+                      ? `ميزات وتحديثات جديدة متاحة (v${liveWebUpdate.version})`
+                      : `New Features & Update Available (v${liveWebUpdate.version})`}
+                  </p>
+                  <p className="text-xs text-white/90 leading-relaxed">
+                    {lang === 'ar'
+                      ? 'حدّث الصفحة الآن بضغطة واحدة لوصول جميع التحسينات والميزات الحديثة فوراً.'
+                      : 'Refresh once right now to load all latest Nour improvements immediately.'}
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  disabled={updatingAppNow}
+                  onClick={() => void handleApplyAppUpdateNow()}
+                  className="min-h-[36px] px-4 rounded-full bg-white text-[#276866] text-xs font-bold inline-flex items-center gap-1.5 hover:brightness-105 disabled:opacity-60"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${updatingAppNow ? 'animate-spin' : ''}`} />
+                  <span>{lang === 'ar' ? 'تحديث الآن' : 'Refresh Now'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDismissedLiveWebUpdate(true)}
+                  aria-label={lang === 'ar' ? 'إغلاق' : 'Dismiss'}
+                  className="w-8 h-8 rounded-full flex items-center justify-center text-white/80 hover:bg-white/15"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          )}
+
+          {(() => {
+            const topBannerNotif = activeAppNotifications.find(
+              (n) =>
+                !dismissedBannerNotificationIds.includes(n.notificationId) &&
+                !readNotificationIds.includes(n.notificationId)
+            );
+            if (!topBannerNotif || isNotFoundRoute || isPrivacyPolicyRoute) return null;
+            const nTitle = lang === 'ar' ? topBannerNotif.titleAr : topBannerNotif.titleEn || topBannerNotif.titleAr;
+            const nBody = lang === 'ar' ? topBannerNotif.bodyAr : topBannerNotif.bodyEn || topBannerNotif.bodyAr;
+            const catLabels: Record<AppNotificationCategory, { ar: string; en: string }> = {
+              announcement: { ar: 'إعلان', en: 'Announcement' },
+              update: { ar: 'تحديث', en: 'Update' },
+              reminder: { ar: 'تذكير', en: 'Reminder' },
+              maintenance: { ar: 'تنبيه', en: 'Notice' },
+            };
+            const hasAction = Boolean(topBannerNotif.targetRoute || topBannerNotif.actionUrl);
+            return (
+              <div
+                role="status"
+                className="rounded-2xl border border-[#6C1530]/25 dark:border-[#FFB2BF]/30 crystal-card px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-sm"
+              >
+                <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                  <span className="w-8 h-8 rounded-full bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29] flex items-center justify-center shrink-0 mt-0.5">
+                    <Megaphone className="w-4 h-4" />
+                  </span>
+                  <div className="space-y-0.5 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="px-2 py-0.5 rounded-full bg-[#F8DCDF] dark:bg-[#8A2D46]/45 text-[#6C1530] dark:text-[#FFB2BF] text-[10px] font-bold">
+                        {catLabels[topBannerNotif.category][lang]}
+                      </span>
+                      <p className="text-xs sm:text-sm font-bold text-[#6C1530] dark:text-[#FFB2BF]">
+                        {nTitle}
+                      </p>
+                    </div>
+                    <p className="text-xs text-[#1C1B1C] dark:text-[#E6E1E2] leading-relaxed line-clamp-2">
+                      {nBody}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  {hasAction ? (
+                    <button
+                      type="button"
+                      onClick={() => openNotificationTarget(topBannerNotif)}
+                      className="min-h-[36px] px-4 rounded-full bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29] text-xs font-bold inline-flex items-center gap-1.5 hover:brightness-105"
+                    >
+                      <span>{lang === 'ar' ? 'فتح' : 'Open'}</span>
+                      {topBannerNotif.actionUrl && <ExternalLink className="w-3.5 h-3.5" />}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        markNotificationRead(topBannerNotif.notificationId);
+                        dismissNotificationBanner(topBannerNotif.notificationId);
+                      }}
+                      className="min-h-[36px] px-3.5 rounded-full border border-[#6C1530]/25 dark:border-[#FFB2BF]/30 text-[#6C1530] dark:text-[#FFB2BF] text-xs font-bold inline-flex items-center gap-1.5 hover:bg-[#F8DCDF]/40"
+                    >
+                      <Check className="w-3.5 h-3.5" />
+                      <span>{lang === 'ar' ? 'تمت القراءة' : 'Got it'}</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => dismissNotificationBanner(topBannerNotif.notificationId)}
+                    aria-label={lang === 'ar' ? 'إغلاق الإشعار' : 'Dismiss'}
+                    className="w-8 h-8 rounded-full flex items-center justify-center text-[#554245] dark:text-[#DBC0C3] hover:bg-black/5 dark:hover:bg-white/10"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            );
+          })()}
+
           {flipStoppedNotice && !athanPlaying && (
             <div
               role="status"
@@ -3801,6 +4234,7 @@ function NourRoot() {
                     onDownloadApp={handleDownloadAndroidApp}
                     navIcons={navIcons}
                     customIcons={customIcons}
+                    seasonalEffect={appearance.seasonalEffect}
                   />
                 </div>
               )}
@@ -4213,54 +4647,57 @@ function NourRoot() {
 
       {/* Mobile & Tablet 5-Tab Crystal Pill Nav + Floating Nour Assistant Orb */}
       <div className="lg:hidden fixed bottom-2.5 inset-x-2.5 sm:inset-x-4 z-40 pb-safe flex items-center gap-2 sm:gap-2.5">
-        <nav
-          aria-label={lang === 'ar' ? 'التنقل الرئيسي' : 'Mobile Navigation'}
-          className="flex-1 min-w-0 px-1.5 py-1.5 rounded-full bg-white/95 dark:bg-[#1C1B1C]/95 backdrop-blur-2xl border border-white dark:border-white/12 shadow-[0_20px_50px_-10px_rgba(108,21,48,0.22)] dark:shadow-[0_20px_50px_-10px_rgba(0,0,0,0.72)] grid grid-cols-5 items-center gap-0.5"
-        >
-          {mobileNavItems.map((item) => {
-            const active = !isNotFoundRoute && !isPrivacyPolicyRoute && activeTab === item.id;
-            const sharedClass = `min-h-[48px] flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 rounded-full text-[11px] font-medium active:scale-95 transition-all duration-150 ${
-              active
-                ? 'bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29] shadow-[0_8px_20px_-4px_rgba(108,21,48,0.35)] font-bold'
-                : 'text-[#554245] dark:text-[#DBC0C3] hover:text-[#1C1B1C] dark:hover:text-[#E6E1E2] hover:bg-[#F7F2F3]/70 dark:hover:bg-white/10'
-            }`;
+        <div className="relative flex-1 min-w-0">
+          <SeasonalDockTrim effect={appearance.seasonalEffect} />
+          <nav
+            aria-label={lang === 'ar' ? 'التنقل الرئيسي' : 'Mobile Navigation'}
+            className="w-full px-1.5 py-1.5 rounded-full bg-white/95 dark:bg-[#1C1B1C]/95 backdrop-blur-2xl border border-white dark:border-white/12 shadow-[0_20px_50px_-10px_rgba(108,21,48,0.22)] dark:shadow-[0_20px_50px_-10px_rgba(0,0,0,0.72)] grid grid-cols-5 items-center gap-0.5"
+          >
+            {mobileNavItems.map((item) => {
+              const active = !isNotFoundRoute && !isPrivacyPolicyRoute && activeTab === item.id;
+              const sharedClass = `min-h-[48px] flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 rounded-full text-[11px] font-medium active:scale-95 transition-all duration-150 ${
+                active
+                  ? 'bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29] shadow-[0_8px_20px_-4px_rgba(108,21,48,0.35)] font-bold'
+                  : 'text-[#554245] dark:text-[#DBC0C3] hover:text-[#1C1B1C] dark:hover:text-[#E6E1E2] hover:bg-[#F7F2F3]/70 dark:hover:bg-white/10'
+              }`;
 
-            const inner = (
-              <>
-                {!item.slot.hidden && (
-                  <CrystalSlotIcon iconKey={item.id} filled={active} className="text-[20px]" />
-                )}
-                <span className="truncate max-w-full leading-tight">{item.label}</span>
-              </>
-            );
+              const inner = (
+                <>
+                  {!item.slot.hidden && (
+                    <CrystalSlotIcon iconKey={item.id} filled={active} className="text-[20px]" />
+                  )}
+                  <span className="truncate max-w-full leading-tight">{item.label}</span>
+                </>
+              );
 
-            if (item.href) {
+              if (item.href) {
+                return (
+                  <a
+                    key={item.id}
+                    href={item.href}
+                    onClick={(e) => handleLinkClick(e, item.id, item.href)}
+                    className={sharedClass}
+                    aria-current={active ? 'page' : undefined}
+                  >
+                    {inner}
+                  </a>
+                );
+              }
+
               return (
-                <a
+                <button
                   key={item.id}
-                  href={item.href}
-                  onClick={(e) => handleLinkClick(e, item.id, item.href)}
+                  type="button"
+                  onClick={() => navigateToTab(item.id)}
                   className={sharedClass}
                   aria-current={active ? 'page' : undefined}
                 >
                   {inner}
-                </a>
+                </button>
               );
-            }
-
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => navigateToTab(item.id)}
-                className={sharedClass}
-                aria-current={active ? 'page' : undefined}
-              >
-                {inner}
-              </button>
-            );
-          })}
-        </nav>
+            })}
+          </nav>
+        </div>
 
         <button
           type="button"
@@ -4272,6 +4709,7 @@ function NourRoot() {
           title={lang === 'ar' ? 'رفيق نور الذكي' : 'Nour Smart Assistant'}
           className="relative w-14 h-14 rounded-full bg-white/95 dark:bg-[#1C1B1C]/95 backdrop-blur-2xl border-2 border-[#6C1530]/25 dark:border-[#FFB2BF]/30 shadow-[0_16px_36px_-6px_rgba(108,21,48,0.32)] dark:shadow-[0_16px_36px_-6px_rgba(0,0,0,0.68)] inline-flex items-center justify-center shrink-0 hover:scale-105 active:scale-95 transition-transform duration-150 focus:outline-none"
         >
+          <SeasonalCompanionCrown effect={appearance.seasonalEffect} />
           {!assistantSlot.hidden && assistantSlot.src ? (
             <img
               src={assistantSlot.src}
@@ -4308,60 +4746,7 @@ function NourRoot() {
               setAuthInitialMode(mode);
               setStage('auth');
             }}
-            onNavigateRoute={(rawPath) => {
-              const norm = normalizePathname(rawPath);
-              if (norm === '/privacy-policy') {
-                if (typeof window !== 'undefined') {
-                  window.history.pushState(null, '', '/privacy-policy');
-                }
-                setIsPrivacyPolicyRoute(true);
-                setIsAdminRoute(false);
-                setIsNotFoundRoute(false);
-                applyRouteDocumentMeta('/privacy-policy', false, false);
-                return;
-              }
-              if (norm === '/download') {
-                setIsDownloadRoute(true);
-                setIsPrivacyPolicyRoute(false);
-                setIsAdminRoute(false);
-                setIsNotFoundRoute(false);
-                applyRouteDocumentMeta('/download', false, false);
-                return;
-              }
-              if (norm === '/reset-password') {
-                setPendingAuthAction({ kind: 'resetPassword', email: profile.email });
-                return;
-              }
-              if (norm === '/verify-email') {
-                setPendingAuthAction({ kind: 'verifyEmail', email: profile.email });
-                return;
-              }
-              if (norm === '/profile') {
-                navigateToTab('profile');
-                return;
-              }
-              if (norm === '/quran' || norm === '/tafsir') {
-                navigateToTab('quran', norm);
-                return;
-              }
-              if (norm === '/recitations') {
-                navigateToTab('listen', '/recitations');
-                return;
-              }
-              if (norm === '/library') {
-                navigateToTab('library', '/library');
-                return;
-              }
-              if (norm === '/adhkar') {
-                navigateToTab('worship', '/adhkar');
-                return;
-              }
-              if (norm === '/prayer-times') {
-                navigateToTab('worship', '/prayer-times');
-                return;
-              }
-              navigateToTab('home', '/');
-            }}
+            onNavigateRoute={navigateInternalRoute}
           />
         </Suspense>
       )}
@@ -4409,6 +4794,176 @@ function NourRoot() {
           </Suspense>
         );
       })()}
+
+      {notificationsCenterOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="nour-notifications-inbox-title"
+          className="fixed inset-0 z-[75] bg-black/45 dark:bg-black/65 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4"
+          onClick={() => setNotificationsCenterOpen(false)}
+        >
+          <div
+            className="w-full max-w-lg rounded-t-[2rem] sm:rounded-3xl crystal-card border-t sm:border border-white/90 dark:border-white/12 p-5 pb-7 sm:pb-6 space-y-4 shadow-2xl max-h-[88dvh] flex flex-col"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="w-12 h-1.5 rounded-full bg-[#DBC0C3]/75 dark:bg-white/20 mx-auto sm:hidden shrink-0" />
+
+            <div className="flex items-center justify-between gap-3 shrink-0">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="w-10 h-10 rounded-2xl bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29] flex items-center justify-center shrink-0">
+                  <Bell className="w-5 h-5" />
+                </span>
+                <div className="min-w-0">
+                  <h2
+                    id="nour-notifications-inbox-title"
+                    className="text-base font-bold text-[#6C1530] dark:text-[#FFB2BF] truncate"
+                  >
+                    {lang === 'ar' ? 'مركز إشعارات نور' : 'Nour Notifications'}
+                  </h2>
+                  <p className="text-[11px] text-[#554245] dark:text-[#DBC0C3] truncate">
+                    {unreadNotificationsCount > 0
+                      ? lang === 'ar'
+                        ? `لديك ${unreadNotificationsCount} إشعار غير مقروء`
+                        : `${unreadNotificationsCount} unread notice(s)`
+                      : lang === 'ar'
+                      ? 'جميع الإشعارات والتنبيهات الحديثة'
+                      : 'Latest notices and alerts'}
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {unreadNotificationsCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={markAllNotificationsRead}
+                    className="min-h-[36px] px-3 rounded-full border border-[#6C1530]/25 dark:border-[#FFB2BF]/30 text-[11px] font-bold text-[#6C1530] dark:text-[#FFB2BF] inline-flex items-center gap-1 hover:bg-[#F8DCDF]/50"
+                  >
+                    <CheckCheck className="w-3.5 h-3.5" />
+                    <span>{lang === 'ar' ? 'قراءة الكل' : 'Mark Read'}</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setNotificationsCenterOpen(false)}
+                  aria-label={lang === 'ar' ? 'إغلاق' : 'Close'}
+                  className="w-9 h-9 rounded-full bg-[#F7F2F3] dark:bg-white/10 border border-[#DBC0C3]/40 dark:border-white/10 flex items-center justify-center hover:bg-[#F8DCDF]/60"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            {/* Quick Prayer Board Switch inside Notification Center */}
+            <div className="rounded-2xl border border-[#276866]/25 bg-[#AEEEEB]/30 dark:bg-[#00504E]/35 p-3 flex items-center justify-between gap-3 shrink-0">
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-[#276866] dark:text-[#93D2CF]">
+                  {lang === 'ar' ? 'لوحة مواقيت الصلاة السريعة' : 'Quick Prayer Notification Board'}
+                </p>
+                <p className="text-[11px] text-[#554245] dark:text-[#DBC0C3] truncate">
+                  {lang === 'ar' ? 'عرض شريط الصلاة المباشر أعلى التطبيق' : 'Show live prayer bar in app'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={togglePrayerBoard}
+                className={`min-h-[36px] px-3.5 rounded-full text-xs font-bold transition-colors shrink-0 ${
+                  showPrayerBoard
+                    ? 'bg-[#276866] dark:bg-[#93D2CF] text-white dark:text-[#003736]'
+                    : 'bg-white dark:bg-[#1C1B1C] border border-[#276866]/30 text-[#276866] dark:text-[#93D2CF]'
+                }`}
+              >
+                {showPrayerBoard ? (lang === 'ar' ? 'مفعّلة ✓' : 'Shown ✓') : lang === 'ar' ? 'إظهار' : 'Show'}
+              </button>
+            </div>
+
+            {/* Admin Broadcast Notifications Feed */}
+            <div className="flex-1 overflow-y-auto space-y-2.5 pe-1">
+              {activeAppNotifications.length === 0 ? (
+                <div className="py-10 text-center space-y-2">
+                  <Megaphone className="w-8 h-8 mx-auto text-[#554245]/45 dark:text-[#DBC0C3]/45" />
+                  <p className="text-xs font-semibold text-[#554245] dark:text-[#DBC0C3]">
+                    {lang === 'ar' ? 'لا توجد إشعارات جديدة حالياً.' : 'No active notifications right now.'}
+                  </p>
+                </div>
+              ) : (
+                activeAppNotifications.map((notif) => {
+                  const isRead = readNotificationIds.includes(notif.notificationId);
+                  const title = lang === 'ar' ? notif.titleAr : notif.titleEn || notif.titleAr;
+                  const body = lang === 'ar' ? notif.bodyAr : notif.bodyEn || notif.bodyAr;
+                  const catLabels: Record<AppNotificationCategory, { ar: string; en: string }> = {
+                    announcement: { ar: 'إعلان', en: 'Announcement' },
+                    update: { ar: 'تحديث', en: 'Update' },
+                    reminder: { ar: 'تذكير', en: 'Reminder' },
+                    maintenance: { ar: 'تنبيه', en: 'Notice' },
+                  };
+                  const dateLabel = new Date(notif.createdAt).toLocaleDateString(
+                    lang === 'ar' ? 'ar-SA' : 'en-US',
+                    { month: 'short', day: 'numeric' }
+                  );
+
+                  return (
+                    <article
+                      key={notif.notificationId}
+                      className={`rounded-2xl border p-3.5 space-y-2 transition-colors ${
+                        isRead
+                          ? 'border-[#DBC0C3]/40 dark:border-white/10 bg-[#F7F2F3]/65 dark:bg-white/5 opacity-85'
+                          : 'border-[#6C1530]/30 dark:border-[#FFB2BF]/35 bg-white dark:bg-[#201F20] shadow-xs'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          {!isRead && (
+                            <span
+                              className="w-2 h-2 rounded-full bg-[#6C1530] dark:bg-[#FFB2BF] shrink-0"
+                              aria-hidden="true"
+                            />
+                          )}
+                          <span className="px-2 py-0.5 rounded-full bg-[#F8DCDF]/80 dark:bg-[#8A2D46]/40 text-[#6C1530] dark:text-[#FFB2BF] text-[10px] font-bold shrink-0">
+                            {catLabels[notif.category][lang]}
+                          </span>
+                          <span className="text-[11px] text-[#554245] dark:text-[#DBC0C3] tabular-nums">
+                            {dateLabel}
+                          </span>
+                        </div>
+                        {!isRead && (
+                          <button
+                            type="button"
+                            onClick={() => markNotificationRead(notif.notificationId)}
+                            className="text-[11px] font-bold text-[#276866] dark:text-[#93D2CF] hover:underline"
+                          >
+                            {lang === 'ar' ? 'تحديد كمقروء' : 'Mark read'}
+                          </button>
+                        )}
+                      </div>
+
+                      <h3 className="text-xs sm:text-sm font-bold text-[#1C1B1C] dark:text-[#E6E1E2] leading-snug">
+                        {title}
+                      </h3>
+                      <p className="text-xs text-[#554245] dark:text-[#DBC0C3] leading-relaxed whitespace-pre-line">
+                        {body}
+                      </p>
+
+                      {(notif.targetRoute || notif.actionUrl) && (
+                        <div className="pt-1">
+                          <button
+                            type="button"
+                            onClick={() => openNotificationTarget(notif)}
+                            className="min-h-[34px] px-3.5 rounded-full bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29] text-[11px] font-bold inline-flex items-center gap-1.5 hover:brightness-105"
+                          >
+                            <span>{lang === 'ar' ? 'الانتقال للتفاصيل' : 'Open Action'}</span>
+                            {notif.actionUrl && <ExternalLink className="w-3 h-3" />}
+                          </button>
+                        </div>
+                      )}
+                    </article>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {shareToastUrl && (
         <div

@@ -4,9 +4,12 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
   FolderDown,
   ListMusic,
   Loader2,
+  Maximize2,
+  Minimize2,
   Play,
   RefreshCw,
   Search,
@@ -125,12 +128,6 @@ const IconSpeedDial: React.FC<{ className?: string }> = ({ className = 'w-4 h-4'
   </svg>
 );
 
-const IconChevronVertical: React.FC<{ direction: 'up' | 'down'; className?: string }> = ({ direction, className = 'w-4 h-4' }) => (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
-    {direction === 'up' ? <path d="m6 15 6-6 6 6" /> : <path d="m6 9 6 6 6-6" />}
-  </svg>
-);
-
 function formatClock(sec: number): string {
   if (!Number.isFinite(sec) || sec < 0) return '00:00';
   const total = Math.floor(sec);
@@ -155,13 +152,19 @@ const CompactSeekTrack: React.FC<{
 }> = ({ currentTime, duration, onSeek, ariaLabel }) => {
   const safeMax = duration > 0 ? duration : 100;
   const safeVal = Math.min(Math.max(0, currentTime), safeMax);
+  const pct = duration > 0 ? Math.min(100, Math.max(0, (safeVal / safeMax) * 100)) : 0;
   return (
-    <div className="relative w-full flex items-center h-4">
-      <progress
-        value={duration > 0 ? safeVal : 0}
-        max={safeMax}
+    <div className="relative w-full flex items-center h-5 group" dir="ltr">
+      <div className="relative w-full h-1.5 rounded-full bg-[#DBC0C3]/55 dark:bg-[#554245]/55 overflow-hidden">
+        <div
+          className="h-full rounded-full bg-gradient-to-r from-[#6C1530] to-[#276866] dark:from-[#FFB2BF] dark:to-[#93D2CF] shadow-[0_0_8px_rgba(108,21,48,0.35)] dark:shadow-[0_0_8px_rgba(255,178,191,0.5)] transition-[width] duration-150 ease-linear"
+          style={{ width: `${pct}%` }}
+        />
+      </div>
+      <div
         aria-hidden="true"
-        className="nour-audio-progress w-full pointer-events-none appearance-none rounded-full overflow-hidden h-1.5"
+        className="pointer-events-none absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-2.5 h-2.5 rounded-full bg-[#6C1530] dark:bg-white ring-2 ring-white dark:ring-[#FFB2BF] shadow-sm transition-[left,transform] duration-150 group-hover:scale-125"
+        style={{ left: `${pct}%` }}
       />
       <input
         type="range"
@@ -171,7 +174,7 @@ const CompactSeekTrack: React.FC<{
         value={safeVal}
         onChange={(e) => onSeek(Number(e.target.value))}
         aria-label={ariaLabel}
-        className="nour-range-thumb absolute inset-0 w-full h-full opacity-95 appearance-none bg-transparent cursor-pointer"
+        className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
       />
     </div>
   );
@@ -1040,13 +1043,13 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = React.memo(({
 
       {/* Minimized Floating Capsule on Mobile for Maximum Reading Space */}
       {mobileMinimized && !expanded && (
-        <div className="lg:hidden flex justify-end">
-          <div className="inline-flex items-center gap-1.5 rounded-full crystal-dock text-[#f7f3ea] border border-[#c9a44c]/60 p-1.5 pe-2 shadow-xl max-w-[90vw]">
+        <div className={`lg:hidden flex justify-end ${!showEq ? 'is-paused' : ''}`}>
+          <div className="inline-flex items-center gap-1.5 rounded-full bg-white/95 dark:bg-[#201F20]/95 backdrop-blur-xl text-[#1C1B1C] dark:text-[#E6E1E2] border border-[#6C1530]/20 dark:border-[#FFB2BF]/30 p-1.5 pe-2 shadow-[0_14px_34px_-10px_rgba(108,21,48,0.28)] dark:shadow-[0_16px_38px_-10px_rgba(0,0,0,0.65)] max-w-[92vw]">
             <button
               type="button"
               onClick={onTogglePlay}
               aria-label={isPlaying ? (lang === 'ar' ? 'إيقاف مؤقت' : 'Pause') : lang === 'ar' ? 'تشغيل' : 'Play'}
-              className="w-9 h-9 rounded-full bg-gradient-to-br from-[#f2dc9b] to-[#c9a44c] text-[#11221b] flex items-center justify-center shrink-0 shadow-sm"
+              className="relative w-9 h-9 rounded-full bg-[#6C1530] text-white dark:bg-[#FFB2BF] dark:text-[#620C29] flex items-center justify-center shrink-0 shadow-sm"
             >
               {isBuffering ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
@@ -1070,21 +1073,19 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = React.memo(({
                   active={isPlaying}
                 />
               )}
-              {showEq && (
-                <span className="flex items-end gap-0.5 h-3 shrink-0" aria-hidden="true">
-                  <span className="w-0.5 h-2.5 rounded-full bg-[#c9a44c] eq-bar eq-bar-1" />
-                  <span className="w-0.5 h-3 rounded-full bg-[#f7f3ea] eq-bar eq-bar-2" />
-                  <span className="w-0.5 h-2 rounded-full bg-[#c9a44c] eq-bar eq-bar-3" />
-                </span>
-              )}
-              <span className="text-[11px] font-bold truncate max-w-[130px]">{track.title}</span>
-              <IconChevronVertical direction="up" className="w-3.5 h-3.5 text-[#c9a44c] shrink-0" />
+              <span className="flex items-end gap-[2px] h-3 shrink-0" aria-hidden="true">
+                <span className="w-[2px] h-full rounded-full bg-[#6C1530] dark:bg-[#FFB2BF] wave-bar" />
+                <span className="w-[2px] h-full rounded-full bg-[#276866] dark:bg-[#93D2CF] wave-bar" />
+                <span className="w-[2px] h-full rounded-full bg-[#6C1530] dark:bg-[#FFB2BF] wave-bar" />
+              </span>
+              <span className="text-[11px] font-bold truncate max-w-[130px]">{surahDisplayName}</span>
+              <Maximize2 className="w-3.5 h-3.5 text-[#6C1530] dark:text-[#FFB2BF] shrink-0" />
             </button>
             <button
               type="button"
               onClick={onClose}
               aria-label={lang === 'ar' ? 'إغلاق المشغل' : 'Close player'}
-              className="w-8 h-8 rounded-full hover:bg-white/15 flex items-center justify-center shrink-0"
+              className="w-8 h-8 rounded-full text-[#554245] dark:text-[#DBC0C3] hover:bg-black/5 dark:hover:bg-white/10 flex items-center justify-center shrink-0"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -1092,97 +1093,83 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = React.memo(({
         </div>
       )}
 
-      {/* Persistent Compact Docked Console (Tap Track or Expand Button to open Crystal Player) */}
-      <div className={`${mobileMinimized ? 'hidden lg:block' : ''} relative rounded-3xl crystal-dock text-[#f7f3ea] border border-[#c9a44c]/55 px-3 py-2.5 sm:px-4 sm:py-3 space-y-2 shadow-2xl transition-all`}>
-        <div className="flex items-center justify-between gap-2 sm:gap-3">
+      {/* Persistent Compact Crystal Mini Player Bar (Tap Track or Expand Button to open Crystal Sanctuary) */}
+      <div
+        className={`${mobileMinimized ? 'hidden lg:block' : ''} ${!showEq ? 'is-paused' : ''} relative overflow-hidden rounded-[24px] bg-white/94 dark:bg-[#201F20]/92 backdrop-blur-2xl text-[#1C1B1C] dark:text-[#E6E1E2] border border-[#6C1530]/20 dark:border-[#FFB2BF]/25 px-3 py-2.5 sm:px-4 sm:py-3 space-y-2 shadow-[0_20px_48px_-14px_rgba(108,21,48,0.2)] dark:shadow-[0_24px_48px_-12px_rgba(0,0,0,0.68)] transition-all`}
+      >
+        {/* Top specular glass rim & soft dual crystal gradient */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-[#6C1530]/25 dark:via-[#FFB2BF]/45 to-transparent"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 bg-gradient-to-br from-[#6C1530]/[0.04] via-transparent to-[#276866]/[0.05] dark:from-[#8A2D46]/[0.12] dark:via-transparent dark:to-[#00504E]/[0.12]"
+        />
+
+        {/* Row 1: Reciter Halo + Surah/Ayah Wave Header + Transport Controls */}
+        <div className="relative z-10 flex items-center justify-between gap-2 sm:gap-3">
           <button
             type="button"
             onClick={() => setExpanded(true)}
-            className="min-w-0 flex items-center gap-2.5 flex-1 text-start cursor-pointer group"
+            className="min-w-0 flex items-center gap-2.5 sm:gap-3 flex-1 text-start cursor-pointer group"
             aria-label={lang === 'ar' ? 'فتح شاشة التشغيل البلورية' : 'Open Crystal player'}
           >
             {showPortrait && (
-              <ReciterAvatar
-                name={avatarName}
-                reciterId={track.reciterId}
-                size="sm"
-                active={isPlaying}
-                className="ring-2 ring-[#c9a44c]/45"
-              />
-            )}
-            {showEq && (
-              <div className="flex items-end gap-0.5 h-4 shrink-0" aria-hidden="true">
-                <span className="w-0.5 h-3 rounded-full bg-[#c9a44c] eq-bar eq-bar-1" />
-                <span className="w-0.5 h-4 rounded-full bg-[#f4e6c2] eq-bar eq-bar-2" />
-                <span className="w-0.5 h-2.5 rounded-full bg-[#c9a44c] eq-bar eq-bar-3" />
-                <span className="w-0.5 h-3.5 rounded-full bg-[#f4e6c2] eq-bar eq-bar-4" />
+              <div className="relative shrink-0 w-10 h-10 sm:w-11 sm:h-11 rounded-full flex items-center justify-center">
+                <div
+                  aria-hidden="true"
+                  className="halo-spin absolute inset-[-2px] rounded-full bg-[conic-gradient(from_0deg,#6C1530_0deg,#276866_140deg,transparent_220deg,#6C1530_360deg)] dark:bg-[conic-gradient(from_0deg,#FFB2BF_0deg,#93D2CF_140deg,transparent_220deg,#FFB2BF_360deg)] opacity-75 blur-[0.5px]"
+                />
+                <div className="relative z-10 rounded-full p-[1.5px] bg-white dark:bg-[#201F20]">
+                  <ReciterAvatar
+                    name={avatarName}
+                    reciterId={track.reciterId}
+                    size="sm"
+                    active={isPlaying}
+                  />
+                </div>
               </div>
             )}
+
             <div className="min-w-0 flex-1">
-              <p className="text-xs sm:text-sm font-bold truncate text-[#f7f3ea] group-hover:text-[#f4e6c2] transition-colors">
-                {track.title}
-                {displayedVerse && !isRadio ? (
-                  <span className="font-normal text-[11px] text-[#f4e6c2]/75 ms-1.5">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <p className="text-xs sm:text-sm font-bold truncate text-[#1C1B1C] dark:text-[#E6E1E2] shimmer-sweep">
+                  {surahDisplayName}
+                </p>
+                {displayedVerse && !isRadio && (
+                  <span className="text-[11px] font-medium text-[#276866] dark:text-[#93D2CF] shrink-0 tabular-nums">
                     · {copy.ayah} {formatNumber(displayedVerse.verse_number, lang)}
                   </span>
-                ) : null}
-              </p>
-              <p className="text-[11px] text-[#e8c872]/90 truncate">
+                )}
+                {/* Animated Acoustic Equalizer */}
+                <span className="flex items-end gap-[2px] h-3.5 shrink-0 ms-0.5" aria-hidden="true">
+                  <span className="w-[2.5px] h-full rounded-full bg-[#6C1530] dark:bg-[#FFB2BF] wave-bar" />
+                  <span className="w-[2.5px] h-full rounded-full bg-[#276866] dark:bg-[#93D2CF] wave-bar" />
+                  <span className="w-[2.5px] h-full rounded-full bg-[#6C1530] dark:bg-[#FFB2BF] wave-bar" />
+                  <span className="w-[2.5px] h-full rounded-full bg-[#276866] dark:bg-[#93D2CF] wave-bar" />
+                </span>
+              </div>
+              <p
+                className={`text-[11px] truncate mt-0.5 ${
+                  audioError
+                    ? 'text-[#BA1A1A] dark:text-[#FFB4AB] font-semibold'
+                    : 'text-[#554245] dark:text-[#DBC0C3]'
+                }`}
+              >
                 {audioError ? audioError : track.reciterName || track.subtitle}
                 {isRadio && !audioError ? ` · ${lang === 'ar' ? 'بث مباشر' : 'Live'}` : ''}
               </p>
             </div>
           </button>
 
-          {/* Transport Controls */}
-          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
-            {!isRadio && (
-              <button
-                type="button"
-                disabled={!canSkipPrev}
-                onClick={onSkipPrev}
-                aria-label={lang === 'ar' ? 'السابق' : 'Previous'}
-                className="hidden sm:flex w-9 h-9 rounded-full bg-white/10 border border-white/10 hover:bg-white/20 disabled:opacity-35 items-center justify-center shrink-0 transition-colors"
-              >
-                {lang === 'ar' ? <IconSkipNextGlyph className="w-4 h-4" /> : <IconSkipPrevGlyph className="w-4 h-4" />}
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={onTogglePlay}
-              aria-label={isPlaying ? (lang === 'ar' ? 'إيقاف مؤقت' : 'Pause') : lang === 'ar' ? 'تشغيل' : 'Play'}
-              className="w-11 h-11 rounded-full bg-gradient-to-br from-[#f2dc9b] via-[#c9a44c] to-[#9b7626] text-[#11221b] border border-[#fff2cb]/70 flex items-center justify-center shrink-0 hover:brightness-105 active:scale-95 transition-all shadow-md"
-            >
-              {isBuffering ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : isPlaying ? (
-                <IconPauseGlyph className="w-4 h-4" />
-              ) : (
-                <IconPlayGlyph className="w-4 h-4" />
-              )}
-            </button>
-
-            {!isRadio && (
-              <button
-                type="button"
-                disabled={!canSkipNext}
-                onClick={onSkipNext}
-                aria-label={lang === 'ar' ? 'التالي' : 'Next'}
-                className="hidden sm:flex w-9 h-9 rounded-full bg-white/10 border border-white/10 hover:bg-white/20 disabled:opacity-35 items-center justify-center shrink-0 transition-colors"
-              >
-                {lang === 'ar' ? <IconSkipPrevGlyph className="w-4 h-4" /> : <IconSkipNextGlyph className="w-4 h-4" />}
-              </button>
-            )}
-          </div>
-
-          {/* Right Utilities */}
+          {/* Transport & Ayah Controls */}
           <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
             {audioError && onRetryAudio && (
               <button
                 type="button"
                 onClick={onRetryAudio}
-                className="min-h-[36px] px-2.5 rounded-full bg-[#c9a44c] text-[#11221b] text-[11px] font-bold flex items-center gap-1"
+                className="min-h-[36px] px-2.5 rounded-full bg-[#6C1530] text-white dark:bg-[#FFB2BF] dark:text-[#620C29] text-[11px] font-bold flex items-center gap-1"
               >
                 <RefreshCw className="w-3 h-3" />
                 <span>{lang === 'ar' ? 'إعادة' : 'Retry'}</span>
@@ -1192,9 +1179,79 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = React.memo(({
             {!isRadio && (
               <button
                 type="button"
+                disabled={!canSkipPrev}
+                onClick={onSkipPrev}
+                aria-label={lang === 'ar' ? 'السابق' : 'Previous'}
+                className="hidden sm:flex w-9 h-9 rounded-full bg-[#F7F2F3] dark:bg-[#2B292B] border border-[#DBC0C3]/60 dark:border-[#554245]/60 text-[#1C1B1C] dark:text-[#E6E1E2] hover:border-[#6C1530]/40 dark:hover:border-[#FFB2BF]/40 disabled:opacity-35 items-center justify-center shrink-0 transition-colors"
+              >
+                {lang === 'ar' ? <IconSkipNextGlyph className="w-4 h-4" /> : <IconSkipPrevGlyph className="w-4 h-4" />}
+              </button>
+            )}
+
+            {/* Primary Circular Play/Pause Button with Animated Ripple Halo */}
+            <div className="relative flex items-center justify-center">
+              <span
+                aria-hidden="true"
+                className="play-ripple pointer-events-none absolute inset-0 rounded-full border-2 border-[#6C1530]/60 dark:border-[#FFB2BF]/70"
+              />
+              <button
+                type="button"
+                onClick={onTogglePlay}
+                aria-label={isPlaying ? (lang === 'ar' ? 'إيقاف مؤقت' : 'Pause') : lang === 'ar' ? 'تشغيل' : 'Play'}
+                className="relative z-10 w-11 h-11 rounded-full bg-[#6C1530] text-white dark:bg-[#FFB2BF] dark:text-[#620C29] flex items-center justify-center shrink-0 hover:brightness-105 active:scale-95 transition-all shadow-[0_6px_18px_-4px_rgba(108,21,48,0.45)] dark:shadow-[0_6px_18px_-4px_rgba(255,178,191,0.4)]"
+              >
+                {isBuffering ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : isPlaying ? (
+                  <IconPauseGlyph className="w-4 h-4" />
+                ) : (
+                  <IconPlayGlyph className="w-4 h-4" />
+                )}
+              </button>
+            </div>
+
+            {!isRadio && (
+              <button
+                type="button"
+                disabled={!canSkipNext}
+                onClick={onSkipNext}
+                aria-label={lang === 'ar' ? 'التالي' : 'Next'}
+                className="hidden sm:flex w-9 h-9 rounded-full bg-[#F7F2F3] dark:bg-[#2B292B] border border-[#DBC0C3]/60 dark:border-[#554245]/60 text-[#1C1B1C] dark:text-[#E6E1E2] hover:border-[#6C1530]/40 dark:hover:border-[#FFB2BF]/40 disabled:opacity-35 items-center justify-center shrink-0 transition-colors"
+              >
+                {lang === 'ar' ? <IconSkipPrevGlyph className="w-4 h-4" /> : <IconSkipNextGlyph className="w-4 h-4" />}
+              </button>
+            )}
+
+            {/* Quick Ayah Preview Up/Down Controls */}
+            {!isRadio && surahVerses.length > 1 && (
+              <div className="flex items-center rounded-full bg-[#F7F2F3] dark:bg-[#2B292B] border border-[#DBC0C3]/60 dark:border-[#554245]/60 p-0.5 shrink-0">
+                <button
+                  type="button"
+                  disabled={activeAyahIndex <= 0}
+                  onClick={() => setManualAyahIdx(Math.max(0, activeAyahIndex - 1))}
+                  aria-label={lang === 'ar' ? 'الآية السابقة' : 'Previous Ayah'}
+                  className="w-7 h-7 rounded-full hover:bg-black/5 dark:hover:bg-white/10 text-[#554245] dark:text-[#DBC0C3] disabled:opacity-30 flex items-center justify-center transition-colors"
+                >
+                  <ChevronUp className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  disabled={activeAyahIndex >= surahVerses.length - 1}
+                  onClick={() => setManualAyahIdx(Math.min(surahVerses.length - 1, activeAyahIndex + 1))}
+                  aria-label={lang === 'ar' ? 'الآية التالية' : 'Next Ayah'}
+                  className="w-7 h-7 rounded-full hover:bg-black/5 dark:hover:bg-white/10 text-[#554245] dark:text-[#DBC0C3] disabled:opacity-30 flex items-center justify-center transition-colors"
+                >
+                  <ChevronDown className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+
+            {!isRadio && (
+              <button
+                type="button"
                 onClick={onCycleSpeed}
                 aria-label={copy.speed}
-                className="hidden md:flex min-h-[36px] min-w-[38px] px-2 rounded-full bg-white/10 border border-white/10 hover:bg-white/20 text-[11px] font-bold tabular-nums items-center justify-center transition-colors"
+                className="hidden md:flex min-h-[34px] min-w-[38px] px-2 rounded-full bg-[#F7F2F3] dark:bg-[#2B292B] border border-[#DBC0C3]/60 dark:border-[#554245]/60 hover:border-[#6C1530]/40 dark:hover:border-[#FFB2BF]/40 text-[11px] font-bold tabular-nums items-center justify-center transition-colors"
               >
                 {speed}x
               </button>
@@ -1204,34 +1261,66 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = React.memo(({
               type="button"
               onClick={() => setMobileMinimized(true)}
               aria-label={lang === 'ar' ? 'تصغير الشريط' : 'Minimize bar'}
-              className="lg:hidden w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center"
+              className="lg:hidden w-8 h-8 rounded-full hover:bg-black/5 dark:hover:bg-white/10 text-[#554245] dark:text-[#DBC0C3] flex items-center justify-center"
             >
-              <IconChevronVertical direction="down" className="w-4 h-4" />
+              <Minimize2 className="w-3.5 h-3.5" />
             </button>
 
             <button
               type="button"
               onClick={() => setExpanded(true)}
               aria-label={lang === 'ar' ? 'توسيع المشغل البلوري' : 'Expand Crystal player'}
-              className="w-9 h-9 rounded-full bg-white/12 hover:bg-white/22 flex items-center justify-center"
+              className="w-8 h-8 rounded-full hover:bg-black/5 dark:hover:bg-white/10 text-[#6C1530] dark:text-[#FFB2BF] flex items-center justify-center"
             >
-              <IconChevronVertical direction="up" className="w-4 h-4" />
+              <Maximize2 className="w-3.5 h-3.5" />
             </button>
 
             <button
               type="button"
               onClick={onClose}
               aria-label={lang === 'ar' ? 'إغلاق المشغل' : 'Close player'}
-              className="w-9 h-9 rounded-full hover:bg-white/20 flex items-center justify-center transition-colors"
+              className="w-8 h-8 rounded-full hover:bg-black/5 dark:hover:bg-white/10 text-[#554245] dark:text-[#DBC0C3] flex items-center justify-center transition-colors"
             >
               <X className="w-4 h-4" />
             </button>
           </div>
         </div>
 
-        {/* Seek Progress Bar */}
+        {/* Row 2: Live Animated Ayah Strip */}
+        {!isRadio && displayedVerse ? (
+          <div className="relative z-10 flex items-center gap-2 rounded-xl bg-[#F7F2F3]/85 dark:bg-[#141314]/55 border border-[#DBC0C3]/55 dark:border-[#554245]/40 px-3 py-1.5">
+            <button
+              key={displayedVerse.verse_key}
+              type="button"
+              onClick={() => setExpanded(true)}
+              className="ayah-animate flex-1 min-w-0 text-center"
+              aria-label={lang === 'ar' ? 'فتح الآية في المشغل الموسع' : 'Open Ayah in full player'}
+            >
+              <p
+                className="font-quran text-sm sm:text-base leading-relaxed text-[#1C1B1C] dark:text-[#E6E1E2] truncate"
+                dir="rtl"
+              >
+                ﴿{displayedVerse.text_uthmani}﴾
+              </p>
+            </button>
+            {manualAyahIdx !== null && track.type === 'surah' && (
+              <button
+                type="button"
+                onClick={() => setManualAyahIdx(null)}
+                className="text-[10px] font-bold text-[#276866] dark:text-[#93D2CF] hover:underline shrink-0"
+              >
+                {lang === 'ar' ? 'مزامنة' : 'Sync'}
+              </button>
+            )}
+          </div>
+        ) : null}
+
+        {/* Row 3: Luminous Crystal Seek Progress Bar + Tabular-Nums Clock */}
         {!isRadio && (
-          <div className="flex items-center gap-2.5 text-[10px] font-mono tabular-nums text-[#f7f3ea]/85" dir="ltr">
+          <div
+            className="relative z-10 flex items-center gap-2.5 text-[10px] font-mono tabular-nums text-[#554245] dark:text-[#DBC0C3]"
+            dir="ltr"
+          >
             <span className="w-10 text-end">{formatClock(currentTime)}</span>
             <div className="flex-1">
               <CompactSeekTrack

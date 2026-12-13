@@ -2682,7 +2682,25 @@ export function initPrayerNotificationListeners(
     }).catch(() => {});
 
     void LocalNotifications.addListener('localNotificationActionPerformed', (action) => {
-      const extra = (action.notification.extra || {}) as { prayerKey?: string; surveyId?: string };
+      const extra = (action.notification.extra || {}) as {
+        prayerKey?: string;
+        surveyId?: string;
+        notificationId?: string;
+        targetRoute?: string;
+        actionUrl?: string;
+      };
+      if (extra.notificationId) {
+        window.dispatchEvent(
+          new CustomEvent('nour:open-notification', {
+            detail: {
+              notificationId: extra.notificationId,
+              targetRoute: extra.targetRoute || '',
+              actionUrl: extra.actionUrl || '',
+            },
+          })
+        );
+        return;
+      }
       if (extra.surveyId) {
         window.dispatchEvent(
           new CustomEvent('nour:open-survey', { detail: { surveyId: extra.surveyId } })

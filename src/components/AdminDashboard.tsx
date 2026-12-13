@@ -1,11 +1,16 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { User } from 'firebase/auth';
 import {
+  AdminCopilotAdvice,
   AdminRoleRecord,
   AiConfig,
   AppAppearance,
   AppDownloadConfig,
   AppLogoScale,
+  AppNotificationCategory,
+  AppNotificationRecord,
+  AppNotificationStatus,
+  AppNotificationTargetRoute,
   AppReleaseChannel,
   AppReleaseRecord,
   AppReleaseRolloutMode,
@@ -20,6 +25,7 @@ import {
   PrayerRemoteConfig,
   RegisteredUserSummary,
   RemotePrayerSoundMode,
+  SeasonalEffectType,
   SupportMessage,
   SupportTicket,
   SupportTicketStatus,
@@ -34,6 +40,7 @@ import {
   auth,
   BUILTIN_APP_ICON_KEYS,
   checkIsAdmin,
+  createAppNotificationAdmin,
   DEFAULT_AI_CONFIG,
   DEFAULT_APP_APPEARANCE,
   DEFAULT_APP_DOWNLOAD_CONFIG,
@@ -43,24 +50,26 @@ import {
   DEFAULT_PRAYER_REMOTE_CONFIG,
   PRAYER_REMINDER_SLOT_KEYS,
   createEmptyPrayerReminders,
-  deleteApkPackageFromFirestore,
+  deleteAppNotificationAdmin,
   deleteAppRelease,
   deleteCustomIcon,
-  formatApkSizeMb,
   getAiFontClass,
   getAiTextSizeClass,
   getAppLogoSizeClass,
   ICON_HIDDEN_VALUE,
   isAppDownloadAvailable,
   normalizeAppLogoScale,
+  normalizeSeasonalEffect,
   publishAppRelease,
   resolveAppIconSlot,
   sanitizeOfficialPlatformIconUrl,
   sanitizeOfficialPlatformUrl,
+  subscribeToAllAppNotificationsAdmin,
   subscribeToAppReleases,
   subscribeToCustomIcons,
   subscribeToNavIcons,
   updateAiConfig,
+  updateAppNotificationAdmin,
   updateAppReleaseStatus,
   updateNavIcons,
   updateOfficialPlatformsConfig,
@@ -91,16 +100,22 @@ import {
   updateAppDownloadConfig,
   updateAppUpdateConfig,
   updateSupportTicketStatus,
-  uploadApkFileToFirestore,
   uploadPrayerAudioAsset,
   upsertReciterPortrait,
 } from '../services/firebase';
 import {
+  ADMIN_PANEL_VERSION,
   compareSemver,
   CURRENT_APP_VERSION,
   CURRENT_BUILD_NUMBER,
   doesAppRequireUpdate,
+  isValidHttpsUpdateLink,
 } from '../config/appVersion';
+import {
+  draftAiNotification,
+  requestAdminPanelAdvice,
+  requestAiTicketReplyDraft,
+} from '../services/adminAi';
 import {
   cacheLocalPrayerAudioFileForAdmin,
   getPrayerLabel,
@@ -131,6 +146,11 @@ import { AdminSurveysPanel } from './AdminSurveysPanel';
 import { SurveyResponderModal } from './SurveyResponderModal';
 import { CrystalSlotIcon } from './CrystalSymbolIcon';
 import {
+  SEASONAL_EFFECT_OPTIONS,
+  SeasonalCompanionCrown,
+  SeasonalSearchTrim,
+} from './SeasonalEffects';
+import {
   OFFICIAL_PLATFORMS_CATALOG,
   OfficialPlatformLogo,
   OfficialPlatformMeta,
@@ -153,6 +173,8 @@ interface AdminDashboardProps {
 
 export type AdminTab =
   | 'analytics'
+  | 'copilot'
+  | 'notifications'
   | 'aiAssistant'
   | 'prayerSync'
   | 'surveys'
@@ -596,17 +618,42 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [releaseBuildNum, setReleaseBuildNum] = useState<number>(CURRENT_BUILD_NUMBER + 1);
   const [savingRelease, setSavingRelease] = useState(false);
 
-  // Public App Download (APK File or Direct URL) State
+  // Public App Download (Direct HTTPS Link) State
   const [draftAppDownload, setDraftAppDownload] = useState<AppDownloadConfig>(
     currentAppDownload || DEFAULT_APP_DOWNLOAD_CONFIG
   );
-  const [apkUploading, setApkUploading] = useState(false);
-  const [apkUploadProgress, setApkUploadProgress] = useState(0);
   const [savingAppDownload, setSavingAppDownload] = useState(false);
   const [autoSyncApkToUpdate, setAutoSyncApkToUpdate] = useState(true);
   const [apkReleaseBuildNum, setApkReleaseBuildNum] = useState<number>(CURRENT_BUILD_NUMBER + 1);
   const [copiedDlLink, setCopiedDlLink] = useState(false);
   const [appDownloadNotice, setAppDownloadNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  // Admin App Broadcast Notifications State
+  const [appNotifications, setAppNotifications] = useState<AppNotificationRecord[]>([]);
+  const [notifEditingId, setNotifEditingId] = useState<string | null>(null);
+  const [notifTitleAr, setNotifTitleAr] = useState('');
+  const [notifTitleEn, setNotifTitleEn] = useState('');
+  const [notifBodyAr, setNotifBodyAr] = useState('');
+  const [notifBodyEn, setNotifBodyEn] = useState('');
+  const [notifCategory, setNotifCategory] = useState<AppNotificationCategory>('announcement');
+  const [notifTargetRoute, setNotifTargetRoute] = useState<AppNotificationTargetRoute>('');
+  const [notifActionUrl, setNotifActionUrl] = useState('');
+  const [notifSendPush, setNotifSendPush] = useState(true);
+  const [notifStatus, setNotifStatus] = useState<AppNotificationStatus>('active');
+  const [notifAiTopic, setNotifAiTopic] = useState('');
+  const [notifAiDrafting, setNotifAiDrafting] = useState(false);
+  const [notifSaving, setNotifSaving] = useState(false);
+  const [notifNotice, setNotifNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  // Admin AI Copilot State
+  const [copilotPrompt, setCopilotPrompt] = useState('');
+  const [copilotAdvice, setCopilotAdvice] = useState<AdminCopilotAdvice | null>(null);
+  const [copilotLoading, setCopilotLoading] = useState(false);
+  const [copilotError, setCopilotError] = useState<string | null>(null);
+
+  // AI Support Reply State
+  const [ticketAiHint, setTicketAiHint] = useState('');
+  const [ticketAiDrafting, setTicketAiDrafting] = useState(false);
 
   // Automatic Prayer & Readiness Voice Sync State
   const [draftPrayerCfg, setDraftPrayerCfg] = useState<PrayerRemoteConfig>(
@@ -771,6 +818,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   }, [isAdmin]);
 
   useEffect(() => {
+    if (!isAdmin) return;
+    return subscribeToAllAppNotificationsAdmin(setAppNotifications);
+  }, [isAdmin]);
+
+  useEffect(() => {
     if (!isAdmin || !isRootAdmin) {
       setSupportTickets([]);
       return;
@@ -881,8 +933,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         type: 'ok',
         text:
           lang === 'ar'
-            ? 'تم حفظ وتطبيق الخلفية وحجم الشعار لجميع المستخدمين بنجاح.'
-            : 'App background and logo size updated for all visitors.',
+            ? 'تم حفظ وتطبيق الخلفية وحجم الشعار والتأثير الموسمي لجميع المستخدمين بنجاح.'
+            : 'App background, logo size, and seasonal effect updated for all visitors.',
       });
     } catch (err) {
       setAppearanceNotice({
@@ -924,6 +976,40 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       const errMsg = err instanceof Error ? err.message : 'Failed to save logo size';
       setNavIconsNotice({ type: 'err', text: errMsg });
       setAppearanceNotice({ type: 'err', text: errMsg });
+    } finally {
+      setSavingAppearance(false);
+    }
+  };
+
+  const handleSaveSeasonalEffectQuick = async (effect: SeasonalEffectType) => {
+    const targetEffect = normalizeSeasonalEffect(effect);
+    const nextAppearance: AppAppearance = {
+      ...draftAppearance,
+      seasonalEffect: targetEffect,
+    };
+    setDraftAppearance(nextAppearance);
+    setSavingAppearance(true);
+    setAppearanceNotice(null);
+    try {
+      await updateAppAppearance(nextAppearance);
+      const opt = SEASONAL_EFFECT_OPTIONS.find((item) => item.id === targetEffect);
+      const effectName = lang === 'ar' ? opt?.labelAr || targetEffect : opt?.labelEn || targetEffect;
+      setAppearanceNotice({
+        type: 'ok',
+        text:
+          targetEffect === 'none'
+            ? lang === 'ar'
+              ? 'تم إيقاف التأثيرات الموسمية والعودة للواجهة الافتراضية لجميع المستخدمين.'
+              : 'Seasonal effects disabled and default look restored for all users.'
+            : lang === 'ar'
+            ? `تم تفعيل ونشر «${effectName}» لجميع المستخدمين فوراً.`
+            : `"${effectName}" activated and broadcast live to all users.`,
+      });
+    } catch (err) {
+      setAppearanceNotice({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Failed to update seasonal effect',
+      });
     } finally {
       setSavingAppearance(false);
     }
@@ -1132,10 +1218,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   const handleSyncDraftUpdateFromDownload = () => {
     const targetVer = draftAppDownload.versionLabel.trim() || CURRENT_APP_VERSION;
-    const officialUrl =
-      draftAppDownload.sourceType === 'link' && sanitizeAppUpdateUrl(draftAppDownload.downloadUrl)
-        ? draftAppDownload.downloadUrl.trim()
-        : 'https://nouralqran.vercel.app/download';
+    const officialUrl = sanitizeAppUpdateUrl(draftAppDownload.downloadUrl)
+      ? draftAppDownload.downloadUrl.trim()
+      : 'https://nouralqran.vercel.app/download';
     setDraftUpdate((prev) => ({
       ...prev,
       latestVersion: targetVer,
@@ -1147,22 +1232,35 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       type: 'ok',
       text:
         lang === 'ar'
-          ? `تم سحب بيانات النسخة v${targetVer} ورابط التحميل تلقائياً من قسم APK.`
-          : `Synced v${targetVer} and download link from App Download.`,
+          ? `تم سحب بيانات النسخة v${targetVer} ورابط التحديث من قسم رابط التحميل.`
+          : `Synced v${targetVer} and download URL from App Download settings.`,
     });
   };
 
   const handlePublishAndLogRelease = async (rolloutMode: AppReleaseRolloutMode) => {
-    setSavingRelease(true);
     setUpdateNotice(null);
+    const cleanLatest = draftUpdate.latestVersion.trim() || CURRENT_APP_VERSION;
+    const cleanMinVer =
+      rolloutMode === 'force'
+        ? draftUpdate.minVersion.trim() || cleanLatest
+        : draftUpdate.minVersion.trim() || CURRENT_APP_VERSION;
+    const cleanBuild = Math.max(1, Math.round(Number(releaseBuildNum) || CURRENT_BUILD_NUMBER));
+    const sanitizedInputUrl = sanitizeAppUpdateUrl(draftUpdate.updateUrl);
+
+    if (rolloutMode === 'force' && !isValidHttpsUpdateLink(sanitizedInputUrl)) {
+      setUpdateNotice({
+        type: 'err',
+        text:
+          lang === 'ar'
+            ? 'يرجى وضع رابط التحديث الإجباري (https://...) قبل تفعيل التحديث الإجباري حتى لا يتوقف التطبيق لدى المستخدمين.'
+            : 'Please provide a valid https:// forced update URL before enabling Force Update.',
+      });
+      return;
+    }
+
+    setSavingRelease(true);
     try {
-      const cleanLatest = draftUpdate.latestVersion.trim() || CURRENT_APP_VERSION;
-      const cleanMinVer =
-        rolloutMode === 'force'
-          ? draftUpdate.minVersion.trim() || cleanLatest
-          : draftUpdate.minVersion.trim() || CURRENT_APP_VERSION;
-      const cleanBuild = Math.max(1, Math.round(Number(releaseBuildNum) || CURRENT_BUILD_NUMBER));
-      const cleanUrl = sanitizeAppUpdateUrl(draftUpdate.updateUrl) || 'https://nouralqran.vercel.app/download';
+      const cleanUrl = sanitizedInputUrl || 'https://nouralqran.vercel.app/download';
 
       const nextUpdate: AppUpdateConfig = {
         ...draftUpdate,
@@ -1171,7 +1269,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         latestVersion: cleanLatest,
         minVersion: cleanMinVer,
         minBuildNumber: rolloutMode === 'force' ? cleanBuild : draftUpdate.minBuildNumber,
-        updateUrl: sanitizeAppUpdateUrl(draftUpdate.updateUrl),
+        updateUrl: sanitizedInputUrl,
       };
 
       await updateAppUpdateConfig(nextUpdate);
@@ -1182,11 +1280,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         buildNumber: cleanBuild,
         channel: releaseChannel,
         rolloutMode,
-        sourceType: draftAppDownload.sourceType === 'file' ? 'file' : draftAppDownload.downloadUrl ? 'link' : 'web',
+        sourceType: sanitizedInputUrl ? 'link' : 'web',
         downloadUrl: cleanUrl,
-        packageId: draftAppDownload.packageId || '',
+        packageId: '',
         fileName: draftAppDownload.fileName || 'Nour-Quran.apk',
-        fileSizeBytes: draftAppDownload.fileSizeBytes || 0,
+        fileSizeBytes: 0,
         notesAr: nextUpdate.messageAr,
         notesEn: nextUpdate.messageEn,
       });
@@ -1216,13 +1314,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         rel.downloadUrl === '/download'
           ? 'https://nouralqran.vercel.app/download'
           : sanitizeAppUpdateUrl(rel.downloadUrl);
+      const canForce = rel.rolloutMode === 'force' && isValidHttpsUpdateLink(safeRelUrl);
       const nextUpdate: AppUpdateConfig = {
         ...draftUpdate,
         enabled: rel.rolloutMode !== 'silent',
-        forceUpdate: rel.rolloutMode === 'force',
+        forceUpdate: canForce,
         latestVersion: rel.version,
-        minVersion: rel.rolloutMode === 'force' ? rel.version : draftUpdate.minVersion,
-        minBuildNumber: rel.rolloutMode === 'force' ? rel.buildNumber : draftUpdate.minBuildNumber,
+        minVersion: canForce ? rel.version : draftUpdate.minVersion,
+        minBuildNumber: canForce ? rel.buildNumber : draftUpdate.minBuildNumber,
         messageAr: rel.notesAr || draftUpdate.messageAr,
         messageEn: rel.notesEn || draftUpdate.messageEn,
         updateUrl: safeRelUrl,
@@ -1230,26 +1329,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       await updateAppUpdateConfig(nextUpdate);
       setDraftUpdate(nextUpdate);
 
-      if (rel.sourceType === 'file' && rel.packageId) {
-        const nextDl: AppDownloadConfig = {
-          ...draftAppDownload,
-          enabled: true,
-          sourceType: 'file',
-          packageId: rel.packageId,
-          fileName: rel.fileName || 'Nour-Quran.apk',
-          fileSizeBytes: rel.fileSizeBytes,
-          versionLabel: rel.version,
-          notesAr: rel.notesAr || draftAppDownload.notesAr,
-          notesEn: rel.notesEn || draftAppDownload.notesEn,
-        };
-        await updateAppDownloadConfig(nextDl);
-        setDraftAppDownload(nextDl);
-      } else if (rel.sourceType === 'link' && safeRelUrl) {
+      if (safeRelUrl) {
         const nextDl: AppDownloadConfig = {
           ...draftAppDownload,
           enabled: true,
           sourceType: 'link',
           downloadUrl: safeRelUrl,
+          packageId: '',
+          fileSizeBytes: 0,
+          totalChunks: 0,
           versionLabel: rel.version,
           notesAr: rel.notesAr || draftAppDownload.notesAr,
           notesEn: rel.notesEn || draftAppDownload.notesEn,
@@ -1463,6 +1551,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   };
 
   const handlePublishForcedUpdateNow = () => {
+    const cleanUrl = sanitizeAppUpdateUrl(draftUpdate.updateUrl);
+    if (!isValidHttpsUpdateLink(cleanUrl)) {
+      setUpdateNotice({
+        type: 'err',
+        text:
+          lang === 'ar'
+            ? 'أدخل رابط التحديث الإجباري (https://...) أولاً قبل تفعيل الحجب الإجباري.'
+            : 'Please enter a valid https:// forced update URL first before enabling Force Update.',
+      });
+      return;
+    }
     const cleanMinVer = draftUpdate.minVersion.trim() || CURRENT_APP_VERSION;
     const cleanMinBuild = Math.max(1, Math.round(Number(draftUpdate.minBuildNumber) || CURRENT_BUILD_NUMBER));
     const cleanLatestVer = draftUpdate.latestVersion.trim() || CURRENT_APP_VERSION;
@@ -1470,6 +1569,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       ...draftUpdate,
       enabled: true,
       forceUpdate: true,
+      updateUrl: cleanUrl,
       minBuildNumber: cleanMinBuild,
       minVersion: cleanMinVer,
       latestVersion: cleanLatestVer,
@@ -1479,11 +1579,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       next,
       blocksCurrent
         ? lang === 'ar'
-          ? `تم نشر التحديث الإجباري الآن لجميع النسخ الأقدم من v${cleanMinVer} (بناء ${formatNumber(cleanMinBuild, lang)}) بما فيها النسخة الحالية.`
-          : `Forced update published for all builds below v${cleanMinVer} (build ${cleanMinBuild}), including current.`
+          ? `تم نشر التحديث الإجباري عبر الرابط المحدد لجميع النسخ الأقدم من v${cleanMinVer} (بناء ${formatNumber(cleanMinBuild, lang)}).`
+          : `Forced update link published for builds below v${cleanMinVer} (build ${cleanMinBuild}).`
         : lang === 'ar'
-        ? `تم نشر التحديث الإجباري للنسخ الأقدم فقط (< v${cleanMinVer} · بناء < ${formatNumber(cleanMinBuild, lang)}) دون التأثير على النسخ الجديدة.`
-        : `Forced update published for older versions only (< v${cleanMinVer}, build < ${cleanMinBuild}).`
+        ? `تم نشر رابط التحديث الإجباري للنسخ الأقدم (< v${cleanMinVer} · بناء < ${formatNumber(cleanMinBuild, lang)}) دون التأثير على النسخ الحالية.`
+        : `Forced update link published for older builds (< v${cleanMinVer}, build < ${cleanMinBuild}).`
     );
   };
 
@@ -1496,22 +1596,21 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     void handleSaveAppUpdate(
       next,
       lang === 'ar'
-        ? 'تم إيقاف إشعارات والتحديث الإجباري؛ يمكن للمستخدمين استخدام التطبيق بشكل طبيعي.'
-        : 'Updates disabled.'
+        ? 'تم إيقاف التحديث الإجباري وإشعارات الحجب؛ يعمل التطبيق بشكل طبيعي للجميع.'
+        : 'Forced update disabled.'
     );
   };
 
   const syncPublishedApkWithUpdates = async (dlCfg: AppDownloadConfig) => {
     if (!autoSyncApkToUpdate || !dlCfg.enabled) return;
     const ver = dlCfg.versionLabel.trim() || CURRENT_APP_VERSION;
-    const targetUrl =
-      dlCfg.sourceType === 'link' && sanitizeAppUpdateUrl(dlCfg.downloadUrl)
-        ? dlCfg.downloadUrl.trim()
-        : 'https://nouralqran.vercel.app/download';
+    const targetUrl = sanitizeAppUpdateUrl(dlCfg.downloadUrl)
+      ? dlCfg.downloadUrl.trim()
+      : 'https://nouralqran.vercel.app/download';
     const nextUpdate: AppUpdateConfig = {
       ...draftUpdate,
       enabled: true,
-      forceUpdate: draftUpdate.forceUpdate,
+      forceUpdate: draftUpdate.forceUpdate && isValidHttpsUpdateLink(targetUrl),
       latestVersion: ver,
       updateUrl: targetUrl,
       messageAr: dlCfg.notesAr.trim() || draftUpdate.messageAr,
@@ -1524,11 +1623,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       buildNumber: Math.max(1, Math.round(Number(apkReleaseBuildNum) || CURRENT_BUILD_NUMBER)),
       channel: 'stable',
       rolloutMode: nextUpdate.forceUpdate ? 'force' : 'optional',
-      sourceType: dlCfg.sourceType,
+      sourceType: 'link',
       downloadUrl: targetUrl,
-      packageId: dlCfg.packageId || '',
+      packageId: '',
       fileName: dlCfg.fileName || 'Nour-Quran.apk',
-      fileSizeBytes: dlCfg.fileSizeBytes || 0,
+      fileSizeBytes: 0,
       notesAr: dlCfg.notesAr || nextUpdate.messageAr,
       notesEn: dlCfg.notesEn || nextUpdate.messageEn,
     });
@@ -1540,7 +1639,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   ) => {
     setAppDownloadNotice(null);
     const trimmedUrl = target.downloadUrl.trim();
-    if (trimmedUrl && !sanitizeAppDownloadHttpsUrl(trimmedUrl)) {
+    const safeUrl = sanitizeAppDownloadHttpsUrl(trimmedUrl);
+    if (trimmedUrl && !safeUrl) {
       setAppDownloadNotice({
         type: 'err',
         text:
@@ -1550,134 +1650,221 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       });
       return;
     }
-    if (target.enabled && target.sourceType === 'link' && !sanitizeAppDownloadHttpsUrl(trimmedUrl)) {
+    if (target.enabled && !safeUrl) {
       setAppDownloadNotice({
         type: 'err',
         text:
           lang === 'ar'
-            ? 'يرجى إدخال رابط تحميل صحيح يبدأ بـ https:// أو التبديل لخيار رفع ملف APK.'
-            : 'Please enter a valid https:// download link or switch to APK file upload.',
-      });
-      return;
-    }
-    if (target.enabled && target.sourceType === 'file' && (!target.packageId || target.totalChunks <= 0)) {
-      setAppDownloadNotice({
-        type: 'err',
-        text:
-          lang === 'ar'
-            ? 'يرجى اختيار ورفع ملف التطبيق (APK) من هاتفك أو جهازك أولاً.'
-            : 'Please select and upload the APK file from your device first.',
+            ? 'يرجى إدخال رابط تحميل مباشر صحيح يبدأ بـ https:// (مثل Uptodown أو GitHub Releases أو Google Drive).'
+            : 'Please enter a valid https:// download link.',
       });
       return;
     }
 
+    const linkOnlyTarget: AppDownloadConfig = {
+      ...target,
+      sourceType: 'link',
+      downloadUrl: safeUrl,
+      packageId: '',
+      fileSizeBytes: 0,
+      totalChunks: 0,
+    };
+
     setSavingAppDownload(true);
     try {
-      await updateAppDownloadConfig(target);
-      setDraftAppDownload(target);
-      if (target.enabled) {
-        await syncPublishedApkWithUpdates(target);
+      await updateAppDownloadConfig(linkOnlyTarget);
+      setDraftAppDownload(linkOnlyTarget);
+      if (linkOnlyTarget.enabled) {
+        await syncPublishedApkWithUpdates(linkOnlyTarget);
       }
       setAppDownloadNotice({
         type: 'ok',
         text:
           successMsg ||
           (lang === 'ar'
-            ? autoSyncApkToUpdate && target.enabled
-              ? 'تم نشر إعدادات التحميل ومزامنة التحديث وسجل النسخ الصادرة تلقائياً.'
-              : 'تم حفظ ونشر إعدادات تحميل التطبيق للزوار بنجاح.'
-            : 'App download settings saved and published.'),
+            ? autoSyncApkToUpdate && linkOnlyTarget.enabled
+              ? 'تم حفظ رابط التحميل المباشر ومزامنة التحديث وسجل النسخ الصادرة بنجاح.'
+              : 'تم حفظ ونشر رابط تحميل التطبيق للزوار بنجاح.'
+            : 'App download link saved and published.'),
       });
     } catch (err) {
       setAppDownloadNotice({
         type: 'err',
-        text: err instanceof Error ? err.message : 'Failed to save app download settings',
+        text: err instanceof Error ? err.message : 'Failed to save app download link',
       });
     } finally {
       setSavingAppDownload(false);
     }
   };
 
-  const handleUploadApkFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-    setAppDownloadNotice(null);
-    setApkUploading(true);
-    setApkUploadProgress(0);
-    const oldPackageId = draftAppDownload.packageId;
-    const oldTotalChunks = draftAppDownload.totalChunks;
+  const resetNotifForm = () => {
+    setNotifEditingId(null);
+    setNotifTitleAr('');
+    setNotifTitleEn('');
+    setNotifBodyAr('');
+    setNotifBodyEn('');
+    setNotifCategory('announcement');
+    setNotifTargetRoute('');
+    setNotifActionUrl('');
+    setNotifSendPush(true);
+    setNotifStatus('active');
+  };
 
+  const loadNotificationIntoForm = (rec: AppNotificationRecord) => {
+    setNotifEditingId(rec.notificationId);
+    setNotifTitleAr(rec.titleAr);
+    setNotifTitleEn(rec.titleEn);
+    setNotifBodyAr(rec.bodyAr);
+    setNotifBodyEn(rec.bodyEn);
+    setNotifCategory(rec.category);
+    setNotifTargetRoute(rec.targetRoute);
+    setNotifActionUrl(rec.actionUrl);
+    setNotifSendPush(rec.sendPush);
+    setNotifStatus(rec.status);
+    setNotifNotice(null);
+  };
+
+  const handleAiDraftNotification = async () => {
+    const topic = notifAiTopic.trim() || notifTitleAr.trim() || notifBodyAr.trim();
+    if (!topic) {
+      setNotifNotice({
+        type: 'err',
+        text:
+          lang === 'ar'
+            ? 'اكتب فكرة الإشعار أو عنواناً مختصراً ليقوم الذكاء الاصطناعي بصياغته.'
+            : 'Enter a topic or short idea for AI to draft the notification.',
+      });
+      return;
+    }
+    setNotifAiDrafting(true);
+    setNotifNotice(null);
     try {
-      const uploaded = await uploadApkFileToFirestore(
-        file,
-        draftAppDownload.versionLabel || CURRENT_APP_VERSION,
-        setApkUploadProgress
-      );
-      const next: AppDownloadConfig = {
-        ...draftAppDownload,
-        enabled: true,
-        sourceType: 'file',
-        packageId: uploaded.packageId,
-        fileName: uploaded.fileName,
-        fileSizeBytes: uploaded.fileSizeBytes,
-        totalChunks: uploaded.totalChunks,
-      };
-      await updateAppDownloadConfig(next);
-      setDraftAppDownload(next);
-      await syncPublishedApkWithUpdates(next);
-      if (oldPackageId && oldPackageId !== uploaded.packageId) {
-        void deleteApkPackageFromFirestore(oldPackageId, oldTotalChunks).catch(() => {});
-      }
-      setAppDownloadNotice({
+      const drafted = await draftAiNotification({
+        topic,
+        category: notifCategory,
+      });
+      setNotifTitleAr(drafted.titleAr);
+      setNotifTitleEn(drafted.titleEn);
+      setNotifBodyAr(drafted.bodyAr);
+      setNotifBodyEn(drafted.bodyEn);
+      setNotifTargetRoute(drafted.suggestedRoute);
+      setNotifNotice({
         type: 'ok',
         text:
           lang === 'ar'
-            ? autoSyncApkToUpdate
-              ? `تم رفع ملف «${uploaded.fileName}» (${formatApkSizeMb(uploaded.fileSizeBytes)}) ومزامنة التحديث وسجل النسخ الصادرة تلقائياً!`
-              : `تم رفع ملف «${uploaded.fileName}» (${formatApkSizeMb(uploaded.fileSizeBytes)}) ونشره للتحميل بنجاح!`
-            : `Uploaded and published ${uploaded.fileName} (${formatApkSizeMb(uploaded.fileSizeBytes)})!`,
+            ? 'تمت صياغة الإشعار باللغتين بواسطة الذكاء الاصطناعي. راجعه ثم اضغط إرسال.'
+            : 'Notification drafted in Arabic & English by AI.',
       });
     } catch (err) {
-      setAppDownloadNotice({
+      setNotifNotice({
         type: 'err',
-        text: err instanceof Error ? err.message : 'Failed to upload APK file',
+        text: err instanceof Error ? err.message : 'Failed to draft notification with AI',
       });
     } finally {
-      setApkUploading(false);
+      setNotifAiDrafting(false);
     }
   };
 
-  const handleClearUploadedApk = async () => {
-    const oldPackageId = draftAppDownload.packageId;
-    const oldTotalChunks = draftAppDownload.totalChunks;
-    setSavingAppDownload(true);
-    setAppDownloadNotice(null);
-    try {
-      const next: AppDownloadConfig = {
-        ...draftAppDownload,
-        enabled: draftAppDownload.sourceType === 'link' ? draftAppDownload.enabled : false,
-        packageId: '',
-        fileName: 'Nour-Quran.apk',
-        fileSizeBytes: 0,
-        totalChunks: 0,
-      };
-      await updateAppDownloadConfig(next);
-      setDraftAppDownload(next);
-      if (oldPackageId) {
-        void deleteApkPackageFromFirestore(oldPackageId, oldTotalChunks).catch(() => {});
-      }
-      setAppDownloadNotice({
-        type: 'ok',
-        text: lang === 'ar' ? 'تم حذف ملف التطبيق المرفوع.' : 'Uploaded APK file removed.',
-      });
-    } catch (err) {
-      setAppDownloadNotice({
+  const handleSaveNotification = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setNotifNotice(null);
+    const cleanTitle = notifTitleAr.trim();
+    const cleanBody = notifBodyAr.trim();
+    if (!cleanTitle || !cleanBody) {
+      setNotifNotice({
         type: 'err',
-        text: err instanceof Error ? err.message : 'Failed to remove uploaded APK',
+        text:
+          lang === 'ar'
+            ? 'يرجى كتابة عنوان الإشعار ونصه باللغة العربية على الأقل.'
+            : 'Please enter both the Arabic title and body.',
+      });
+      return;
+    }
+    const trimmedUrl = notifActionUrl.trim();
+    if (trimmedUrl && !isValidHttpsUpdateLink(trimmedUrl)) {
+      setNotifNotice({
+        type: 'err',
+        text:
+          lang === 'ar'
+            ? 'الرابط الخارجي المرفق يجب أن يبدأ بـ https://'
+            : 'External action link must start with https://',
+      });
+      return;
+    }
+
+    setNotifSaving(true);
+    try {
+      const payload = {
+        titleAr: cleanTitle,
+        titleEn: notifTitleEn.trim(),
+        bodyAr: cleanBody,
+        bodyEn: notifBodyEn.trim(),
+        category: notifCategory,
+        targetRoute: notifTargetRoute,
+        actionUrl: trimmedUrl,
+        sendPush: notifSendPush,
+        status: notifStatus,
+      };
+      if (notifEditingId) {
+        await updateAppNotificationAdmin(notifEditingId, payload);
+        setNotifNotice({
+          type: 'ok',
+          text: lang === 'ar' ? 'تم تحديث الإشعار وبثه لجميع المستخدمين.' : 'Notification updated.',
+        });
+      } else {
+        await createAppNotificationAdmin(payload);
+        resetNotifForm();
+        setNotifNotice({
+          type: 'ok',
+          text:
+            lang === 'ar'
+              ? 'تم إرسال الإشعار من تطبيق نور وظهوره الآن لجميع المستخدمين!'
+              : 'Notification broadcast live to all Nour users!',
+        });
+      }
+    } catch (err) {
+      setNotifNotice({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Failed to save notification',
       });
     } finally {
-      setSavingAppDownload(false);
+      setNotifSaving(false);
+    }
+  };
+
+  const handleToggleNotificationArchive = async (rec: AppNotificationRecord) => {
+    setNotifNotice(null);
+    const nextStatus: AppNotificationStatus = rec.status === 'active' ? 'archived' : 'active';
+    try {
+      await updateAppNotificationAdmin(rec.notificationId, {
+        titleAr: rec.titleAr,
+        titleEn: rec.titleEn,
+        bodyAr: rec.bodyAr,
+        bodyEn: rec.bodyEn,
+        category: rec.category,
+        targetRoute: rec.targetRoute,
+        actionUrl: rec.actionUrl,
+        sendPush: rec.sendPush,
+        status: nextStatus,
+      });
+    } catch (err) {
+      setNotifNotice({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Failed to update notification status',
+      });
+    }
+  };
+
+  const handleDeleteNotificationItem = async (notificationId: string) => {
+    setNotifNotice(null);
+    try {
+      await deleteAppNotificationAdmin(notificationId);
+      if (notifEditingId === notificationId) resetNotifForm();
+    } catch (err) {
+      setNotifNotice({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Failed to delete notification',
+      });
     }
   };
 
@@ -2263,6 +2450,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     [supportTickets]
   );
 
+  const activeNotificationsCount = useMemo(
+    () => appNotifications.filter((n) => n.status === 'active').length,
+    [appNotifications]
+  );
+
   const handleAdminReplySubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedSupportTicket || selectedSupportTicket.status === 'closed' || sendingAdminReply) return;
@@ -2316,6 +2508,84 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }
   };
 
+  const handleDraftTicketReplyAi = async () => {
+    if (!selectedSupportTicket || ticketAiDrafting) return;
+    setTicketAiDrafting(true);
+    setSupportNotice(null);
+    try {
+      const draft = await requestAiTicketReplyDraft({
+        ticketTitle: selectedSupportTicket.title,
+        ticketCategory: selectedSupportTicket.category,
+        ticketDescription: selectedSupportTicket.description,
+        userName: selectedSupportTicket.userName || 'المستخدم',
+        messages: ticketMessages,
+        adminHint: ticketAiHint,
+        lang,
+      });
+      const text = lang === 'ar' ? draft.replyTextAr || draft.replyTextEn : draft.replyTextEn || draft.replyTextAr;
+      if (text) {
+        setAdminReplyText(text);
+        setSupportNotice({
+          type: 'ok',
+          text:
+            lang === 'ar'
+              ? 'تم تجهيز مسودة الرد بالذكاء الاصطناعي؛ راجعها وعدّلها ثم اضغط إرسال.'
+              : 'AI reply draft ready below for your review.',
+        });
+      }
+    } catch (err) {
+      setSupportNotice({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Failed to generate AI ticket reply',
+      });
+    } finally {
+      setTicketAiDrafting(false);
+    }
+  };
+
+  const handleRunAdminCopilot = async (overridePrompt?: string) => {
+    const promptToSend = (overridePrompt !== undefined ? overridePrompt : copilotPrompt).trim();
+    setCopilotLoading(true);
+    setCopilotError(null);
+    try {
+      const advice = await requestAdminPanelAdvice({
+        prompt: promptToSend,
+        metrics: {
+          panelVersion: ADMIN_PANEL_VERSION,
+          currentAppVersion: CURRENT_APP_VERSION,
+          currentBuildNumber: CURRENT_BUILD_NUMBER,
+          totalVisitsTracked: visits.length,
+          todayVisits: todayVisitsCount,
+          activeCountries: totalCountriesCount,
+          registeredUsers: totalRegisteredUsers,
+          deviceBreakdown: deviceStats,
+          languageBreakdown: languageStats,
+          openSupportTickets: openSupportCount,
+          totalSupportTickets: supportTickets.length,
+          activeNotificationsCount: appNotifications.filter((n) => n.status === 'active').length,
+          appUpdateConfig: {
+            enabled: currentAppUpdate.enabled,
+            forceUpdate: currentAppUpdate.forceUpdate,
+            latestVersion: currentAppUpdate.latestVersion,
+            minVersion: currentAppUpdate.minVersion,
+            hasValidUpdateUrl: isValidHttpsUpdateLink(currentAppUpdate.updateUrl),
+          },
+          prayerSync: {
+            enabled: currentPrayerConfig.enabled,
+            autoSyncEnabled: currentPrayerConfig.autoSyncEnabled,
+            prepVoiceEnabled: currentPrayerConfig.prepVoiceEnabled,
+          },
+          detectedOlderVisitsCount: versionStats.detected.filter((v) => v.isOlder).reduce((s, v) => s + v.count, 0) + versionStats.legacyCount,
+        },
+      });
+      setCopilotAdvice(advice);
+    } catch (err) {
+      setCopilotError(err instanceof Error ? err.message : 'AI Copilot unavailable');
+    } finally {
+      setCopilotLoading(false);
+    }
+  };
+
   const exportCsv = () => {
     const header = ['visitId', 'country', 'countryCode', 'city', 'deviceType', 'language', 'path', 'createdAt'];
     const rows = filteredVisits.map((v) =>
@@ -2335,6 +2605,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   const adminLogoSlot = resolveAppIconSlot(navIcons, customIconsList, 'appLogo', nourLogoImg);
   const currentLogoScale = normalizeAppLogoScale(draftAppearance.appLogoScale);
+  const currentSeasonalEffect = normalizeSeasonalEffect(draftAppearance.seasonalEffect);
+  const liveSeasonalEffect = normalizeSeasonalEffect(currentAppearance.seasonalEffect);
 
   // LOCKED GATE VIEW
   if (checkingAuth || !isAdmin) {
@@ -2462,66 +2734,113 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     );
   }
 
-  // UNLOCKED ADMIN CONSOLE
-  const tabs: { id: AdminTab; labelAr: string; labelEn: string }[] = [
-    { id: 'analytics', labelAr: 'التحليلات والزيارات', labelEn: 'Analytics' },
-    { id: 'officialPlatforms', labelAr: 'منصاتنا الرسمية', labelEn: 'Official Platforms' },
-    { id: 'aiAssistant', labelAr: 'توجيهات الذكاء الاصطناعي والخط', labelEn: 'AI Directives & Font' },
-    { id: 'prayerSync', labelAr: 'منبه وصوت الصلاة التلقائي', labelEn: 'Prayer Voice Sync' },
-    { id: 'surveys', labelAr: 'الاستبيانات والمشاركات', labelEn: 'Surveys' },
-    { id: 'updates', labelAr: 'التحديثات والنسخ الصادرة', labelEn: 'Updates & Releases' },
-    { id: 'appDownload', labelAr: 'ملف وتحميل التطبيق (APK)', labelEn: 'App Download (APK)' },
-    { id: 'users', labelAr: 'المستخدمون', labelEn: 'Users' },
-    { id: 'reciters', labelAr: 'صور القراء', labelEn: 'Reciter Photos' },
-    { id: 'appearance', labelAr: 'خلفية التطبيق وحجم الشعار', labelEn: 'Appearance & Logo Size' },
-    { id: 'navIcons', labelAr: 'الأيقونات والشعار', labelEn: 'Icons & Logo' },
-    { id: 'stationery', labelAr: 'قالب الورقة والطباعة', labelEn: 'Official Stationery' },
+  // UNLOCKED ADMIN CONSOLE v2.0.0
+  const navGroups: Array<{
+    groupAr: string;
+    groupEn: string;
+    items: Array<{ id: AdminTab; labelAr: string; labelEn: string; icon: string; badge?: number }>;
+  }> = [
     {
-      id: 'support',
-      labelAr: openSupportCount > 0 ? `تذاكر الدعم (${openSupportCount})` : 'تذاكر الدعم',
-      labelEn: openSupportCount > 0 ? `Support (${openSupportCount})` : 'Support',
+      groupAr: 'القيادة والذكاء الاصطناعي',
+      groupEn: 'Overview & AI',
+      items: [
+        { id: 'analytics', labelAr: 'التحليلات والزيارات', labelEn: 'Analytics', icon: 'analytics' },
+        { id: 'copilot', labelAr: 'مساعد المشرف الذكي', labelEn: 'AI Copilot', icon: 'auto_awesome' },
+        {
+          id: 'notifications',
+          labelAr: 'إشعارات تطبيق نور',
+          labelEn: 'App Notifications',
+          icon: 'campaign',
+          badge: activeNotificationsCount > 0 ? activeNotificationsCount : undefined,
+        },
+      ],
     },
-    ...(isRootAdmin ? [{ id: 'admins' as const, labelAr: 'إدارة المشرفين', labelEn: 'Admins' }] : []),
+    {
+      groupAr: 'الإصدارات والتنبيهات',
+      groupEn: 'Releases & Prayer',
+      items: [
+        { id: 'updates', labelAr: 'التحديثات والروابط', labelEn: 'Updates & Links', icon: 'rocket_launch' },
+        { id: 'appDownload', labelAr: 'رابط التحميل العام', labelEn: 'Download Link', icon: 'link' },
+        { id: 'prayerSync', labelAr: 'منبه وصوت الصلاة', labelEn: 'Prayer Voice Sync', icon: 'notifications_active' },
+      ],
+    },
+    {
+      groupAr: 'المجتمع والمحتوى',
+      groupEn: 'Community & AI',
+      items: [
+        {
+          id: 'support',
+          labelAr: 'تذاكر الدعم',
+          labelEn: 'Support Tickets',
+          icon: 'support_agent',
+          badge: openSupportCount > 0 ? openSupportCount : undefined,
+        },
+        { id: 'surveys', labelAr: 'الاستبيانات الذكية', labelEn: 'AI Surveys', icon: 'assignment' },
+        { id: 'officialPlatforms', labelAr: 'منصاتنا الرسمية', labelEn: 'Official Platforms', icon: 'hub' },
+        { id: 'aiAssistant', labelAr: 'توجيهات AI والخط', labelEn: 'AI Directives', icon: 'psychology' },
+      ],
+    },
+    {
+      groupAr: 'المظهر والإدارة',
+      groupEn: 'Appearance & Access',
+      items: [
+        { id: 'reciters', labelAr: 'صور القراء', labelEn: 'Reciter Photos', icon: 'record_voice_over' },
+        { id: 'appearance', labelAr: 'الخلفية وحجم الشعار', labelEn: 'Appearance', icon: 'palette' },
+        { id: 'navIcons', labelAr: 'الأيقونات والشعار', labelEn: 'Icons & Logo', icon: 'category' },
+        { id: 'stationery', labelAr: 'قالب الورقة والطباعة', labelEn: 'Stationery', icon: 'description' },
+        { id: 'users', labelAr: 'المستخدمون', labelEn: 'Users', icon: 'group' },
+        ...(isRootAdmin ? [{ id: 'admins' as const, labelAr: 'إدارة المشرفين', labelEn: 'Admins', icon: 'admin_panel_settings' }] : []),
+      ],
+    },
   ];
+
+  const allTabsFlat = navGroups.flatMap((g) => g.items);
 
   return (
     <div className="min-h-screen bg-[#FDF8F9] dark:bg-[#141314] text-[#1C1B1C] dark:text-[#E6E1E2] relative nour-admin-shell">
-      {/* Fixed Crystal Atmospheric Backdrop */}
+      {/* Subtle Surface Backdrop */}
       <div className="nour-no-print fixed inset-0 z-0 pointer-events-none select-none overflow-hidden" aria-hidden="true">
         <img
           src={crystalBackdropImg}
           alt=""
           referrerPolicy="no-referrer"
-          className="w-full h-full object-cover opacity-55 dark:opacity-25 scale-105"
+          className="w-full h-full object-cover opacity-35 dark:opacity-15 scale-105"
         />
-        <div className="absolute inset-0 bg-[#FDF8F9]/75 dark:bg-[#141314]/84 backdrop-blur-md" />
+        <div className="absolute inset-0 bg-[#FDF8F9]/86 dark:bg-[#141314]/90 backdrop-blur-md" />
       </div>
 
-      <main className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-6 space-y-5 nour-admin-main">
-        {/* Unified Crystal Admin Header */}
-        <header className="nour-no-print p-4 sm:p-5 rounded-3xl bg-white/85 dark:bg-[#1C1B1C]/86 backdrop-blur-xl border border-white/90 dark:border-white/12 shadow-[0_20px_50px_-12px_rgba(108,21,48,0.12)] dark:shadow-[0_20px_50px_-12px_rgba(0,0,0,0.55)] flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+      <main className="relative z-10 max-w-7xl mx-auto px-3.5 sm:px-6 lg:px-8 py-4 sm:py-6 space-y-5 nour-admin-main">
+        {/* Admin Console Header v2.0.0 */}
+        <header className="nour-no-print p-4 sm:p-5 rounded-3xl bg-white/92 dark:bg-[#1C1B1C]/92 backdrop-blur-xl border border-[#DBC0C3]/55 dark:border-white/12 shadow-[0_14px_38px_-14px_rgba(108,21,48,0.1)] dark:shadow-[0_14px_38px_-14px_rgba(0,0,0,0.45)] flex flex-col md:flex-row md:items-center md:justify-between gap-4">
           <div className="flex items-center gap-3.5 min-w-0">
             {!adminLogoSlot.hidden && (
               <img
                 src={adminLogoSlot.src || nourLogoImg}
                 alt="نور"
                 referrerPolicy="no-referrer"
-                className={`${getAppLogoSizeClass(currentAppearance.appLogoScale, 'headerDesktop')} rounded-full object-contain p-0.5 bg-white dark:bg-[#201F20] border border-[#DBC0C3]/75 dark:border-white/20 shrink-0 shadow-sm transition-all`}
+                className={`${getAppLogoSizeClass(currentAppearance.appLogoScale, 'headerDesktop')} rounded-2xl object-contain p-0.5 bg-white dark:bg-[#201F20] border border-[#DBC0C3]/75 dark:border-white/20 shrink-0 shadow-xs transition-all`}
               />
             )}
             <div className="flex flex-col min-w-0">
-              <h1 className="text-base sm:text-lg font-bold text-[#1C1B1C] dark:text-[#E6E1E2] text-balance truncate">
-                {lang === 'ar' ? 'لوحة تحكم المشرف — نور' : 'Nour Admin Console'}
-              </h1>
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="text-base sm:text-lg font-bold text-[#1C1B1C] dark:text-[#E6E1E2] text-balance">
+                  {lang === 'ar' ? 'لوحة تحكم المشرف — نور' : 'Nour Admin Console'}
+                </h1>
+                <span className="font-mono text-[11px] font-bold tabular-nums px-2 py-0.5 rounded-md bg-[#6C1530]/10 dark:bg-[#FFB2BF]/15 text-[#6C1530] dark:text-[#FFB2BF]">
+                  v{ADMIN_PANEL_VERSION}
+                </span>
+              </div>
               <p className="text-[11px] sm:text-xs text-[#554245] dark:text-[#DBC0C3] break-all">
-                {user?.email} •{' '}
+                {user?.email} ·{' '}
                 {isRootAdmin
                   ? lang === 'ar'
                     ? 'المشرف الرئيسي'
                     : 'Root Admin'
                   : lang === 'ar'
                   ? 'مشرف مساعد'
-                  : 'Co-Admin'}
+                  : 'Co-Admin'}{' '}
+                ·{' '}
+                <span className="font-mono tabular-nums">App v{CURRENT_APP_VERSION}</span>
               </p>
             </div>
           </div>
@@ -2529,12 +2848,21 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           <div className="flex items-center flex-wrap gap-2 shrink-0">
             <button
               type="button"
+              onClick={() => setActiveTab('copilot')}
+              className="min-h-[42px] px-4 rounded-xl bg-[#6C1530] hover:bg-[#8A2D46] dark:bg-[#FFB2BF] dark:text-[#620C29] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 shadow-xs whitespace-nowrap transition-colors"
+            >
+              <span className="material-symbols-outlined text-[18px]" aria-hidden="true">auto_awesome</span>
+              <span>{lang === 'ar' ? 'مساعد AI' : 'AI Copilot'}</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => {
                 void loadAnalytics();
                 void loadUsersAndAdmins();
               }}
               disabled={loadingStats || loadingUsers}
-              className="min-h-[40px] px-4 rounded-full bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/65 dark:border-white/15 text-[#1C1B1C] dark:text-[#E6E1E2] text-xs font-bold inline-flex items-center justify-center gap-1.5 hover:bg-white dark:hover:bg-[#2A2829] disabled:opacity-60 whitespace-nowrap"
+              className="min-h-[42px] px-3.5 rounded-xl bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/65 dark:border-white/15 text-[#1C1B1C] dark:text-[#E6E1E2] text-xs font-bold inline-flex items-center justify-center gap-1.5 hover:bg-white dark:hover:bg-[#2A2829] disabled:opacity-60 whitespace-nowrap"
             >
               <span
                 className={`material-symbols-outlined text-[18px] text-[#6C1530] dark:text-[#FFB2BF] ${
@@ -2550,7 +2878,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <button
               type="button"
               onClick={onExitAdmin}
-              className="min-h-[40px] px-4 rounded-full bg-[#276866] hover:bg-[#1e5351] dark:bg-[#93D2CF] dark:text-[#003736] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 shadow-sm whitespace-nowrap"
+              className="min-h-[42px] px-3.5 rounded-xl bg-[#276866] hover:bg-[#1e5351] dark:bg-[#93D2CF] dark:text-[#003736] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 shadow-xs whitespace-nowrap"
             >
               <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
                 open_in_new
@@ -2562,7 +2890,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               type="button"
               onClick={() => void logoutAccount()}
               aria-label={lang === 'ar' ? 'تسجيل الخروج' : 'Logout'}
-              className="w-10 h-10 rounded-full bg-[#FFDAD6] dark:bg-[#93000A]/45 text-[#93000A] dark:text-[#FFB4AB] hover:opacity-90 flex items-center justify-center shrink-0"
+              className="w-11 h-11 rounded-xl bg-[#FFDAD6] dark:bg-[#93000A]/45 text-[#93000A] dark:text-[#FFB4AB] hover:opacity-90 flex items-center justify-center shrink-0"
             >
               <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
                 logout
@@ -2571,30 +2899,107 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </div>
         </header>
 
-        {/* Unified 12-Section Crystal Navigation Bar */}
-        <nav
-          aria-label={lang === 'ar' ? 'أقسام لوحة المشرف' : 'Admin dashboard sections'}
-          className="nour-no-print p-2 rounded-3xl bg-white/85 dark:bg-[#1C1B1C]/86 backdrop-blur-xl border border-white/90 dark:border-white/12 shadow-[0_14px_38px_-14px_rgba(108,21,48,0.1)] dark:shadow-[0_14px_38px_-14px_rgba(0,0,0,0.45)] flex items-center gap-1.5 overflow-x-auto no-scrollbar md:flex-wrap"
-        >
-          {tabs.map((tab) => {
-            const active = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setActiveTab(tab.id)}
-                className={`min-h-[38px] px-4 rounded-full text-xs font-bold whitespace-nowrap shrink-0 transition-colors ${
-                  active
-                    ? 'bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29] shadow-sm'
-                    : 'bg-[#F7F2F3] dark:bg-[#201F20] text-[#554245] dark:text-[#DBC0C3] border border-[#DBC0C3]/50 dark:border-white/10 hover:text-[#1C1B1C] dark:hover:text-[#E6E1E2]'
-                }`}
-              >
-                {lang === 'ar' ? tab.labelAr : tab.labelEn}
-              </button>
-            );
-          })}
-        </nav>
+        {/* Mobile Quick Section Switcher */}
+        <div className="lg:hidden nour-no-print space-y-2.5">
+          <label className="block space-y-1 text-xs">
+            <span className="font-bold text-[#554245] dark:text-[#DBC0C3] px-1 block">
+              {lang === 'ar' ? 'القسم الحالي في لوحة المشرف:' : 'Active Admin Section:'}
+            </span>
+            <select
+              value={activeTab}
+              onChange={(e) => setActiveTab(e.target.value as AdminTab)}
+              className="w-full min-h-[44px] px-4 rounded-2xl bg-white/95 dark:bg-[#1C1B1C]/95 border border-[#DBC0C3]/75 dark:border-white/15 text-xs font-bold text-[#1C1B1C] dark:text-[#E6E1E2] focus:outline-none focus:border-[#6C1530]"
+            >
+              {navGroups.map((group) => (
+                <optgroup key={group.groupEn} label={lang === 'ar' ? group.groupAr : group.groupEn}>
+                  {group.items.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {lang === 'ar' ? item.labelAr : item.labelEn}
+                      {item.badge ? ` (${item.badge})` : ''}
+                    </option>
+                  ))}
+                </optgroup>
+              ))}
+            </select>
+          </label>
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+            {allTabsFlat.slice(0, 8).map((item) => {
+              const active = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setActiveTab(item.id)}
+                  className={`min-h-[38px] px-3.5 rounded-xl text-[11px] font-bold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 border transition-colors ${
+                    active
+                      ? 'bg-[#6C1530] dark:bg-[#FFB2BF] border-[#6C1530] dark:border-[#FFB2BF] text-white dark:text-[#620C29]'
+                      : 'bg-white/90 dark:bg-[#1C1B1C]/90 border-[#DBC0C3]/55 dark:border-white/12 text-[#554245] dark:text-[#DBC0C3]'
+                  }`}
+                >
+                  <span className="material-symbols-outlined text-[15px]" aria-hidden="true">{item.icon}</span>
+                  <span>{lang === 'ar' ? item.labelAr : item.labelEn}</span>
+                  {item.badge !== undefined && (
+                    <span className="px-1.5 py-0.5 rounded-md bg-black/15 dark:bg-white/15 text-[10px] tabular-nums">
+                      {item.badge}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </div>
 
+        {/* Workspace Layout: Desktop Grouped Sidebar + Main Workspace */}
+        <div className="lg:grid lg:grid-cols-[260px_minmax(0,1fr)] lg:gap-5 items-start space-y-5 lg:space-y-0">
+          <aside
+            aria-label={lang === 'ar' ? 'أقسام لوحة المشرف' : 'Admin dashboard sections'}
+            className="hidden lg:block nour-no-print sticky top-4 rounded-3xl bg-white/92 dark:bg-[#1C1B1C]/92 backdrop-blur-xl border border-[#DBC0C3]/55 dark:border-white/12 p-3.5 space-y-4 shadow-[0_14px_34px_-16px_rgba(108,21,48,0.12)]"
+          >
+            {navGroups.map((group) => (
+              <div key={group.groupEn} className="space-y-1">
+                <p className="px-2.5 pt-1 text-[10px] font-bold uppercase tracking-wider text-[#554245]/80 dark:text-[#DBC0C3]/75">
+                  {lang === 'ar' ? group.groupAr : group.groupEn}
+                </p>
+                <div className="space-y-1">
+                  {group.items.map((item) => {
+                    const active = activeTab === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => setActiveTab(item.id)}
+                        className={`w-full min-h-[42px] px-3 rounded-xl text-xs font-bold flex items-center justify-between gap-2 transition-colors ${
+                          active
+                            ? 'bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29] shadow-xs'
+                            : 'text-[#554245] dark:text-[#DBC0C3] hover:bg-[#F7F2F3] dark:hover:bg-[#201F20] hover:text-[#1C1B1C] dark:hover:text-[#E6E1E2]'
+                        }`}
+                      >
+                        <span className="flex items-center gap-2 min-w-0">
+                          <span className="material-symbols-outlined text-[18px] shrink-0" aria-hidden="true">
+                            {item.icon}
+                          </span>
+                          <span className="truncate">{lang === 'ar' ? item.labelAr : item.labelEn}</span>
+                        </span>
+                        {item.badge !== undefined && (
+                          <span
+                            className={`px-2 py-0.5 rounded-md text-[10px] font-bold tabular-nums shrink-0 ${
+                              active
+                                ? 'bg-white/20 dark:bg-black/20'
+                                : 'bg-[#F8DCDF] dark:bg-[#8A2D46]/45 text-[#6C1530] dark:text-[#FFA8B9]'
+                            }`}
+                          >
+                            {formatNumber(item.badge, lang)}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+          </aside>
+
+          <div className="min-w-0 space-y-5">
         {statsError && (
           <div className="nour-no-print rounded-2xl bg-[#FFDAD6]/80 dark:bg-[#93000A]/35 border border-[#BA1A1A]/35 p-4 text-xs font-semibold text-[#93000A] dark:text-[#FFB4AB]">
             {statsError}
@@ -2602,51 +3007,51 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         )}
 
         {/* KPI Summary Cards */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4 nour-no-print">
-          <div className="rounded-3xl bg-white/85 dark:bg-[#1C1B1C]/86 backdrop-blur-xl border border-white/90 dark:border-white/12 shadow-[0_14px_34px_-14px_rgba(108,21,48,0.1)] p-4 sm:p-5 space-y-2">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4 nour-no-print">
+          <div className="rounded-2xl bg-white/92 dark:bg-[#1C1B1C]/92 border border-[#DBC0C3]/55 dark:border-white/12 p-4 space-y-1.5">
             <div className="flex items-center justify-between gap-2 text-xs font-bold text-[#554245] dark:text-[#DBC0C3]">
-              <span>{lang === 'ar' ? 'الزيارات المفلترة' : 'Filtered Visits'}</span>
-              <span className="w-8 h-8 rounded-full bg-[#F8DCDF] dark:bg-[#8A2D46]/45 text-[#6C1530] dark:text-[#FFA8B9] flex items-center justify-center shrink-0">
+              <span className="truncate">{lang === 'ar' ? 'الزيارات المفلترة' : 'Filtered Visits'}</span>
+              <span className="w-8 h-8 rounded-xl bg-[#F8DCDF] dark:bg-[#8A2D46]/45 text-[#6C1530] dark:text-[#FFA8B9] flex items-center justify-center shrink-0">
                 <span className="material-symbols-outlined text-[18px]" aria-hidden="true">analytics</span>
               </span>
             </div>
-            <p className="text-2xl sm:text-3xl font-extrabold tabular-nums text-[#1C1B1C] dark:text-[#E6E1E2]">
+            <p className="text-xl sm:text-2xl font-extrabold tabular-nums text-[#1C1B1C] dark:text-[#E6E1E2]">
               {formatNumber(filteredVisits.length, lang)}
             </p>
           </div>
 
-          <div className="rounded-3xl bg-white/85 dark:bg-[#1C1B1C]/86 backdrop-blur-xl border border-white/90 dark:border-white/12 shadow-[0_14px_34px_-14px_rgba(108,21,48,0.1)] p-4 sm:p-5 space-y-2">
+          <div className="rounded-2xl bg-white/92 dark:bg-[#1C1B1C]/92 border border-[#DBC0C3]/55 dark:border-white/12 p-4 space-y-1.5">
             <div className="flex items-center justify-between gap-2 text-xs font-bold text-[#554245] dark:text-[#DBC0C3]">
-              <span>{lang === 'ar' ? 'زيارات اليوم' : "Today's Visits"}</span>
-              <span className="w-8 h-8 rounded-full bg-[#AEEEEB] dark:bg-[#00504E] text-[#276866] dark:text-[#93D2CF] flex items-center justify-center shrink-0">
+              <span className="truncate">{lang === 'ar' ? 'زيارات اليوم' : "Today's Visits"}</span>
+              <span className="w-8 h-8 rounded-xl bg-[#AEEEEB] dark:bg-[#00504E] text-[#276866] dark:text-[#93D2CF] flex items-center justify-center shrink-0">
                 <span className="material-symbols-outlined text-[18px]" aria-hidden="true">today</span>
               </span>
             </div>
-            <p className="text-2xl sm:text-3xl font-extrabold tabular-nums text-[#1C1B1C] dark:text-[#E6E1E2]">
+            <p className="text-xl sm:text-2xl font-extrabold tabular-nums text-[#1C1B1C] dark:text-[#E6E1E2]">
               {formatNumber(todayVisitsCount, lang)}
             </p>
           </div>
 
-          <div className="rounded-3xl bg-white/85 dark:bg-[#1C1B1C]/86 backdrop-blur-xl border border-white/90 dark:border-white/12 shadow-[0_14px_34px_-14px_rgba(108,21,48,0.1)] p-4 sm:p-5 space-y-2">
+          <div className="rounded-2xl bg-white/92 dark:bg-[#1C1B1C]/92 border border-[#DBC0C3]/55 dark:border-white/12 p-4 space-y-1.5">
             <div className="flex items-center justify-between gap-2 text-xs font-bold text-[#554245] dark:text-[#DBC0C3]">
-              <span>{lang === 'ar' ? 'الدول النشطة' : 'Countries'}</span>
-              <span className="w-8 h-8 rounded-full bg-[#F8DCDF] dark:bg-[#8A2D46]/45 text-[#6C1530] dark:text-[#FFA8B9] flex items-center justify-center shrink-0">
+              <span className="truncate">{lang === 'ar' ? 'الدول النشطة' : 'Countries'}</span>
+              <span className="w-8 h-8 rounded-xl bg-[#F8DCDF] dark:bg-[#8A2D46]/45 text-[#6C1530] dark:text-[#FFA8B9] flex items-center justify-center shrink-0">
                 <span className="material-symbols-outlined text-[18px]" aria-hidden="true">public</span>
               </span>
             </div>
-            <p className="text-2xl sm:text-3xl font-extrabold tabular-nums text-[#1C1B1C] dark:text-[#E6E1E2]">
+            <p className="text-xl sm:text-2xl font-extrabold tabular-nums text-[#1C1B1C] dark:text-[#E6E1E2]">
               {formatNumber(totalCountriesCount, lang)}
             </p>
           </div>
 
-          <div className="rounded-3xl bg-white/85 dark:bg-[#1C1B1C]/86 backdrop-blur-xl border border-white/90 dark:border-white/12 shadow-[0_14px_34px_-14px_rgba(108,21,48,0.1)] p-4 sm:p-5 space-y-2">
+          <div className="rounded-2xl bg-white/92 dark:bg-[#1C1B1C]/92 border border-[#DBC0C3]/55 dark:border-white/12 p-4 space-y-1.5">
             <div className="flex items-center justify-between gap-2 text-xs font-bold text-[#554245] dark:text-[#DBC0C3]">
-              <span>{lang === 'ar' ? 'الحسابات المسجلة' : 'Registered Users'}</span>
-              <span className="w-8 h-8 rounded-full bg-[#AEEEEB] dark:bg-[#00504E] text-[#276866] dark:text-[#93D2CF] flex items-center justify-center shrink-0">
+              <span className="truncate">{lang === 'ar' ? 'الحسابات المسجلة' : 'Registered Users'}</span>
+              <span className="w-8 h-8 rounded-xl bg-[#AEEEEB] dark:bg-[#00504E] text-[#276866] dark:text-[#93D2CF] flex items-center justify-center shrink-0">
                 <span className="material-symbols-outlined text-[18px]" aria-hidden="true">group</span>
               </span>
             </div>
-            <p className="text-2xl sm:text-3xl font-extrabold tabular-nums text-[#1C1B1C] dark:text-[#E6E1E2]">
+            <p className="text-xl sm:text-2xl font-extrabold tabular-nums text-[#1C1B1C] dark:text-[#E6E1E2]">
               {isRootAdmin ? formatNumber(totalRegisteredUsers, lang) : '—'}
             </p>
             {!isRootAdmin && (
@@ -2662,10 +3067,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           <button
             type="button"
             onClick={() => setActiveTab('prayerSync')}
-            className="rounded-2xl bg-white/85 dark:bg-[#1C1B1C]/86 backdrop-blur-xl border border-white/90 dark:border-white/12 shadow-sm p-4 text-start flex items-center justify-between gap-3 hover:border-[#6C1530]/40 dark:hover:border-[#FFB2BF]/40 transition-colors"
+            className="rounded-2xl bg-white/92 dark:bg-[#1C1B1C]/92 border border-[#DBC0C3]/55 dark:border-white/12 p-4 text-start flex items-center justify-between gap-3 hover:border-[#6C1530]/45 dark:hover:border-[#FFB2BF]/45 transition-colors"
           >
             <div className="flex items-center gap-3 min-w-0">
-              <span className="w-10 h-10 rounded-full bg-[#F8DCDF] dark:bg-[#8A2D46]/45 text-[#6C1530] dark:text-[#FFA8B9] flex items-center justify-center shrink-0">
+              <span className="w-10 h-10 rounded-xl bg-[#F8DCDF] dark:bg-[#8A2D46]/45 text-[#6C1530] dark:text-[#FFA8B9] flex items-center justify-center shrink-0">
                 <span className="material-symbols-outlined text-[20px]" aria-hidden="true">notifications_active</span>
               </span>
               <div className="min-w-0">
@@ -2683,45 +3088,53 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </p>
               </div>
             </div>
-            <span className="px-3 py-1 rounded-full text-[10px] font-bold bg-[#AEEEEB] dark:bg-[#00504E] text-[#2E6E6C] dark:text-[#93D2CF] shrink-0">
-              {currentPrayerConfig.prepVoiceEnabled ? (lang === 'ar' ? 'صوت بشري ✓' : 'Voice ✓') : (lang === 'ar' ? 'صامت' : 'Muted')}
+            <span className="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-[#AEEEEB] dark:bg-[#00504E] text-[#2E6E6C] dark:text-[#93D2CF] shrink-0">
+              {currentPrayerConfig.prepVoiceEnabled ? (lang === 'ar' ? 'صوت بشري' : 'Voice') : (lang === 'ar' ? 'صامت' : 'Muted')}
             </span>
           </button>
 
           <button
             type="button"
             onClick={() => setActiveTab('updates')}
-            className="rounded-2xl bg-white/85 dark:bg-[#1C1B1C]/86 backdrop-blur-xl border border-white/90 dark:border-white/12 shadow-sm p-4 text-start flex items-center justify-between gap-3 hover:border-[#6C1530]/40 dark:hover:border-[#FFB2BF]/40 transition-colors"
+            className="rounded-2xl bg-white/92 dark:bg-[#1C1B1C]/92 border border-[#DBC0C3]/55 dark:border-white/12 p-4 text-start flex items-center justify-between gap-3 hover:border-[#6C1530]/45 dark:hover:border-[#FFB2BF]/45 transition-colors"
           >
             <div className="flex items-center gap-3 min-w-0">
-              <span className="w-10 h-10 rounded-full bg-[#AEEEEB] dark:bg-[#00504E] text-[#276866] dark:text-[#93D2CF] flex items-center justify-center shrink-0">
+              <span className="w-10 h-10 rounded-xl bg-[#AEEEEB] dark:bg-[#00504E] text-[#276866] dark:text-[#93D2CF] flex items-center justify-center shrink-0">
                 <span className="material-symbols-outlined text-[20px]" aria-hidden="true">rocket_launch</span>
               </span>
               <div className="min-w-0">
                 <p className="text-[11px] font-semibold text-[#554245] dark:text-[#DBC0C3]">
-                  {lang === 'ar' ? 'التحديثات والنسخ الصادرة' : 'Updates & Releases'}
+                  {lang === 'ar' ? 'التحديثات ورابط الترقية' : 'Updates & Upgrade Link'}
                 </p>
                 <p className="text-xs font-bold text-[#1C1B1C] dark:text-[#E6E1E2] truncate tabular-nums">
                   v{currentAppUpdate.latestVersion || CURRENT_APP_VERSION} ·{' '}
-                  {lang === 'ar'
-                    ? `${formatNumber(appReleases.length, lang)} نسخة مسجلة`
-                    : `${appReleases.length} releases`}
+                  {isValidHttpsUpdateLink(currentAppUpdate.updateUrl)
+                    ? lang === 'ar'
+                      ? 'رابط موثق'
+                      : 'HTTPS Link Set'
+                    : lang === 'ar'
+                    ? 'بلا رابط إجباري'
+                    : 'No Force Link'}
                 </p>
               </div>
             </div>
             <span
-              className={`px-3 py-1 rounded-full text-[10px] font-bold shrink-0 ${
-                currentAppUpdate.enabled && currentAppUpdate.forceUpdate
+              className={`px-2.5 py-1 rounded-lg text-[10px] font-bold shrink-0 ${
+                currentAppUpdate.enabled &&
+                currentAppUpdate.forceUpdate &&
+                isValidHttpsUpdateLink(currentAppUpdate.updateUrl)
                   ? 'bg-[#FFDAD6] dark:bg-[#93000A]/45 text-[#93000A] dark:text-[#FFB4AB]'
                   : currentAppUpdate.enabled
                   ? 'bg-[#AEEEEB] dark:bg-[#00504E] text-[#2E6E6C] dark:text-[#93D2CF]'
                   : 'bg-[#F1EDEE] dark:bg-white/10 text-[#554245] dark:text-[#DBC0C3]'
               }`}
             >
-              {currentAppUpdate.enabled && currentAppUpdate.forceUpdate
+              {currentAppUpdate.enabled &&
+              currentAppUpdate.forceUpdate &&
+              isValidHttpsUpdateLink(currentAppUpdate.updateUrl)
                 ? lang === 'ar'
-                  ? 'إجباري'
-                  : 'Force'
+                  ? 'إجباري بالرابط'
+                  : 'Force Link'
                 : currentAppUpdate.enabled
                 ? lang === 'ar'
                   ? 'اختياري'
@@ -2734,40 +3147,563 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
           <button
             type="button"
-            onClick={() => setActiveTab('appDownload')}
-            className="rounded-2xl bg-white/85 dark:bg-[#1C1B1C]/86 backdrop-blur-xl border border-white/90 dark:border-white/12 shadow-sm p-4 text-start flex items-center justify-between gap-3 hover:border-[#6C1530]/40 dark:hover:border-[#FFB2BF]/40 transition-colors"
+            onClick={() => setActiveTab('notifications')}
+            className="rounded-2xl bg-white/92 dark:bg-[#1C1B1C]/92 border border-[#DBC0C3]/55 dark:border-white/12 p-4 text-start flex items-center justify-between gap-3 hover:border-[#6C1530]/45 dark:hover:border-[#FFB2BF]/45 transition-colors"
           >
             <div className="flex items-center gap-3 min-w-0">
-              <span className="w-10 h-10 rounded-full bg-[#F8DCDF] dark:bg-[#8A2D46]/45 text-[#6C1530] dark:text-[#FFA8B9] flex items-center justify-center shrink-0">
-                <span className="material-symbols-outlined text-[20px]" aria-hidden="true">android</span>
+              <span className="w-10 h-10 rounded-xl bg-[#F8DCDF] dark:bg-[#8A2D46]/45 text-[#6C1530] dark:text-[#FFA8B9] flex items-center justify-center shrink-0">
+                <span className="material-symbols-outlined text-[20px]" aria-hidden="true">campaign</span>
               </span>
               <div className="min-w-0">
                 <p className="text-[11px] font-semibold text-[#554245] dark:text-[#DBC0C3]">
-                  {lang === 'ar' ? 'ملف التطبيق (APK)' : 'APK Distribution'}
+                  {lang === 'ar' ? 'نظام إشعارات تطبيق نور' : 'Nour App Notifications'}
                 </p>
                 <p className="text-xs font-bold text-[#1C1B1C] dark:text-[#E6E1E2] truncate tabular-nums">
-                  v{currentAppDownload.versionLabel || CURRENT_APP_VERSION}
-                  {currentAppDownload.fileSizeBytes > 0 ? ` · ${formatApkSizeMb(currentAppDownload.fileSizeBytes)}` : ''}
+                  {lang === 'ar'
+                    ? `${formatNumber(activeNotificationsCount, lang)} إشعار نشط حالياً`
+                    : `${activeNotificationsCount} active announcements`}
                 </p>
               </div>
             </div>
-            <span
-              className={`px-3 py-1 rounded-full text-[10px] font-bold shrink-0 ${
-                isAppDownloadAvailable(currentAppDownload)
-                  ? 'bg-[#AEEEEB] dark:bg-[#00504E] text-[#2E6E6C] dark:text-[#93D2CF]'
-                  : 'bg-[#F8DCDF] dark:bg-[#8A2D46]/45 text-[#6C1530] dark:text-[#FFA8B9]'
-              }`}
-            >
-              {isAppDownloadAvailable(currentAppDownload)
-                ? lang === 'ar'
-                  ? 'متاح الآن'
-                  : 'Live'
-                : lang === 'ar'
-                ? 'غير منشور'
-                : 'Off'}
+            <span className="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-[#6C1530]/10 dark:bg-[#FFB2BF]/15 text-[#6C1530] dark:text-[#FFB2BF] shrink-0">
+              {lang === 'ar' ? 'إرسال' : 'Send'}
             </span>
           </button>
         </div>
+
+        {/* TAB: ADMIN AI COPILOT */}
+        {activeTab === 'copilot' && (
+          <div className="space-y-5">
+            <div className="rounded-3xl bg-white/92 dark:bg-[#1C1B1C]/92 border border-[#DBC0C3]/55 dark:border-white/12 p-5 sm:p-6 space-y-4">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="flex items-start gap-3 min-w-0">
+                  <span className="w-11 h-11 rounded-2xl bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29] flex items-center justify-center shrink-0">
+                    <span className="material-symbols-outlined text-[22px]" aria-hidden="true">auto_awesome</span>
+                  </span>
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h2 className="text-base font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">
+                        {lang === 'ar' ? 'مساعد المشرف الذكي لتطوير اللوحة واقتراح الحلول' : 'Admin AI Copilot'}
+                      </h2>
+                      <span className="px-2 py-0.5 rounded-md bg-[#AEEEEB]/65 dark:bg-[#00504E]/60 text-[#2E6E6C] dark:text-[#93D2CF] text-[10px] font-bold">
+                        Cloudflare Workers AI
+                      </span>
+                    </div>
+                    <p className="text-xs text-[#554245] dark:text-[#DBC0C3]">
+                      {lang === 'ar'
+                        ? 'يعمل عبر Cloudflare Workers AI لتحليل إحصائيات نور وتذاكر الدعم والتحديثات واقتراح حلول عملية لتطوير اللوحة والتطبيق.'
+                        : 'Powered by Cloudflare Workers AI — analyzes live Nour metrics, support load, and release status to suggest panel upgrades.'}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={copilotLoading}
+                  onClick={() => void handleRunAdminCopilot()}
+                  className="min-h-[42px] px-5 rounded-xl bg-[#276866] hover:bg-[#1e5351] dark:bg-[#93D2CF] dark:text-[#003736] text-white text-xs font-bold inline-flex items-center gap-2 disabled:opacity-60"
+                >
+                  <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                    {copilotLoading ? 'progress_activity' : 'psychology'}
+                  </span>
+                  <span>
+                    {copilotLoading
+                      ? lang === 'ar'
+                        ? 'جاري التحليل...'
+                        : 'Analyzing...'
+                      : lang === 'ar'
+                      ? 'تحليل شامل للوحة الآن'
+                      : 'Run Full Panel Audit'}
+                  </span>
+                </button>
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                {[
+                  lang === 'ar' ? 'اقترح تطوير لوحة المشرف وأهم التحسينات' : 'Suggest Admin Panel upgrades',
+                  lang === 'ar' ? 'كيف أضمن وصول الميزات للنسخ القديمة بأمان؟' : 'How to migrate older app versions safely?',
+                  lang === 'ar' ? 'تحليل زيارات المستخدمين وتذاكر الدعم المفتوحة' : 'Analyze traffic & open support tickets',
+                ].map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    disabled={copilotLoading}
+                    onClick={() => {
+                      setCopilotPrompt(preset);
+                      void handleRunAdminCopilot(preset);
+                    }}
+                    className="min-h-[36px] px-3.5 rounded-xl bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/60 dark:border-white/12 text-xs font-semibold text-[#1C1B1C] dark:text-[#E6E1E2] hover:border-[#6C1530]/45"
+                  >
+                    {preset}
+                  </button>
+                ))}
+              </div>
+
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void handleRunAdminCopilot();
+                }}
+                className="flex flex-col sm:flex-row gap-2.5"
+              >
+                <input
+                  type="text"
+                  maxLength={800}
+                  value={copilotPrompt}
+                  onChange={(e) => setCopilotPrompt(e.target.value)}
+                  placeholder={
+                    lang === 'ar'
+                      ? 'اسأل الذكاء الاصطناعي عن حل مشكلة، فكرة ميزة، أو خطة تطوير للوحة...'
+                      : 'Ask the AI Copilot for a solution, UX improvement, or operational plan...'
+                  }
+                  className="flex-1 min-h-[44px] px-4 rounded-xl bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/65 dark:border-white/15 text-xs text-[#1C1B1C] dark:text-[#E6E1E2] focus:outline-none focus:border-[#6C1530]"
+                />
+                <button
+                  type="submit"
+                  disabled={copilotLoading}
+                  className="min-h-[44px] px-5 rounded-xl bg-[#6C1530] hover:bg-[#8A2D46] dark:bg-[#FFB2BF] dark:text-[#620C29] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 disabled:opacity-60 shrink-0"
+                >
+                  <span className="material-symbols-outlined text-[18px]" aria-hidden="true">send</span>
+                  <span>{lang === 'ar' ? 'اسأل المساعد' : 'Ask Copilot'}</span>
+                </button>
+              </form>
+
+              {copilotError && (
+                <div className="rounded-2xl bg-[#FFDAD6]/80 dark:bg-[#93000A]/35 border border-[#BA1A1A]/35 px-4 py-3 text-xs font-semibold text-[#93000A] dark:text-[#FFB4AB]">
+                  {copilotError}
+                </div>
+              )}
+            </div>
+
+            {copilotAdvice && (
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+                <div className="lg:col-span-7 space-y-4">
+                  <div className="rounded-3xl bg-white/92 dark:bg-[#1C1B1C]/92 border border-[#DBC0C3]/55 dark:border-white/12 p-5 space-y-3">
+                    <h3 className="text-sm font-bold text-[#6C1530] dark:text-[#FFB2BF]">
+                      {lang === 'ar' ? 'ملخص التشخيص التنفيذي' : 'Executive Summary'}
+                    </h3>
+                    <p className="text-xs sm:text-sm leading-relaxed text-[#1C1B1C] dark:text-[#E6E1E2] whitespace-pre-wrap">
+                      {lang === 'ar' ? copilotAdvice.summaryAr : copilotAdvice.summaryEn || copilotAdvice.summaryAr}
+                    </p>
+                    {copilotAdvice.answerAr && (
+                      <div className="pt-3 border-t border-[#DBC0C3]/45 dark:border-white/10 space-y-1.5">
+                        <p className="text-xs font-bold text-[#276866] dark:text-[#93D2CF]">
+                          {lang === 'ar' ? 'إجابة سؤالك المباشر:' : 'Direct Answer:'}
+                        </p>
+                        <p className="text-xs leading-relaxed text-[#1C1B1C] dark:text-[#E6E1E2] whitespace-pre-wrap">
+                          {copilotAdvice.answerAr}
+                        </p>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="space-y-3">
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-[#554245] dark:text-[#DBC0C3] px-1">
+                      {lang === 'ar' ? 'الحلول والأولويات المقترحة' : 'Prioritized Recommendations'}
+                    </h3>
+                    {copilotAdvice.priorities.map((item, idx) => (
+                      <div
+                        key={`prio_${idx}`}
+                        className="rounded-2xl bg-white/92 dark:bg-[#1C1B1C]/92 border border-[#DBC0C3]/55 dark:border-white/12 p-4 space-y-1.5"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <h4 className="text-xs sm:text-sm font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">
+                            {lang === 'ar' ? item.titleAr : item.titleEn || item.titleAr}
+                          </h4>
+                          <span
+                            className={`px-2 py-0.5 rounded-md text-[10px] font-bold shrink-0 ${
+                              item.impact === 'high'
+                                ? 'bg-[#FFDAD6] dark:bg-[#93000A]/45 text-[#93000A] dark:text-[#FFB4AB]'
+                                : item.impact === 'medium'
+                                ? 'bg-[#F8DCDF] dark:bg-[#8A2D46]/45 text-[#6C1530] dark:text-[#FFA8B9]'
+                                : 'bg-[#AEEEEB] dark:bg-[#00504E] text-[#2E6E6C] dark:text-[#93D2CF]'
+                            }`}
+                          >
+                            {item.impact === 'high'
+                              ? lang === 'ar'
+                                ? 'أثر عالٍ'
+                                : 'High Impact'
+                              : item.impact === 'medium'
+                              ? lang === 'ar'
+                                ? 'أثر متوسط'
+                                : 'Medium'
+                              : lang === 'ar'
+                              ? 'تحسين'
+                              : 'Polish'}
+                          </span>
+                        </div>
+                        <p className="text-xs text-[#554245] dark:text-[#DBC0C3] leading-relaxed">
+                          {lang === 'ar' ? item.detailAr : item.detailEn || item.detailAr}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="lg:col-span-5">
+                  <div className="rounded-3xl bg-white/92 dark:bg-[#1C1B1C]/92 border border-[#DBC0C3]/55 dark:border-white/12 p-5 space-y-3">
+                    <h3 className="text-sm font-bold text-[#276866] dark:text-[#93D2CF] flex items-center gap-2">
+                      <span className="material-symbols-outlined text-[18px]" aria-hidden="true">tips_and_updates</span>
+                      <span>{lang === 'ar' ? 'أفكار تطوير لوحة المشرف' : 'Panel Upgrade Ideas'}</span>
+                    </h3>
+                    <ul className="space-y-2.5 text-xs text-[#1C1B1C] dark:text-[#E6E1E2]">
+                      {copilotAdvice.panelUpgradeIdeasAr.map((idea, idx) => (
+                        <li
+                          key={`idea_${idx}`}
+                          className="rounded-xl bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/45 dark:border-white/10 p-3 leading-relaxed"
+                        >
+                          {idea}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* TAB: APP BROADCAST NOTIFICATIONS */}
+        {activeTab === 'notifications' && (
+          <div className="space-y-5">
+            {notifNotice && (
+              <div
+                className={`rounded-2xl px-4 py-3 text-xs font-semibold border ${
+                  notifNotice.type === 'ok'
+                    ? 'bg-[#AEEEEB]/55 dark:bg-[#00504E]/45 border-[#276866]/35 dark:border-[#93D2CF]/35 text-[#2E6E6C] dark:text-[#93D2CF]'
+                    : 'bg-[#FFDAD6]/80 dark:bg-[#93000A]/35 border-[#BA1A1A]/35 text-[#93000A] dark:text-[#FFB4AB]'
+                }`}
+              >
+                {notifNotice.text}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+              <form
+                onSubmit={handleSaveNotification}
+                className="lg:col-span-7 rounded-3xl bg-white/92 dark:bg-[#1C1B1C]/92 border border-[#DBC0C3]/55 dark:border-white/12 p-5 sm:p-6 space-y-4"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-base font-bold text-[#1C1B1C] dark:text-[#E6E1E2] flex items-center gap-2">
+                      <span className="material-symbols-outlined text-[20px] text-[#6C1530] dark:text-[#FFB2BF]" aria-hidden="true">
+                        campaign
+                      </span>
+                      <span>
+                        {notifEditingId
+                          ? lang === 'ar'
+                            ? 'تعديل إشعار التطبيق'
+                            : 'Edit Notification'
+                          : lang === 'ar'
+                          ? 'إرسال إشعار جديد من تطبيق نور'
+                          : 'Broadcast Nour App Notification'}
+                      </span>
+                    </h2>
+                    <p className="text-xs text-[#554245] dark:text-[#DBC0C3]">
+                      {lang === 'ar'
+                        ? 'يصل فوراً لصندوق الإشعارات وشريط التنبيه وإشعارات الجهاز لجميع مستخدمي نور.'
+                        : 'Delivers instantly to the in-app inbox, alert strip, and device push alerts.'}
+                    </p>
+                  </div>
+                  {notifEditingId && (
+                    <button
+                      type="button"
+                      onClick={resetNotifForm}
+                      className="min-h-[36px] px-3.5 rounded-xl bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/60 dark:border-white/12 text-xs font-bold text-[#6C1530] dark:text-[#FFB2BF]"
+                    >
+                      {lang === 'ar' ? 'إشعار جديد' : 'New'}
+                    </button>
+                  )}
+                </div>
+
+                {/* AI Notification Drafter */}
+                <div className="rounded-2xl bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/55 dark:border-white/12 p-3.5 space-y-2">
+                  <p className="text-[11px] font-bold text-[#6C1530] dark:text-[#FFB2BF] flex items-center gap-1.5">
+                    <span className="material-symbols-outlined text-[15px]" aria-hidden="true">auto_awesome</span>
+                    <span>{lang === 'ar' ? 'صياغة سريعة بالذكاء الاصطناعي' : 'AI Quick Draft'}</span>
+                  </p>
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <input
+                      type="text"
+                      maxLength={200}
+                      value={notifAiTopic}
+                      onChange={(e) => setNotifAiTopic(e.target.value)}
+                      placeholder={
+                        lang === 'ar'
+                          ? 'مثال: تنبيه بفضل قراءة سورة الكهف يوم الجمعة أو إطلاق ميزة جديدة'
+                          : 'Topic: e.g. Friday Surah Al-Kahf reminder or new feature launch'
+                      }
+                      className="flex-1 min-h-[40px] px-3.5 rounded-xl bg-white dark:bg-[#141314] border border-[#DBC0C3]/60 dark:border-white/15 text-xs text-[#1C1B1C] dark:text-[#E6E1E2]"
+                    />
+                    <button
+                      type="button"
+                      disabled={notifAiDrafting}
+                      onClick={() => void handleAiDraftNotification()}
+                      className="min-h-[40px] px-4 rounded-xl bg-[#276866] hover:bg-[#1e5351] dark:bg-[#93D2CF] dark:text-[#003736] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 disabled:opacity-60 shrink-0"
+                    >
+                      <span className="material-symbols-outlined text-[16px]" aria-hidden="true">auto_awesome</span>
+                      <span>
+                        {notifAiDrafting
+                          ? lang === 'ar'
+                            ? 'جاري الصياغة...'
+                            : 'Drafting...'
+                          : lang === 'ar'
+                          ? 'صياغة بالذكاء الاصطناعي'
+                          : 'Draft with AI'}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <label className="space-y-1 text-xs">
+                    <span className="font-bold block text-[#1C1B1C] dark:text-[#E6E1E2]">
+                      {lang === 'ar' ? 'عنوان الإشعار (عربي) *' : 'Title (Arabic) *'}
+                    </span>
+                    <input
+                      type="text"
+                      required
+                      maxLength={140}
+                      value={notifTitleAr}
+                      onChange={(e) => setNotifTitleAr(e.target.value)}
+                      placeholder={lang === 'ar' ? 'مثال: تذكير نور ليوم الجمعة' : 'Arabic title'}
+                      className="w-full min-h-[42px] px-3.5 rounded-xl bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/65 dark:border-white/12 text-xs text-[#1C1B1C] dark:text-[#E6E1E2]"
+                    />
+                  </label>
+
+                  <label className="space-y-1 text-xs">
+                    <span className="font-bold block text-[#1C1B1C] dark:text-[#E6E1E2]">
+                      {lang === 'ar' ? 'العنوان (إنجليزي)' : 'Title (English)'}
+                    </span>
+                    <input
+                      type="text"
+                      dir="ltr"
+                      maxLength={140}
+                      value={notifTitleEn}
+                      onChange={(e) => setNotifTitleEn(e.target.value)}
+                      placeholder="English title (optional)"
+                      className="w-full min-h-[42px] px-3.5 rounded-xl bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/65 dark:border-white/12 text-xs text-[#1C1B1C] dark:text-[#E6E1E2]"
+                    />
+                  </label>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <label className="space-y-1 text-xs">
+                    <span className="font-bold block text-[#1C1B1C] dark:text-[#E6E1E2]">
+                      {lang === 'ar' ? 'نص الإشعار (عربي) *' : 'Body (Arabic) *'}
+                    </span>
+                    <textarea
+                      rows={3}
+                      required
+                      maxLength={1000}
+                      value={notifBodyAr}
+                      onChange={(e) => setNotifBodyAr(e.target.value)}
+                      placeholder={lang === 'ar' ? 'اكتب نص التنبيه الواضح للمستخدمين...' : 'Arabic message body...'}
+                      className="w-full p-3 rounded-xl bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/65 dark:border-white/12 text-xs text-[#1C1B1C] dark:text-[#E6E1E2]"
+                    />
+                  </label>
+
+                  <label className="space-y-1 text-xs">
+                    <span className="font-bold block text-[#1C1B1C] dark:text-[#E6E1E2]">
+                      {lang === 'ar' ? 'النص (إنجليزي)' : 'Body (English)'}
+                    </span>
+                    <textarea
+                      rows={3}
+                      dir="ltr"
+                      maxLength={1000}
+                      value={notifBodyEn}
+                      onChange={(e) => setNotifBodyEn(e.target.value)}
+                      placeholder="English message body..."
+                      className="w-full p-3 rounded-xl bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/65 dark:border-white/12 text-xs text-[#1C1B1C] dark:text-[#E6E1E2]"
+                    />
+                  </label>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <label className="space-y-1 text-xs">
+                    <span className="font-bold block text-[#1C1B1C] dark:text-[#E6E1E2]">
+                      {lang === 'ar' ? 'التصنيف' : 'Category'}
+                    </span>
+                    <select
+                      value={notifCategory}
+                      onChange={(e) => setNotifCategory(e.target.value as AppNotificationCategory)}
+                      className="w-full min-h-[42px] px-3 rounded-xl bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/65 dark:border-white/12 text-xs font-semibold text-[#1C1B1C] dark:text-[#E6E1E2]"
+                    >
+                      <option value="announcement">{lang === 'ar' ? 'إعلان عام' : 'Announcement'}</option>
+                      <option value="update">{lang === 'ar' ? 'تحديث ميزة' : 'Update'}</option>
+                      <option value="reminder">{lang === 'ar' ? 'تذكير إيماني' : 'Reminder'}</option>
+                      <option value="maintenance">{lang === 'ar' ? 'تنبيه تقني' : 'Maintenance'}</option>
+                    </select>
+                  </label>
+
+                  <label className="space-y-1 text-xs">
+                    <span className="font-bold block text-[#1C1B1C] dark:text-[#E6E1E2]">
+                      {lang === 'ar' ? 'الانتقال عند الضغط (اختياري)' : 'Target Screen'}
+                    </span>
+                    <select
+                      value={notifTargetRoute}
+                      onChange={(e) => setNotifTargetRoute(e.target.value as AppNotificationTargetRoute)}
+                      className="w-full min-h-[42px] px-3 rounded-xl bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/65 dark:border-white/12 text-xs font-semibold text-[#1C1B1C] dark:text-[#E6E1E2]"
+                    >
+                      <option value="">{lang === 'ar' ? 'بدون انتقال محدد' : 'None'}</option>
+                      <option value="/">{lang === 'ar' ? 'الرئيسية' : 'Home'}</option>
+                      <option value="/quran">{lang === 'ar' ? 'المصحف الشريف' : 'Mushaf'}</option>
+                      <option value="/recitations">{lang === 'ar' ? 'التلاوات الصوتية' : 'Recitations'}</option>
+                      <option value="/library">{lang === 'ar' ? 'الأذكار والمكتبة' : 'Library & Adhkar'}</option>
+                      <option value="/prayer-times">{lang === 'ar' ? 'مواقيت الصلاة' : 'Prayer Times'}</option>
+                      <option value="/profile">{lang === 'ar' ? 'الحساب الشخصي' : 'Profile'}</option>
+                    </select>
+                  </label>
+
+                  <label className="space-y-1 text-xs">
+                    <span className="font-bold block text-[#1C1B1C] dark:text-[#E6E1E2]">
+                      {lang === 'ar' ? 'رابط خارجي (اختياري)' : 'External Link (HTTPS)'}
+                    </span>
+                    <input
+                      type="url"
+                      dir="ltr"
+                      maxLength={500}
+                      value={notifActionUrl}
+                      onChange={(e) => setNotifActionUrl(e.target.value)}
+                      placeholder="https://..."
+                      className="w-full min-h-[42px] px-3 rounded-xl bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/65 dark:border-white/12 text-xs text-[#1C1B1C] dark:text-[#E6E1E2]"
+                    />
+                  </label>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <label className="flex items-center justify-between gap-2 rounded-2xl bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/55 dark:border-white/12 px-4 py-3 text-xs cursor-pointer">
+                    <span className="font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">
+                      {lang === 'ar' ? 'إرسال إشعار جوال/متصفح فوري' : 'Send Push Notification'}
+                    </span>
+                    <input
+                      type="checkbox"
+                      checked={notifSendPush}
+                      onChange={(e) => setNotifSendPush(e.target.checked)}
+                      className="w-4 h-4 accent-[#6C1530]"
+                    />
+                  </label>
+
+                  <label className="flex items-center justify-between gap-2 rounded-2xl bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/55 dark:border-white/12 px-4 py-3 text-xs">
+                    <span className="font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">
+                      {lang === 'ar' ? 'الحالة' : 'Status'}
+                    </span>
+                    <select
+                      value={notifStatus}
+                      onChange={(e) => setNotifStatus(e.target.value as AppNotificationStatus)}
+                      className="px-3 py-1.5 rounded-lg bg-white dark:bg-[#141314] border border-[#DBC0C3]/60 dark:border-white/15 text-xs font-bold"
+                    >
+                      <option value="active">{lang === 'ar' ? 'نشط' : 'Active'}</option>
+                      <option value="archived">{lang === 'ar' ? 'مؤرشف' : 'Archived'}</option>
+                    </select>
+                  </label>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={notifSaving}
+                  className="w-full min-h-[46px] px-6 rounded-xl bg-[#6C1530] hover:bg-[#8A2D46] dark:bg-[#FFB2BF] dark:text-[#620C29] text-white text-xs font-bold flex items-center justify-center gap-2 disabled:opacity-60"
+                >
+                  <span className="material-symbols-outlined text-[18px]" aria-hidden="true">send</span>
+                  <span>
+                    {notifSaving
+                      ? lang === 'ar'
+                        ? 'جاري الإرسال...'
+                        : 'Sending...'
+                      : notifEditingId
+                      ? lang === 'ar'
+                        ? 'حفظ تعديل الإشعار'
+                        : 'Save Notification Changes'
+                      : lang === 'ar'
+                      ? 'إرسال الإشعار من تطبيق نور الآن'
+                      : 'Broadcast Notification Now'}
+                  </span>
+                </button>
+              </form>
+
+              {/* Notifications History & Status */}
+              <div className="lg:col-span-5 space-y-4">
+                <div className="rounded-3xl bg-white/92 dark:bg-[#1C1B1C]/92 border border-[#DBC0C3]/55 dark:border-white/12 p-5 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-sm font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">
+                      {lang === 'ar'
+                        ? `سجل الإشعارات (${formatNumber(appNotifications.length, lang)})`
+                        : `Broadcast History (${appNotifications.length})`}
+                    </h3>
+                  </div>
+
+                  {appNotifications.length === 0 ? (
+                    <p className="text-xs text-[#554245] dark:text-[#DBC0C3] py-6 text-center">
+                      {lang === 'ar'
+                        ? 'لم ترسل أي إشعارات بعد. اكتب إشعاراً من النموذج المجاور أو استخدم الصياغة بالذكاء الاصطناعي.'
+                        : 'No broadcast notifications sent yet.'}
+                    </p>
+                  ) : (
+                    <div className="space-y-3 max-h-[540px] overflow-y-auto pe-1">
+                      {appNotifications.map((rec) => (
+                        <div
+                          key={rec.notificationId}
+                          className={`rounded-2xl border p-3.5 space-y-2 ${
+                            rec.status === 'active'
+                              ? 'bg-[#F7F2F3] dark:bg-[#201F20] border-[#DBC0C3]/55 dark:border-white/12'
+                              : 'bg-[#ECE7E8]/55 dark:bg-white/5 border-transparent opacity-75'
+                          }`}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <p className="text-xs font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">
+                              {lang === 'ar' ? rec.titleAr : rec.titleEn || rec.titleAr}
+                            </p>
+                            <span
+                              className={`px-2 py-0.5 rounded-md text-[10px] font-bold shrink-0 ${
+                                rec.status === 'active'
+                                  ? 'bg-[#AEEEEB] dark:bg-[#00504E] text-[#2E6E6C] dark:text-[#93D2CF]'
+                                  : 'bg-[#ECE7E8] dark:bg-white/10 text-[#554245] dark:text-[#DBC0C3]'
+                              }`}
+                            >
+                              {rec.status === 'active' ? (lang === 'ar' ? 'نشط' : 'Active') : (lang === 'ar' ? 'مؤرشف' : 'Archived')}
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-[#554245] dark:text-[#DBC0C3] leading-relaxed line-clamp-3">
+                            {lang === 'ar' ? rec.bodyAr : rec.bodyEn || rec.bodyAr}
+                          </p>
+                          <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                            <button
+                              type="button"
+                              onClick={() => loadNotificationIntoForm(rec)}
+                              className="min-h-[32px] px-3 rounded-lg bg-white dark:bg-[#141314] border border-[#DBC0C3]/60 dark:border-white/15 text-[11px] font-bold text-[#1C1B1C] dark:text-[#E6E1E2]"
+                            >
+                              {lang === 'ar' ? 'تعديل' : 'Edit'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleToggleNotificationArchive(rec)}
+                              className="min-h-[32px] px-3 rounded-lg bg-white dark:bg-[#141314] border border-[#DBC0C3]/60 dark:border-white/15 text-[11px] font-bold text-[#276866] dark:text-[#93D2CF]"
+                            >
+                              {rec.status === 'active'
+                                ? lang === 'ar'
+                                  ? 'أرشفة'
+                                  : 'Archive'
+                                : lang === 'ar'
+                                ? 'إعادة نشر'
+                                : 'Reactivate'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleDeleteNotificationItem(rec.notificationId)}
+                              aria-label="Delete notification"
+                              className="min-h-[32px] px-2.5 rounded-lg bg-[#FFDAD6] dark:bg-[#93000A]/45 text-[#93000A] dark:text-[#FFB4AB] text-[11px] font-bold"
+                            >
+                              {lang === 'ar' ? 'حذف' : 'Delete'}
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* TAB 1: ANALYTICS */}
         {activeTab === 'analytics' && (
@@ -4066,6 +5002,213 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   >
                     <span className="material-symbols-outlined text-[16px]" aria-hidden="true">check_circle</span>
                     <span>{lang === 'ar' ? 'حفظ وتطبيق حجم الشعار' : 'Save & Apply Logo Size'}</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Live Seasonal Effects & Festive Ornaments Manager */}
+            <div className="rounded-3xl bg-white/85 dark:bg-[#1C1B1C]/86 backdrop-blur-xl border border-white/90 dark:border-white/12 shadow-[0_20px_50px_-12px_rgba(108,21,48,0.12)] dark:shadow-[0_20px_50px_-12px_rgba(0,0,0,0.55)] p-5 sm:p-6 space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className="w-10 h-10 rounded-xl bg-[#F8DCDF] dark:bg-[#8A2D46]/45 text-[#6C1530] dark:text-[#FFB2BF] inline-flex items-center justify-center shrink-0">
+                    <span className="material-symbols-outlined text-[20px]" aria-hidden="true">celebration</span>
+                  </span>
+                  <div className="min-w-0">
+                    <h2 className="text-base font-bold text-[#1C1B1C] dark:text-[#E6E1E2] truncate">
+                      {lang === 'ar' ? 'التأثيرات الموسمية والزينة الحية' : 'Live Seasonal Effects & Ornaments'}
+                    </h2>
+                    <p className="text-xs text-[#554245] dark:text-[#DBC0C3]">
+                      {lang === 'ar'
+                        ? 'فعّل أي تأثير (الشتاء، رمضان، شعبان، رجب، عيد الأضحى، عيد الفطر، اليوم الوطني السوري) وسينتشر فوراً لجميع المستخدمين.'
+                        : 'Activate any seasonal atmosphere or ornament set (including Syrian National Day) and push it live to every user instantly.'}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  <span
+                    className={`px-3 py-1.5 rounded-full text-xs font-bold inline-flex items-center gap-1.5 ${
+                      liveSeasonalEffect === 'none'
+                        ? 'bg-[#F7F2F3] dark:bg-[#201F20] text-[#554245] dark:text-[#DBC0C3]'
+                        : 'bg-[#AEEEEB]/75 dark:bg-[#00504E]/60 text-[#2E6E6C] dark:text-[#93D2CF]'
+                    }`}
+                  >
+                    <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                      {SEASONAL_EFFECT_OPTIONS.find((item) => item.id === liveSeasonalEffect)?.badgeIcon || 'auto_awesome_mosaic'}
+                    </span>
+                    <span>
+                      {lang === 'ar' ? 'المُفعل للجميع:' : 'Live:'}{' '}
+                      {lang === 'ar'
+                        ? SEASONAL_EFFECT_OPTIONS.find((item) => item.id === liveSeasonalEffect)?.labelAr
+                        : SEASONAL_EFFECT_OPTIONS.find((item) => item.id === liveSeasonalEffect)?.labelEn}
+                    </span>
+                  </span>
+
+                  {liveSeasonalEffect !== 'none' && (
+                    <button
+                      type="button"
+                      disabled={savingAppearance}
+                      onClick={() => void handleSaveSeasonalEffectQuick('none')}
+                      className="min-h-[34px] px-3.5 rounded-full border border-[#BA1A1A]/35 dark:border-[#FFB4AB]/35 text-[#BA1A1A] dark:text-[#FFB4AB] text-xs font-bold hover:bg-[#FFDAD6]/40 dark:hover:bg-[#93000A]/30 transition-colors disabled:opacity-50"
+                    >
+                      {lang === 'ar' ? 'إيقاف التأثير' : 'Disable'}
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+                <div className="lg:col-span-8 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {SEASONAL_EFFECT_OPTIONS.map((opt) => {
+                    const isSelectedDraft = currentSeasonalEffect === opt.id;
+                    const isPublishedLive = liveSeasonalEffect === opt.id;
+                    return (
+                      <div
+                        key={opt.id}
+                        className={`rounded-2xl border p-3.5 transition-all flex flex-col justify-between gap-3 ${
+                          isSelectedDraft
+                            ? 'border-2 border-[#6C1530] dark:border-[#FFB2BF] bg-[#F8DCDF]/30 dark:bg-[#8A2D46]/20 shadow-xs'
+                            : 'border-[#DBC0C3]/55 dark:border-white/12 bg-[#F7F2F3] dark:bg-[#201F20]'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setDraftAppearance((prev) => ({ ...prev, seasonalEffect: opt.id }))
+                          }
+                          className="w-full text-start flex items-start gap-3 focus:outline-none"
+                        >
+                          <span
+                            className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${opt.accentClass}`}
+                          >
+                            <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+                              {opt.badgeIcon}
+                            </span>
+                          </span>
+                          <div className="min-w-0 flex-1 space-y-1">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="text-xs font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">
+                                {lang === 'ar' ? opt.labelAr : opt.labelEn}
+                              </span>
+                              {isPublishedLive && (
+                                <span className="px-2 py-0.5 rounded-full bg-[#276866] dark:bg-[#93D2CF] text-white dark:text-[#003736] text-[10px] font-bold">
+                                  {lang === 'ar' ? 'منشور' : 'Live'}
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-[11px] leading-relaxed text-[#554245] dark:text-[#DBC0C3]">
+                              {lang === 'ar' ? opt.descriptionAr : opt.descriptionEn}
+                            </p>
+                          </div>
+                        </button>
+
+                        <div className="flex items-center justify-end gap-2 pt-1 border-t border-[#DBC0C3]/35 dark:border-white/10">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setDraftAppearance((prev) => ({ ...prev, seasonalEffect: opt.id }))
+                            }
+                            className="min-h-[32px] px-3 rounded-full border border-[#DBC0C3]/65 dark:border-white/15 bg-white/80 dark:bg-[#141314]/70 text-[11px] font-semibold text-[#554245] dark:text-[#DBC0C3] hover:text-[#1C1B1C] dark:hover:text-white transition-colors"
+                          >
+                            {lang === 'ar' ? 'معاينة' : 'Preview'}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={savingAppearance}
+                            onClick={() => void handleSaveSeasonalEffectQuick(opt.id)}
+                            className={`min-h-[32px] px-3.5 rounded-full text-[11px] font-bold inline-flex items-center gap-1.5 transition-colors disabled:opacity-55 ${
+                              isPublishedLive
+                                ? 'bg-[#276866] dark:bg-[#93D2CF] text-white dark:text-[#003736]'
+                                : 'bg-[#6C1530] hover:bg-[#8A2D46] dark:bg-[#FFB2BF] dark:text-[#620C29] text-white'
+                            }`}
+                          >
+                            <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                              {isPublishedLive ? 'check_circle' : 'bolt'}
+                            </span>
+                            <span>
+                              {isPublishedLive
+                                ? lang === 'ar'
+                                  ? 'مفعل حالياً'
+                                  : 'Active Now'
+                                : opt.id === 'none'
+                                ? lang === 'ar'
+                                  ? 'إيقاف ونشر'
+                                  : 'Disable Live'
+                                : lang === 'ar'
+                                ? 'تفعيل وبث للجميع'
+                                : 'Activate Live'}
+                            </span>
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Live Mini Preview Sandbox */}
+                <div className="lg:col-span-4 rounded-2xl border border-[#DBC0C3]/60 dark:border-white/12 bg-[#FDF8F9] dark:bg-[#141314] p-4 space-y-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-xs font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">
+                      {lang === 'ar' ? 'معاينة حية للتأثير المختار' : 'Effect Preview Sandbox'}
+                    </p>
+                    <span className="text-[11px] font-bold text-[#6C1530] dark:text-[#FFB2BF]">
+                      {lang === 'ar'
+                        ? SEASONAL_EFFECT_OPTIONS.find((o) => o.id === currentSeasonalEffect)?.labelAr
+                        : SEASONAL_EFFECT_OPTIONS.find((o) => o.id === currentSeasonalEffect)?.labelEn}
+                    </span>
+                  </div>
+
+                  <div className="relative rounded-2xl bg-gradient-to-b from-white/95 to-[#F7F2F3] dark:from-[#201F20] dark:to-[#141314] border border-[#DBC0C3]/50 dark:border-white/10 p-4 pt-6 space-y-5 overflow-hidden">
+                    {currentSeasonalEffect === 'winter_snow' && (
+                      <div aria-hidden="true" className="pointer-events-none flex items-center justify-around opacity-85 -mt-2 mb-1">
+                        <span className="material-symbols-outlined text-[#276866]/55 dark:text-[#93D2CF] text-[13px]">ac_unit</span>
+                        <span className="w-1.5 h-1.5 rounded-full bg-[#276866]/35 dark:bg-white/75" />
+                        <span className="material-symbols-outlined text-[#6C1530]/45 dark:text-[#FFB2BF] text-[12px]">ac_unit</span>
+                        <span className="w-2 h-2 rounded-full bg-[#276866]/30 dark:bg-[#93D2CF]/80" />
+                        <span className="material-symbols-outlined text-[#276866]/55 dark:text-[#93D2CF] text-[14px]">ac_unit</span>
+                      </div>
+                    )}
+
+                    {/* Preview Search Pill + Trim */}
+                    <div className="relative">
+                      <SeasonalSearchTrim effect={currentSeasonalEffect} />
+                      <div className="h-10 rounded-full bg-white dark:bg-[#1C1B1C] border border-[#DBC0C3]/65 dark:border-white/15 px-3 flex items-center gap-2 text-[11px] text-[#887275]">
+                        <span className="material-symbols-outlined text-[15px]" aria-hidden="true">search</span>
+                        <span className="truncate">
+                          {lang === 'ar' ? 'ابحث عن سورة أو آية...' : 'Search surah or ayah...'}
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Preview Companion Orb + Crown */}
+                    <div className="flex items-center justify-between gap-3 pt-1">
+                      <div className="text-[11px] text-[#554245] dark:text-[#DBC0C3] leading-relaxed">
+                        {lang === 'ar'
+                          ? 'تظهر الزينة فوق شريط البحث، شريط التنقل السفلي، وأيقونة رفيق نور.'
+                          : 'Ornaments adorn the search bar, navigation dock, corners, and Nour orb.'}
+                      </div>
+                      <div className="relative w-14 h-14 rounded-full bg-white dark:bg-[#1C1B1C] border-2 border-[#6C1530]/25 dark:border-[#FFB2BF]/30 shadow-md inline-flex items-center justify-center shrink-0">
+                        <SeasonalCompanionCrown effect={currentSeasonalEffect} />
+                        <span className="w-10 h-10 rounded-full bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29] flex items-center justify-center">
+                          <span className="material-symbols-outlined material-symbol-filled text-[18px]" aria-hidden="true">
+                            auto_awesome
+                          </span>
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={savingAppearance}
+                    onClick={() => void handleSaveSeasonalEffectQuick(currentSeasonalEffect)}
+                    className="w-full min-h-[42px] px-5 rounded-full bg-[#6C1530] hover:bg-[#8A2D46] dark:bg-[#FFB2BF] dark:text-[#620C29] text-white text-xs font-bold flex items-center justify-center gap-2 disabled:opacity-60 shadow-sm transition-colors"
+                  >
+                    <span className="material-symbols-outlined text-[17px]" aria-hidden="true">publish</span>
+                    <span>
+                      {lang === 'ar' ? 'تطبيق ونشر التأثير المختار للجميع' : 'Apply & Broadcast Selected Effect'}
+                    </span>
                   </button>
                 </div>
               </div>
@@ -5461,10 +6604,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   },
                   {
                     id: 'force' as const,
-                    titleAr: 'تحديث إجباري (حجب)',
-                    titleEn: 'Force Update',
-                    descAr: 'يمنع متابعة النسخ القديمة',
-                    descEn: 'Blocks older builds',
+                    titleAr: 'تحديث إجباري عبر رابط',
+                    titleEn: 'Forced Update (HTTPS Link)',
+                    descAr: 'يوجّه النسخ الأقدم للرابط الإجباري الذي تحدده',
+                    descEn: 'Requires your HTTPS update link',
                     active: draftUpdate.enabled && draftUpdate.forceUpdate,
                     onSelect: () => setDraftUpdate((p) => ({ ...p, enabled: true, forceUpdate: true })),
                   },
@@ -5487,6 +6630,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 ))}
               </div>
 
+              {draftUpdate.enabled && draftUpdate.forceUpdate && !isValidHttpsUpdateLink(draftUpdate.updateUrl) && (
+                <div className="rounded-2xl bg-[#FFDAD6]/80 dark:bg-[#93000A]/35 border border-[#BA1A1A]/35 px-4 py-3 text-xs font-semibold text-[#93000A] dark:text-[#FFB4AB]">
+                  {lang === 'ar'
+                    ? 'ملاحظة: التحديث الإجباري لن يحجب المستخدمين إلا بعد وضع رابط HTTPS صحيح في خانة «رابط التحديث الإجباري» أدناه.'
+                    : 'Note: Forced update requires a valid https:// update URL below before activating.'}
+                </div>
+              )}
+
               {/* Quick Auto-Sync & Version Bump Toolbar */}
               <div className="p-4 rounded-2xl bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/50 dark:border-white/10 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
                 <span className="text-xs font-bold text-[#554245] dark:text-[#DBC0C3]">
@@ -5498,7 +6649,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     onClick={handleSyncDraftUpdateFromDownload}
                     className="px-3.5 py-1.5 rounded-full bg-[#AEEEEB] dark:bg-[#00504E] text-[#2E6E6C] dark:text-[#93D2CF] text-xs font-bold hover:opacity-90 transition-opacity"
                   >
-                    {lang === 'ar' ? 'مزامنة من APK المنشور' : 'Sync from APK Tab'}
+                    {lang === 'ar' ? 'سحب من رابط التحميل' : 'Sync from Download Link'}
                   </button>
                   <button
                     type="button"
@@ -5990,8 +7141,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   </h3>
                   <p className="text-xs text-[#554245] dark:text-[#DBC0C3]">
                     {lang === 'ar'
-                      ? 'كل نسخة تصدرها أو ترفعها تُحفظ هنا ويمكنك تفعيل أي نسخة منها أو ترقيتها فوراً.'
-                      : 'Every published build and APK upload is tracked here for one-click promotion or archiving.'}
+                      ? 'كل نسخة تصدرها أو تُحدّث رابطها تُحفظ هنا ويمكنك تفعيل أي نسخة منها أو ترقيتها فوراً.'
+                      : 'Every published build and release link is tracked here for one-click promotion or archiving.'}
                   </p>
                 </div>
                 <span className="text-xs font-bold text-[#6C1530] dark:text-[#FFB2BF] tabular-nums">
@@ -6004,8 +7155,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               {appReleases.length === 0 ? (
                 <div className="rounded-2xl bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/55 dark:border-white/12 p-6 text-center text-xs text-[#554245] dark:text-[#DBC0C3]">
                   {lang === 'ar'
-                    ? 'لا توجد نسخ مسجلة بعد. اضغط «إصدار نسخة جديدة ونشرها في السجل» أعلاه أو ارفع ملف APK لتوثيق النسخ تلقائياً.'
-                    : 'No logged releases yet. Click "Publish & Log Release" above or upload an APK.'}
+                    ? 'لا توجد نسخ مسجلة بعد. اضغط «إصدار نسخة جديدة» أعلاه لتوثيق النسخ وروابطها تلقائياً.'
+                    : 'No logged releases yet. Click "Publish Release" above to log a version.'}
                 </div>
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
@@ -6065,15 +7216,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           </span>
                         </div>
 
-                        {(rel.fileSizeBytes > 0 || rel.fileName) && (
-                          <p className="text-[11px] font-semibold text-[#554245] dark:text-[#DBC0C3] tabular-nums truncate flex items-center gap-1.5">
+                        {rel.downloadUrl && (
+                          <p className="text-[11px] font-semibold text-[#554245] dark:text-[#DBC0C3] truncate flex items-center gap-1.5" dir="ltr">
                             <span className="material-symbols-outlined text-[15px] text-[#276866] dark:text-[#93D2CF]" aria-hidden="true">
-                              android
+                              link
                             </span>
-                            <span>
-                              {rel.fileName || 'Nour-Quran.apk'}
-                              {rel.fileSizeBytes > 0 ? ` · ${formatApkSizeMb(rel.fileSizeBytes)}` : ''}
-                            </span>
+                            <span className="truncate">{rel.downloadUrl}</span>
                           </p>
                         )}
 
@@ -6126,30 +7274,30 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </div>
         )}
 
-        {/* TAB: APP DOWNLOAD (APK FILE UPLOAD OR DIRECT LINK) */}
+        {/* TAB: APP DOWNLOAD (DIRECT HTTPS LINK) */}
         {activeTab === 'appDownload' && (
-          <div className="rounded-3xl bg-white/85 dark:bg-[#1C1B1C]/86 backdrop-blur-xl border border-white/90 dark:border-white/12 shadow-[0_20px_50px_-12px_rgba(108,21,48,0.12)] dark:shadow-[0_20px_50px_-12px_rgba(0,0,0,0.55)] p-5 sm:p-6 space-y-5">
+          <div className="rounded-3xl bg-white/92 dark:bg-[#1C1B1C]/92 border border-[#DBC0C3]/55 dark:border-white/12 p-5 sm:p-6 space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="text-base font-bold text-[#1C1B1C] dark:text-[#E6E1E2] flex items-center gap-2">
                   <span className="material-symbols-outlined text-[20px] text-[#6C1530] dark:text-[#FFB2BF]" aria-hidden="true">
-                    download
+                    link
                   </span>
                   <span>
                     {lang === 'ar'
-                      ? 'إدارة ملف وتحميل التطبيق للزوار (APK / رابط مباشر)'
-                      : 'App Download Manager (Upload APK File or HTTPS Link)'}
+                      ? 'إدارة رابط تحميل التطبيق المباشر للزوار (HTTPS)'
+                      : 'Public App Download Link Manager (HTTPS)'}
                   </span>
                 </h2>
                 <p className="text-xs text-[#554245] dark:text-[#DBC0C3]">
                   {lang === 'ar'
-                    ? 'بدلاً من PWA، يمكنك رفع ملف التطبيق (.apk) مباشرة من هاتفك أو لصق رابط تحميل مباشر ليظهر لزوار الموقع.'
-                    : 'Upload the Android APK directly from your phone/computer or provide a direct HTTPS download link for web visitors.'}
+                    ? 'تم إلغاء رفع ملفات APK لتخفيف قاعدة البيانات؛ ضع رابط التحميل الرسمي المباشر (Uptodown أو GitHub Releases أو Google Play أو رابط مباشر) وسيظهر لزوار الموقع ورابط التحديث الإجباري.'
+                    : 'APK file upload is retired; provide the official HTTPS download link for web visitors and forced update redirects.'}
                 </p>
               </div>
 
               <span
-                className={`px-3.5 py-1.5 rounded-full text-[11px] font-bold border ${
+                className={`px-3.5 py-1.5 rounded-xl text-[11px] font-bold border ${
                   isAppDownloadAvailable(currentAppDownload)
                     ? 'bg-[#AEEEEB] dark:bg-[#00504E] border-[#276866]/35 dark:border-[#93D2CF]/35 text-[#2E6E6C] dark:text-[#93D2CF]'
                     : 'bg-[#F8DCDF] dark:bg-[#8A2D46]/45 border-[#6C1530]/25 text-[#6C1530] dark:text-[#FFA8B9]'
@@ -6157,10 +7305,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               >
                 {isAppDownloadAvailable(currentAppDownload)
                   ? lang === 'ar'
-                    ? 'متاح للزوار الآن'
+                    ? 'الرابط متاح للزوار'
                     : 'Live for Visitors'
                   : lang === 'ar'
-                  ? 'غير متاح / غير مفعّل'
+                  ? 'غير مفعّل'
                   : 'Inactive'}
               </span>
             </div>
@@ -6182,12 +7330,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 <label className="rounded-2xl bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/55 dark:border-white/12 p-4 flex items-center justify-between gap-3 cursor-pointer">
                   <div className="space-y-0.5">
                     <p className="text-xs font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">
-                      {lang === 'ar' ? 'إظهار زر تحميل التطبيق لزوار الموقع' : 'Show App Download Button on Website'}
+                      {lang === 'ar' ? 'إظهار زر تحميل التطبيق لزوار المتصفح' : 'Show App Download Button on Website'}
                     </p>
                     <p className="text-[11px] text-[#554245] dark:text-[#DBC0C3]">
                       {lang === 'ar'
-                        ? 'يظهر للزوار على المتصفح فقط ويختفي تلقائياً داخل تطبيق الأندرويد المثبّت.'
-                        : 'Shown to web browser visitors and hidden inside the installed Android app.'}
+                        ? 'يظهر للزوار على الويب ويفتح الرابط الرسمي المباشر الذي تحدده.'
+                        : 'Shown to web browser visitors and links directly to your official HTTPS release URL.'}
                     </p>
                   </div>
                   <input
@@ -6196,6 +7344,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     onChange={(e) =>
                       setDraftAppDownload((prev) => ({
                         ...prev,
+                        sourceType: 'link',
                         enabled: e.target.checked,
                       }))
                     }
@@ -6203,168 +7352,35 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   />
                 </label>
 
-                {/* Source Type Selector */}
-                <div className="space-y-2">
-                  <p className="text-xs font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">
-                    {lang === 'ar' ? 'مصدر التحميل:' : 'Download Source:'}
-                  </p>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setDraftAppDownload((prev) => ({ ...prev, sourceType: 'file' }))
-                      }
-                      className={`p-3.5 rounded-2xl border text-start flex items-center gap-3 transition-colors ${
-                        draftAppDownload.sourceType === 'file'
-                          ? 'bg-[#276866] dark:bg-[#93D2CF] text-white dark:text-[#003736] border-[#276866] shadow-sm'
-                          : 'bg-[#F7F2F3] dark:bg-[#201F20] border-[#DBC0C3]/55 dark:border-white/12 text-[#1C1B1C] dark:text-[#E6E1E2] hover:border-[#276866]/50'
-                      }`}
-                    >
-                      <span className="material-symbols-outlined text-[22px] shrink-0" aria-hidden="true">upload</span>
-                      <div>
-                        <p className="text-xs font-bold">
-                          {lang === 'ar' ? 'رفع ملف APK من الهاتف' : 'Upload APK from Phone/PC'}
-                        </p>
-                        <p className="text-[11px] opacity-80">
-                          {lang === 'ar' ? 'حتى ٦٢ ميجابايت مباشرة' : 'Up to 62 MB directly'}
-                        </p>
-                      </div>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setDraftAppDownload((prev) => ({ ...prev, sourceType: 'link' }))
-                      }
-                      className={`p-3.5 rounded-2xl border text-start flex items-center gap-3 transition-colors ${
-                        draftAppDownload.sourceType === 'link'
-                          ? 'bg-[#276866] dark:bg-[#93D2CF] text-white dark:text-[#003736] border-[#276866] shadow-sm'
-                          : 'bg-[#F7F2F3] dark:bg-[#201F20] border-[#DBC0C3]/55 dark:border-white/12 text-[#1C1B1C] dark:text-[#E6E1E2] hover:border-[#276866]/50'
-                      }`}
-                    >
-                      <span className="material-symbols-outlined text-[22px] shrink-0" aria-hidden="true">open_in_new</span>
-                      <div>
-                        <p className="text-xs font-bold">
-                          {lang === 'ar' ? 'رابط تحميل مباشر (HTTPS)' : 'Direct HTTPS Link'}
-                        </p>
-                        <p className="text-[11px] opacity-80">
-                          {lang === 'ar' ? 'Uptodown / Drive / GitHub' : 'Store, Drive or Releases URL'}
-                        </p>
-                      </div>
-                    </button>
-                  </div>
-                </div>
-
-                {draftAppDownload.sourceType === 'file' ? (
-                  <div className="rounded-2xl bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/55 dark:border-white/12 p-4 space-y-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div>
-                        <p className="text-xs font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">
-                          {lang === 'ar' ? 'ملف حزمة الأندرويد (.apk)' : 'Android Package File (.apk)'}
-                        </p>
-                        <p className="text-[11px] text-[#554245] dark:text-[#DBC0C3]">
-                          {lang === 'ar'
-                            ? 'اختر ملف التطبيق من هاتفك وسيُرفع ويُنشر تلقائياً بدون حدود سيرفر.'
-                            : 'Select the APK from your phone/device; it uploads safely in chunks.'}
-                        </p>
-                      </div>
-                      <label className="min-h-[40px] px-4 rounded-full bg-[#6C1530] hover:bg-[#8A2D46] dark:bg-[#FFB2BF] dark:text-[#620C29] text-white text-xs font-bold inline-flex items-center gap-2 cursor-pointer transition-colors">
-                        <span className="material-symbols-outlined text-[18px]" aria-hidden="true">upload</span>
-                        <span>
-                          {apkUploading
-                            ? lang === 'ar'
-                              ? `جاري الرفع ${apkUploadProgress}%`
-                              : `Uploading ${apkUploadProgress}%`
-                            : draftAppDownload.packageId
-                            ? lang === 'ar'
-                              ? 'استبدال الملف من الهاتف'
-                              : 'Replace APK File'
-                            : lang === 'ar'
-                            ? 'اختيار ملف APK من الهاتف'
-                            : 'Choose APK File'}
-                        </span>
-                        <input
-                          type="file"
-                          accept=".apk,application/vnd.android.package-archive,application/octet-stream"
-                          disabled={apkUploading}
-                          onChange={(e) => void handleUploadApkFile(e)}
-                          className="hidden"
-                        />
-                      </label>
-                    </div>
-
-                    {apkUploading && (
-                      <div className="space-y-1.5">
-                        <div className="w-full h-2.5 rounded-full bg-[#ECE7E8] dark:bg-white/10 overflow-hidden">
-                          <div
-                            className="h-full bg-gradient-to-r from-[#6C1530] to-[#276866] dark:from-[#FFB2BF] dark:to-[#93D2CF] transition-all duration-200"
-                            style={{ width: `${apkUploadProgress}%` }}
-                          />
-                        </div>
-                        <p className="text-[11px] text-[#2E6E6C] dark:text-[#93D2CF] font-semibold">
-                          {lang === 'ar'
-                            ? `جاري رفع ملف التطبيق بأمان... ${apkUploadProgress}% (لا تغلق الصفحة)`
-                            : `Uploading APK safely... ${apkUploadProgress}% (keep page open)`}
-                        </p>
-                      </div>
-                    )}
-
-                    {draftAppDownload.packageId && draftAppDownload.fileSizeBytes > 0 && !apkUploading && (
-                      <div className="rounded-xl bg-white dark:bg-[#141314] border border-[#DBC0C3]/65 dark:border-white/15 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
-                        <div className="space-y-0.5 min-w-0">
-                          <p className="font-bold truncate text-[#6C1530] dark:text-[#FFB2BF]">
-                            {draftAppDownload.fileName}
-                          </p>
-                          <p className="text-[11px] text-[#554245] dark:text-[#DBC0C3] tabular-nums">
-                            {formatApkSizeMb(draftAppDownload.fileSizeBytes)} ·{' '}
-                            {lang === 'ar'
-                              ? `${formatNumber(draftAppDownload.totalChunks, lang)} جزء`
-                              : `${draftAppDownload.totalChunks} chunks`}
-                          </p>
-                        </div>
-                        <button
-                          type="button"
-                          disabled={savingAppDownload}
-                          onClick={() => void handleClearUploadedApk()}
-                          className="min-h-[34px] px-3 rounded-full bg-[#FFDAD6] dark:bg-[#93000A]/45 text-[#93000A] dark:text-[#FFB4AB] text-[11px] font-bold flex items-center gap-1 hover:opacity-90"
-                        >
-                          <span className="material-symbols-outlined text-[15px]" aria-hidden="true">delete</span>
-                          <span>{lang === 'ar' ? 'حذف الملف' : 'Remove File'}</span>
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                ) : (
-                  <label className="space-y-1 text-xs block">
-                    <span className="font-bold block text-[#1C1B1C] dark:text-[#E6E1E2]">
-                      {lang === 'ar'
-                        ? 'رابط تحميل التطبيق (HTTPS — مثلاً رابط Uptodown أو رابط APK مباشر)'
-                        : 'App Download Link (HTTPS — Uptodown, Play Store, or direct APK URL)'}
-                    </span>
-                    <input
-                      type="url"
-                      value={draftAppDownload.downloadUrl}
-                      onChange={(e) =>
-                        setDraftAppDownload((prev) => ({ ...prev, downloadUrl: e.target.value }))
-                      }
-                      placeholder="https://..."
-                      dir="ltr"
-                      className="w-full min-h-[42px] px-4 rounded-xl bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/65 dark:border-white/15 text-xs text-[#1C1B1C] dark:text-[#E6E1E2]"
-                    />
-                  </label>
-                )}
+                <label className="space-y-1.5 text-xs block">
+                  <span className="font-bold block text-[#1C1B1C] dark:text-[#E6E1E2]">
+                    {lang === 'ar'
+                      ? 'رابط تحميل التطبيق الرسمي المباشر (HTTPS)'
+                      : 'Official App Download Link (HTTPS)'}
+                  </span>
+                  <input
+                    type="url"
+                    value={draftAppDownload.downloadUrl}
+                    onChange={(e) =>
+                      setDraftAppDownload((prev) => ({ ...prev, sourceType: 'link', downloadUrl: e.target.value }))
+                    }
+                    placeholder="https://..."
+                    dir="ltr"
+                    className="w-full min-h-[44px] px-4 rounded-xl bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/65 dark:border-white/15 text-xs text-[#1C1B1C] dark:text-[#E6E1E2]"
+                  />
+                </label>
 
                 <label className="rounded-2xl bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/55 dark:border-white/12 p-4 flex items-center justify-between gap-3 cursor-pointer">
                   <div className="space-y-0.5">
                     <p className="text-xs font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">
                       {lang === 'ar'
-                        ? 'مزامنة تلقائية مع التحديثات وسجل النسخ الصادرة'
-                        : 'Auto-Sync with App Updates & Releases'}
+                        ? 'مزامنة الرابط تلقائياً مع قسم التحديثات وسجل النسخ'
+                        : 'Auto-Sync Link with App Updates & Releases'}
                     </p>
                     <p className="text-[11px] text-[#554245] dark:text-[#DBC0C3]">
                       {lang === 'ar'
-                        ? 'عند رفع ملف APK أو حفظ إصدار جديد، يتم تسجيله في سجل النسخ الصادرة وتحديث رقم النسخة تلقائياً.'
-                        : 'Automatically logs the release and updates the app update prompt when publishing.'}
+                        ? 'عند حفظ رابط التحميل، يتم تحديث رابط الترقية ورقم النسخة في التحديثات تلقائياً.'
+                        : 'Automatically updates the release registry and update link when saving.'}
                     </p>
                   </div>
                   <input
@@ -6376,7 +7392,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </label>
 
                 <div className="rounded-2xl bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/55 dark:border-white/12 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <span className="font-semibold text-[#554245] dark:text-[#DBC0C3]" dir="ltr">
+                  <span className="font-semibold text-[#554245] dark:text-[#DBC0C3] break-all" dir="ltr">
                     https://nouralqran.vercel.app/download
                   </span>
                   <button
@@ -6386,7 +7402,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       setCopiedDlLink(true);
                       window.setTimeout(() => setCopiedDlLink(false), 2000);
                     }}
-                    className="px-3 py-1.5 rounded-full bg-white dark:bg-[#141314] border border-[#DBC0C3]/65 dark:border-white/15 font-bold text-[11px] text-[#1C1B1C] dark:text-[#E6E1E2] inline-flex items-center gap-1.5 hover:border-[#6C1530]/45"
+                    className="min-h-[34px] px-3 rounded-xl bg-white dark:bg-[#141314] border border-[#DBC0C3]/65 dark:border-white/15 font-bold text-[11px] text-[#1C1B1C] dark:text-[#E6E1E2] inline-flex items-center gap-1.5 hover:border-[#6C1530]/45"
                   >
                     <span className="material-symbols-outlined text-[14px] text-[#6C1530] dark:text-[#FFB2BF]" aria-hidden="true">
                       content_copy
@@ -6403,7 +7419,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   </button>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <label className="space-y-1 text-xs">
                     <span className="font-bold block text-[#1C1B1C] dark:text-[#E6E1E2]">
                       {lang === 'ar' ? 'رقم الإصدار المعروض' : 'Displayed Version'}
@@ -6432,23 +7448,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       value={apkReleaseBuildNum}
                       onChange={(e) => setApkReleaseBuildNum(Math.max(1, Number(e.target.value) || 1))}
                       className="w-full min-h-[40px] px-3.5 rounded-xl bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/65 dark:border-white/15 text-xs tabular-nums text-[#1C1B1C] dark:text-[#E6E1E2]"
-                    />
-                  </label>
-
-                  <label className="space-y-1 text-xs">
-                    <span className="font-bold block text-[#1C1B1C] dark:text-[#E6E1E2]">
-                      {lang === 'ar' ? 'اسم الملف عند التحميل' : 'Download Filename'}
-                    </span>
-                    <input
-                      type="text"
-                      maxLength={120}
-                      value={draftAppDownload.fileName}
-                      onChange={(e) =>
-                        setDraftAppDownload((prev) => ({ ...prev, fileName: e.target.value }))
-                      }
-                      placeholder="Nour-Quran.apk"
-                      dir="ltr"
-                      className="w-full min-h-[40px] px-3.5 rounded-xl bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/65 dark:border-white/15 text-xs text-[#1C1B1C] dark:text-[#E6E1E2]"
                     />
                   </label>
                 </div>
@@ -6488,9 +7487,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 <div className="flex flex-wrap items-center gap-2.5 pt-2">
                   <button
                     type="button"
-                    disabled={savingAppDownload || apkUploading}
+                    disabled={savingAppDownload}
                     onClick={() => void handleSaveAppDownload()}
-                    className="min-h-[46px] px-5 rounded-full bg-[#6C1530] hover:bg-[#8A2D46] dark:bg-[#FFB2BF] dark:text-[#620C29] text-white text-xs font-bold flex items-center gap-2 disabled:opacity-60 shadow-sm"
+                    className="min-h-[46px] px-5 rounded-xl bg-[#6C1530] hover:bg-[#8A2D46] dark:bg-[#FFB2BF] dark:text-[#620C29] text-white text-xs font-bold flex items-center gap-2 disabled:opacity-60 shadow-sm"
                   >
                     <span className="material-symbols-outlined text-[18px]" aria-hidden="true">check_circle</span>
                     <span>
@@ -6499,22 +7498,22 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           ? 'جاري الحفظ...'
                           : 'Saving...'
                         : lang === 'ar'
-                        ? 'حفظ ونشر زر التحميل'
-                        : 'Save & Publish Download'}
+                        ? 'حفظ ونشر رابط التحميل'
+                        : 'Save & Publish Link'}
                     </span>
                   </button>
 
                   {draftAppDownload.enabled && (
                     <button
                       type="button"
-                      disabled={savingAppDownload || apkUploading}
+                      disabled={savingAppDownload}
                       onClick={() =>
                         void handleSaveAppDownload(
                           { ...draftAppDownload, enabled: false },
                           lang === 'ar' ? 'تم إخفاء زر تحميل التطبيق عن الزوار.' : 'App download hidden.'
                         )
                       }
-                      className="min-h-[46px] px-4 rounded-full bg-[#FFDAD6] dark:bg-[#93000A]/45 text-[#93000A] dark:text-[#FFB4AB] text-xs font-bold flex items-center gap-1.5 hover:opacity-90 disabled:opacity-60"
+                      className="min-h-[46px] px-4 rounded-xl bg-[#FFDAD6] dark:bg-[#93000A]/45 text-[#93000A] dark:text-[#FFB4AB] text-xs font-bold flex items-center gap-1.5 hover:opacity-90 disabled:opacity-60"
                     >
                       <span className="material-symbols-outlined text-[18px]" aria-hidden="true">power_settings_new</span>
                       <span>{lang === 'ar' ? 'إخفاء التحميل' : 'Disable Download'}</span>
@@ -6538,17 +7537,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       />
                       <div>
                         <p className="text-sm font-bold">
-                          {lang === 'ar' ? 'تحميل تطبيق نور (Android APK)' : 'Download Nour (Android APK)'}
+                          {lang === 'ar' ? 'تحميل تطبيق نور للقرآن' : 'Download Nour Quran App'}
                         </p>
                         <p className="text-[11px] text-[#AEEEEB] tabular-nums font-semibold">
                           v{draftAppDownload.versionLabel || CURRENT_APP_VERSION}
-                          {draftAppDownload.sourceType === 'file' && draftAppDownload.fileSizeBytes > 0
-                            ? ` · ${formatApkSizeMb(draftAppDownload.fileSizeBytes)}`
-                            : ''}
                         </p>
                       </div>
                     </div>
-                    <span className="w-9 h-9 rounded-full bg-white/12 flex items-center justify-center shrink-0">
+                    <span className="w-9 h-9 rounded-xl bg-white/12 flex items-center justify-center shrink-0">
                       <span className="material-symbols-outlined text-[20px] text-[#FFB2BF]" aria-hidden="true">smartphone</span>
                     </span>
                   </div>
@@ -6557,17 +7553,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       (lang === 'ar' ? DEFAULT_APP_DOWNLOAD_CONFIG.notesAr : DEFAULT_APP_DOWNLOAD_CONFIG.notesEn)}
                   </p>
                   <div className="pt-1">
-                    <span className="w-full min-h-[42px] px-4 rounded-full bg-white text-[#6C1530] text-xs font-bold inline-flex items-center justify-center gap-2 shadow-sm">
-                      <span className="material-symbols-outlined text-[18px]" aria-hidden="true">download</span>
-                      <span>
-                        {draftAppDownload.sourceType === 'file'
-                          ? lang === 'ar'
-                            ? 'تحميل ملف APK الآن'
-                            : 'Download APK Now'
-                          : lang === 'ar'
-                          ? 'الانتقال لصفحة التحميل'
-                          : 'Download App'}
-                      </span>
+                    <span className="w-full min-h-[42px] px-4 rounded-xl bg-white text-[#6C1530] text-xs font-bold inline-flex items-center justify-center gap-2 shadow-sm">
+                      <span className="material-symbols-outlined text-[18px]" aria-hidden="true">open_in_new</span>
+                      <span>{lang === 'ar' ? 'الانتقال لرابط التحميل الرسمي' : 'Open Download Link'}</span>
                     </span>
                   </div>
                 </div>
@@ -6822,28 +7810,61 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             </span>
                           </div>
                         ) : (
-                          <form
-                            onSubmit={handleAdminReplySubmit}
-                            className="p-3.5 bg-[#F7F2F3] dark:bg-[#201F20] border-t border-[#DBC0C3]/45 dark:border-white/10 flex items-center gap-2"
-                          >
-                            <input
-                              type="text"
-                              maxLength={3000}
-                              value={adminReplyText}
-                              onChange={(e) => setAdminReplyText(e.target.value)}
-                              disabled={sendingAdminReply}
-                              placeholder={lang === 'ar' ? 'اكتب رد المشرف المباشر هنا...' : 'Write admin reply...'}
-                              className="flex-1 min-h-[42px] px-4 rounded-full bg-white dark:bg-[#141314] border border-[#DBC0C3]/65 dark:border-white/15 text-xs text-[#1C1B1C] dark:text-[#E6E1E2] focus:outline-none focus:border-[#276866] dark:focus:border-[#93D2CF]"
-                            />
-                            <button
-                              type="submit"
-                              disabled={sendingAdminReply || !adminReplyText.trim()}
-                              className="min-h-[42px] px-5 rounded-full bg-[#276866] hover:bg-[#1e5351] dark:bg-[#93D2CF] dark:text-[#003736] text-white text-xs font-bold flex items-center gap-1.5 disabled:opacity-50 shrink-0 transition-colors"
+                          <div className="bg-[#F7F2F3] dark:bg-[#201F20] border-t border-[#DBC0C3]/45 dark:border-white/10">
+                            <div className="px-3.5 pt-3 flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                              <input
+                                type="text"
+                                maxLength={240}
+                                value={ticketAiHint}
+                                onChange={(e) => setTicketAiHint(e.target.value)}
+                                placeholder={
+                                  lang === 'ar'
+                                    ? 'توجيه اختياري للذكاء الاصطناعي (مثلاً: اعتذر وأكد إصلاح الميزة)'
+                                    : 'Optional AI reply hint...'
+                                }
+                                className="flex-1 min-h-[38px] px-3.5 rounded-xl bg-white dark:bg-[#141314] border border-[#DBC0C3]/55 dark:border-white/12 text-[11px] text-[#1C1B1C] dark:text-[#E6E1E2]"
+                              />
+                              <button
+                                type="button"
+                                disabled={ticketAiDrafting}
+                                onClick={() => void handleDraftTicketReplyAi()}
+                                className="min-h-[38px] px-4 rounded-xl bg-[#6C1530]/12 dark:bg-[#FFB2BF]/15 text-[#6C1530] dark:text-[#FFB2BF] text-[11px] font-bold inline-flex items-center justify-center gap-1.5 hover:bg-[#6C1530]/20 disabled:opacity-60 shrink-0"
+                              >
+                                <span className="material-symbols-outlined text-[15px]" aria-hidden="true">auto_awesome</span>
+                                <span>
+                                  {ticketAiDrafting
+                                    ? lang === 'ar'
+                                      ? 'جاري صياغة الرد...'
+                                      : 'Drafting...'
+                                    : lang === 'ar'
+                                    ? 'اقتراح رد بالذكاء الاصطناعي'
+                                    : 'Suggest AI Reply'}
+                                </span>
+                              </button>
+                            </div>
+                            <form
+                              onSubmit={handleAdminReplySubmit}
+                              className="p-3.5 flex items-center gap-2"
                             >
-                              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">send</span>
-                              <span>{lang === 'ar' ? 'إرسال الرد' : 'Send Reply'}</span>
-                            </button>
-                          </form>
+                              <input
+                                type="text"
+                                maxLength={3000}
+                                value={adminReplyText}
+                                onChange={(e) => setAdminReplyText(e.target.value)}
+                                disabled={sendingAdminReply}
+                                placeholder={lang === 'ar' ? 'اكتب رد المشرف المباشر هنا...' : 'Write admin reply...'}
+                                className="flex-1 min-h-[42px] px-4 rounded-xl bg-white dark:bg-[#141314] border border-[#DBC0C3]/65 dark:border-white/15 text-xs text-[#1C1B1C] dark:text-[#E6E1E2] focus:outline-none focus:border-[#276866] dark:focus:border-[#93D2CF]"
+                              />
+                              <button
+                                type="submit"
+                                disabled={sendingAdminReply || !adminReplyText.trim()}
+                                className="min-h-[42px] px-5 rounded-xl bg-[#276866] hover:bg-[#1e5351] dark:bg-[#93D2CF] dark:text-[#003736] text-white text-xs font-bold flex items-center gap-1.5 disabled:opacity-50 shrink-0 transition-colors"
+                              >
+                                <span className="material-symbols-outlined text-[16px]" aria-hidden="true">send</span>
+                                <span>{lang === 'ar' ? 'إرسال الرد' : 'Send Reply'}</span>
+                              </button>
+                            </form>
+                          </div>
                         )}
                       </>
                     )}
@@ -7639,6 +8660,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </div>
           </div>
         )}
+          </div>
+        </div>
       </main>
 
       {previewSurvey && (
