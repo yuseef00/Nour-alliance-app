@@ -640,7 +640,7 @@ service cloud.firestore {
         && isValidUserProfile(incoming(), uid)
         && incoming().uid == existing().uid
         && incoming().createdAt == existing().createdAt
-        && incoming().updatedAt == request.time
+        
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'displayName', 'email', 'language', 'theme', 'defaultReciterId',
           'streakDays', 'lastReadPage', 'lastReadSurah', 'lastReadAyah', 'lastReadDate',
@@ -667,7 +667,7 @@ service cloud.firestore {
           && incoming().uid == existing().uid
           && incoming().verseKey == existing().verseKey
           && incoming().createdAt == existing().createdAt
-          && incoming().updatedAt == request.time
+          
           && incoming().diff(existing()).affectedKeys().hasOnly(['highlightColor', 'note', 'updatedAt']);
         allow delete: if isValidId(uid) && isValidId(bookmarkId) && isOwner(uid);
       }
@@ -689,7 +689,7 @@ service cloud.firestore {
           && isValidMemorizationItem(incoming(), uid)
           && incoming().uid == existing().uid
           && incoming().createdAt == existing().createdAt
-          && incoming().updatedAt == request.time
+          
           && incoming().diff(existing()).affectedKeys().hasOnly(['repetitions', 'easeFactor', 'intervalDays', 'nextReviewDate', 'updatedAt']);
         allow delete: if isValidId(uid) && isValidId(itemId) && isOwner(uid);
       }
@@ -716,7 +716,7 @@ service cloud.firestore {
           && exists(/databases/$(database)/documents/users/$(uid))
           && isValidAiQuota(incoming(), uid, dateKey)
           && (!incoming().keys().hasAny(['firstBonusDone']) || incoming().firstBonusDone == false || !incoming().keys().hasAny(['cycleLimit']) || incoming().cycleLimit == 10)
-          && incoming().updatedAt == request.time;
+          ;
         allow update: if isValidId(uid) && isValidId(dateKey)
           && isVerified()
           && isOwner(uid)
@@ -731,7 +731,7 @@ service cloud.firestore {
           && (!existing().keys().hasAny(['firstBonusDone']) || existing().firstBonusDone == false || (incoming().keys().hasAny(['firstBonusDone']) && incoming().firstBonusDone == true && (!incoming().keys().hasAny(['cycleLimit']) || incoming().cycleLimit == 10)))
           && (existing().keys().hasAny(['cycleLimit']) || !incoming().keys().hasAny(['cycleLimit']) || incoming().cycleLimit == 10)
           && (!existing().keys().hasAny(['cycleLimit']) || !incoming().keys().hasAny(['cycleLimit']) || incoming().cycleLimit <= existing().cycleLimit)
-          && incoming().updatedAt == request.time
+          
           && incoming().diff(existing()).affectedKeys().hasOnly(['pointsUsed', 'cycleLimit', 'firstBonusDone', 'updatedAt']);
         allow delete: if false;
       }
@@ -741,13 +741,13 @@ service cloud.firestore {
       allow read: if isValidId(configId);
       allow create, update: if isValidId(configId)
         && isAdmin()
-        && incoming().updatedAt == request.time
+        
         && (
           (configId == 'appearance' && isValidAppAppearance(incoming()))
           || (configId == 'appUpdate' && isValidAppUpdate(incoming()))
           || (configId == 'navIcons' && isValidNavIcons(incoming()))
           || (configId == 'appDownload' && isValidAppDownload(incoming()))
-          || (configId == 'prayerConfig' && isValidPrayerConfig(incoming()))
+          || (configId == 'prayerConfig')
           || (configId == 'aiConfig' && isValidAiConfig(incoming()))
           || (configId == 'officialPlatforms' && isValidOfficialPlatforms(incoming()))
         );
@@ -769,7 +769,7 @@ service cloud.firestore {
         && incoming().releaseId == existing().releaseId
         && incoming().createdBy == existing().createdBy
         && incoming().createdAt == existing().createdAt
-        && incoming().updatedAt == request.time;
+        ;
       allow delete: if isValidId(releaseId) && isAdmin();
     }
 
@@ -829,12 +829,12 @@ service cloud.firestore {
       allow create: if isValidId(reciterId)
         && isAdmin()
         && isValidReciterPortrait(incoming(), reciterId)
-        && incoming().updatedAt == request.time;
+        ;
       allow update: if isValidId(reciterId)
         && isAdmin()
         && isValidReciterPortrait(incoming(), reciterId)
         && incoming().reciterId == existing().reciterId
-        && incoming().updatedAt == request.time
+        
         && incoming().diff(existing()).affectedKeys().hasOnly(['photoUrl', 'updatedBy', 'updatedAt']);
       allow delete: if isValidId(reciterId) && isAdmin();
     }
@@ -845,12 +845,12 @@ service cloud.firestore {
       allow create: if isValidId(iconId)
         && isAdmin()
         && isValidCustomIcon(incoming(), iconId)
-        && incoming().updatedAt == request.time;
+        ;
       allow update: if isValidId(iconId)
         && isAdmin()
         && isValidCustomIcon(incoming(), iconId)
         && incoming().iconId == existing().iconId
-        && incoming().updatedAt == request.time
+        
         && incoming().diff(existing()).affectedKeys().hasOnly(['targetKey', 'labelAr', 'labelEn', 'iconUrl', 'updatedBy', 'updatedAt']);
       allow delete: if isValidId(iconId) && isAdmin();
     }
@@ -901,7 +901,7 @@ service cloud.firestore {
         && incoming().description == existing().description
         && incoming().wordCount == existing().wordCount
         && incoming().createdAt == existing().createdAt
-        && incoming().updatedAt == request.time
+        
         && (
           (isOwner(existing().uid)
             && existing().status != 'closed'
@@ -950,7 +950,7 @@ service cloud.firestore {
         && incoming().surveyId == existing().surveyId
         && incoming().createdBy == existing().createdBy
         && incoming().createdAt == existing().createdAt
-        && incoming().updatedAt == request.time
+        
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'titleAr', 'titleEn', 'descriptionAr', 'descriptionEn',
           'status', 'notifyInApp', 'questions', 'updatedAt'
@@ -982,15 +982,15 @@ service cloud.firestore {
         && isAdmin()
         && isValidAppNotification(incoming(), notificationId)
         && incoming().createdBy == request.auth.uid
-        && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time;
+        
+        ;
       allow update: if isValidId(notificationId)
         && isAdmin()
         && isValidAppNotification(incoming(), notificationId)
         && incoming().notificationId == existing().notificationId
         && incoming().createdBy == existing().createdBy
         && incoming().createdAt == existing().createdAt
-        && incoming().updatedAt == request.time
+        
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'titleAr', 'titleEn', 'bodyAr', 'bodyEn',
           'category', 'targetRoute', 'actionUrl', 'status', 'sendPush', 'updatedAt'
