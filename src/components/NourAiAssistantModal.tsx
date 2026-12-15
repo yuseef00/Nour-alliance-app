@@ -24,6 +24,7 @@ import {
   auth,
   createSupportTicket,
   DEFAULT_AI_CONFIG,
+  formatFirestoreUiError,
   getAiFontClass,
   getAiTextSizeClass,
   mapFirebaseAuthError,
@@ -652,7 +653,7 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
                         status: 'failed',
                         title: pendingTicket.title,
                         category: pendingTicket.category,
-                        error: err instanceof Error ? err.message : 'Unable to submit ticket',
+                        error: formatFirestoreUiError(err, lang),
                       },
                     }
                   : m
@@ -664,7 +665,7 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
       const typed = err as Error & { quota?: AiQuotaStatus };
       if (typed.quota) setQuota(normalizeQuotaStatus(typed.quota));
       setErrorMsg(
-        typed.message ||
+        formatFirestoreUiError(err, lang) ||
           (isAr ? 'حدث خطأ أثناء التواصل مع المساعد.' : 'Error contacting assistant.')
       );
     } finally {
@@ -722,7 +723,7 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
     } catch (err) {
       setSupportFeedback({
         type: 'err',
-        text: err instanceof Error ? err.message : 'Unable to submit support ticket',
+        text: formatFirestoreUiError(err, lang),
       });
     } finally {
       setSubmittingSupport(false);
@@ -748,7 +749,7 @@ export const NourAiAssistantModal: React.FC<NourAiAssistantModalProps> = ({
     } catch (err) {
       setSupportFeedback({
         type: 'err',
-        text: err instanceof Error ? err.message : 'Failed to send reply',
+        text: formatFirestoreUiError(err, lang),
       });
     } finally {
       setSendingTicketReply(false);

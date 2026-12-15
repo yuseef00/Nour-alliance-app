@@ -1,4 +1,5 @@
 import React from 'react';
+import { formatFirestoreUiError } from '../services/firebase';
 
 interface State {
   hasError: boolean;
@@ -12,22 +13,31 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
   }
 
   static getDerivedStateFromError(error: Error): State {
-    return { hasError: true, message: error.message || 'Unexpected error' };
+    const lang = typeof localStorage !== 'undefined' && localStorage.getItem('nour_lang') === 'en' ? 'en' : 'ar';
+    return {
+      hasError: true,
+      message: formatFirestoreUiError(error, lang),
+    };
   }
 
   render() {
     if (this.state.hasError) {
+      const isAr = typeof document === 'undefined' || document.documentElement.lang !== 'en';
       return (
-        <div className="min-h-screen flex items-center justify-center p-6 bg-[#f7f3ea] dark:bg-[#0b1411] text-[#17211d] dark:text-[#ede7da]">
-          <div className="max-w-md w-full rounded-3xl border border-[#0f6b4f]/20 bg-[#fdfaf3] dark:bg-[#121f1a] p-6 text-center space-y-4">
-            <h2 className="text-xl font-bold">حدث خطأ غير متوقع</h2>
-            <p className="text-sm text-[#5c6862] dark:text-[#98a69f] break-words">{this.state.message}</p>
+        <div className="min-h-screen flex items-center justify-center p-6 bg-[#FDF8F9] dark:bg-[#141314] text-[#1C1B1C] dark:text-[#E6E1E2]">
+          <div className="max-w-md w-full rounded-3xl border border-[#6C1530]/20 dark:border-[#FFB2BF]/20 bg-white/95 dark:bg-[#1C1B1C]/95 p-6 text-center space-y-4 shadow-xl">
+            <h2 className="text-xl font-bold text-[#6C1530] dark:text-[#FFB2BF]">
+              {isAr ? 'حدث خطأ غير متوقع' : 'Unexpected Error'}
+            </h2>
+            <p className="text-sm text-[#554245] dark:text-[#DBC0C3] break-words leading-relaxed">
+              {this.state.message}
+            </p>
             <button
               type="button"
               onClick={() => window.location.reload()}
-              className="px-5 py-2.5 rounded-xl bg-[#0f6b4f] text-white text-sm font-semibold hover:bg-[#0a4e39] transition-colors"
+              className="px-6 py-2.5 rounded-full bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29] text-sm font-semibold hover:opacity-95 transition-opacity"
             >
-              إعادة تحميل التطبيق
+              {isAr ? 'إعادة تحميل التطبيق' : 'Reload App'}
             </button>
           </div>
         </div>

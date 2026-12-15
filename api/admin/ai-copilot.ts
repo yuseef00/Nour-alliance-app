@@ -136,6 +136,18 @@ export default async function handler(req: ReqLike, res: ServerResponse): Promis
       return;
     }
 
+    const action = typeof body.action === 'string' ? body.action.trim() : 'panel_advisor';
+    const requiredScope =
+      action === 'ticket_reply'
+        ? 'support'
+        : action === 'draft_notification' || action === 'generate_survey'
+        ? 'communications'
+        : 'ai';
+    if (!authResult.caller.isRootAdmin && !authResult.caller.permissions[requiredScope]) {
+      sendJson(res, 403, { error: `Missing required admin scope: ${requiredScope}` });
+      return;
+    }
+
     const result = await executeAdminCopilotAction(body);
     sendJson(res, 200, { ok: true, result });
   } catch (err) {

@@ -35,6 +35,7 @@ interface VerseSheetProps {
   onClose: () => void;
   onSaveBookmark: (color: HighlightColor, note: string) => void;
   onPlayVerse: (verse: Verse) => void;
+  onRequireAuthForUsage?: (titleAr: string, titleEn: string, descAr: string, descEn: string) => boolean;
 }
 
 const HIGHLIGHT_OPTIONS: { id: HighlightColor; labelAr: string; labelEn: string; swatch: string }[] = [
@@ -60,6 +61,7 @@ export const VerseSheet: React.FC<VerseSheetProps> = ({
   onClose,
   onSaveBookmark,
   onPlayVerse,
+  onRequireAuthForUsage,
 }) => {
   const copy = t(lang);
   const tafsirIconSlot = resolveAppIconSlot(navIcons, customIcons, 'tafsir', '');
@@ -137,6 +139,18 @@ export const VerseSheet: React.FC<VerseSheetProps> = ({
   };
 
   const handleToggleOfflineVerse = async () => {
+    if (!verse) return;
+    if (
+      onRequireAuthForUsage &&
+      !onRequireAuthForUsage(
+        'حفظ التلاوات بدون إنترنت',
+        'Save Offline Audio',
+        'سجّل الدخول بحسابك لتحميل وحفظ تلاوات الآيات والرجوع إليها لاحقاً.',
+        'Sign in to save verse recitations for offline listening.'
+      )
+    ) {
+      return;
+    }
     if (savedAudioUrl) {
       await removeOfflineAudio(savedAudioUrl);
       setSavedAudioUrl(null);

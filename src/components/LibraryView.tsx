@@ -85,6 +85,7 @@ interface LibraryViewProps {
   onToggleFavoriteRadio?: (radio: RadioStation) => void;
   onToggleFavoriteReciter?: (reciterId: number) => void;
   onOpenReciter?: (reciterId: number) => void;
+  onRequireAuthForUsage?: (titleAr: string, titleEn: string, descAr: string, descEn: string) => boolean;
 }
 
 function formatBytes(bytes: number, lang: Language): string {
@@ -116,6 +117,7 @@ export const LibraryView: React.FC<LibraryViewProps> = React.memo(({
   onToggleFavoriteRadio,
   onToggleFavoriteReciter,
   onOpenReciter,
+  onRequireAuthForUsage,
 }) => {
   const copy = t(lang);
   const libraryHeaderIcon = resolveAppIconSlot(navIcons, customIcons, 'library', '');
@@ -189,6 +191,17 @@ export const LibraryView: React.FC<LibraryViewProps> = React.memo(({
 
   const handleDownloadPack = async (pack: 'full' | 'juz30') => {
     if (downloadingPack) return;
+    if (
+      onRequireAuthForUsage &&
+      !onRequireAuthForUsage(
+        'تنزيل حزمة المصحف بدون إنترنت',
+        'Download Offline Mushaf Pack',
+        'سجّل الدخول بحسابك لتحميل صفحات المصحف والتلاوات للاستخدام بدون إنترنت.',
+        'Sign in to download Mushaf packs for offline usage.'
+      )
+    ) {
+      return;
+    }
     const start = pack === 'juz30' ? 582 : 1;
     const end = 604;
     const controller = new AbortController();
@@ -1185,6 +1198,17 @@ export const LibraryView: React.FC<LibraryViewProps> = React.memo(({
                             type="button"
                             disabled={exportingAudioUrl === item.url}
                             onClick={async () => {
+                              if (
+                                onRequireAuthForUsage &&
+                                !onRequireAuthForUsage(
+                                  'تنزيل السورة للجهاز',
+                                  'Download Audio MP3',
+                                  'سجّل الدخول بحسابك لتنزيل ملفات التلاوة الصوتية على جهازك.',
+                                  'Sign in to download audio files to your device.'
+                                )
+                              ) {
+                                return;
+                              }
                               setExportingAudioUrl(item.url);
                               setExportAudioNotice(null);
                               try {

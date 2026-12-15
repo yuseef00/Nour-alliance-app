@@ -71,6 +71,7 @@ interface MushafViewProps {
   onPlayFromVerse: (verse: Verse) => void;
   onPlaySurahFromMushaf: (surahId: number) => void;
   onDownloadSurahFromMushaf?: (surahId: number) => Promise<string | null> | void;
+  onRequireAuthForUsage?: (titleAr: string, titleEn: string, descAr: string, descEn: string) => boolean;
 }
 
 const JUZ_START_PAGES = [
@@ -182,6 +183,7 @@ export const MushafView: React.FC<MushafViewProps> = React.memo(({
   onPlayFromVerse,
   onPlaySurahFromMushaf,
   onDownloadSurahFromMushaf,
+  onRequireAuthForUsage,
 }) => {
   const tafsirIconSlot = resolveAppIconSlot(navIcons, customIcons, 'tafsir', '');
   const copy = t(lang);
@@ -2004,6 +2006,7 @@ export const MushafView: React.FC<MushafViewProps> = React.memo(({
           onPlayFromVerse(v);
           setSelectedVerse(null);
         }}
+        onRequireAuthForUsage={onRequireAuthForUsage}
       />
     </div>
   );

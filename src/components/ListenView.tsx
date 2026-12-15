@@ -85,6 +85,7 @@ interface ListenViewProps {
   onRetryAudio?: () => void;
   onClearInitialReciter?: () => void;
   onClearInitialSubTab?: () => void;
+  onRequireAuthForUsage?: (titleAr: string, titleEn: string, descAr: string, descEn: string) => boolean;
   isActive?: boolean;
 }
 
@@ -162,6 +163,7 @@ export const ListenView: React.FC<ListenViewProps> = React.memo(({
   onRetryAudio,
   onClearInitialReciter,
   onClearInitialSubTab,
+  onRequireAuthForUsage,
   isActive = true,
 }) => {
   const copy = t(lang);
@@ -537,6 +539,17 @@ export const ListenView: React.FC<ListenViewProps> = React.memo(({
 
   const handleDownloadSurah = async (url: string, title: string, surahId: number) => {
     if (!selectedReciter) return;
+    if (
+      onRequireAuthForUsage &&
+      !onRequireAuthForUsage(
+        'حفظ السور للاستماع بدون إنترنت',
+        'Save Surah Offline',
+        'سجّل الدخول بحسابك لحفظ التلاوات والسور وتشغيلها بدون إنترنت.',
+        'Sign in to save Surahs for offline playback.'
+      )
+    ) {
+      return;
+    }
     setDownloadErrorMap((prev) => {
       const next = { ...prev };
       delete next[url];
@@ -575,6 +588,17 @@ export const ListenView: React.FC<ListenViewProps> = React.memo(({
 
   const handleDownloadSurahToDevice = async (url: string, title: string, surahId: number) => {
     if (!selectedReciter) return;
+    if (
+      onRequireAuthForUsage &&
+      !onRequireAuthForUsage(
+        'تنزيل السورة للجهاز',
+        'Download Surah MP3',
+        'سجّل الدخول بحسابك لتنزيل ملفات التلاوة الصوتية إلى جهازك.',
+        'Sign in to download audio files to your device.'
+      )
+    ) {
+      return;
+    }
     setDeviceNotice(null);
     setDeviceDownloadMap((prev) => ({ ...prev, [url]: 5 }));
     try {
@@ -646,6 +670,17 @@ export const ListenView: React.FC<ListenViewProps> = React.memo(({
 
   const handleDownloadVerseInProfile = async (verse: Verse) => {
     if (!selectedReciter) return;
+    if (
+      onRequireAuthForUsage &&
+      !onRequireAuthForUsage(
+        'حفظ تلاوة الآية بدون إنترنت',
+        'Save Verse Audio Offline',
+        'سجّل الدخول بحسابك لحفظ تلاوات الآيات على جهازك.',
+        'Sign in to save verse audio offline.'
+      )
+    ) {
+      return;
+    }
     const recitationId = matchedQdcId || 7;
     const url = ayahAudioMap[verse.verse_key] || (await fetchAyahAudioUrl(verse.verse_key, recitationId));
     setProgressMap((prev) => ({ ...prev, [url]: 5 }));

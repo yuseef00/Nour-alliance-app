@@ -51,6 +51,9 @@ import {
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 import {
+  AdminPermissionMap,
+  AdminPermissionScope,
+  AdminRolePreset,
   AdminRoleRecord,
   AiConfig,
   AiFontFamily,
@@ -267,6 +270,75 @@ export function handleFirestoreError(
   };
   console.error('Firestore Error: ', JSON.stringify(errInfo));
   throw new Error(JSON.stringify(errInfo));
+}
+
+export function formatFirestoreUiError(error: unknown, lang: Language = 'ar'): string {
+  const isAr = lang === 'ar';
+  let rawMessage = error instanceof Error ? error.message : String(error || '');
+  let code = (error as { code?: string } | null)?.code || '';
+
+  const trimmed = rawMessage.trim();
+  if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
+    try {
+      const parsed = JSON.parse(trimmed) as { error?: string; operationType?: string; path?: string };
+      if (typeof parsed.error === 'string' && parsed.error.trim()) {
+        rawMessage = parsed.error.trim();
+      }
+    } catch {
+      // Keep original string if not valid JSON
+    }
+  }
+
+  const lower = `${code} ${rawMessage}`.toLowerCase();
+
+  if (lower.includes('permission-denied') || lower.includes('missing or insufficient permissions')) {
+    if (!auth.currentUser) {
+      return isAr
+        ? 'يرجى تسجيل الدخول بحسابك للمتابعة.'
+        : 'Please sign in to your account to continue.';
+    }
+    if (!auth.currentUser.emailVerified) {
+      return isAr
+        ? 'يرجى تأكيد بريدك الإلكتروني أولاً لتفعيل هذه الميزة.'
+        : 'Please verify your email first to unlock this feature.';
+    }
+    return isAr
+      ? 'تعذر إتمام العملية بسبب صلاحيات الحساب. يرجى المحاولة مجدداً أو تحديث الصفحة.'
+      : 'Unable to complete this action due to account permissions. Please try again.';
+  }
+
+  if (
+    lower.includes('unavailable') ||
+    lower.includes('client is offline') ||
+    lower.includes('network') ||
+    lower.includes('failed to fetch') ||
+    lower.includes('timeout') ||
+    lower.includes('deadline-exceeded')
+  ) {
+    return isAr
+      ? 'تعذر الاتصال بالخادم حالياً. تحقق من اتصال الإنترنت وحاول مرة أخرى.'
+      : 'Unable to reach the server right now. Please check your connection and try again.';
+  }
+
+  if (lower.includes('unauthenticated')) {
+    return isAr
+      ? 'انتهت جلسة الدخول، يرجى تسجيل الدخول مجدداً.'
+      : 'Your session expired. Please sign in again.';
+  }
+
+  if (lower.includes('invalid-argument') || lower.includes('exceeds') || lower.includes('too large')) {
+    return isAr
+      ? 'حجم البيانات أو صيغتها غير صالحة للحفظ. يرجى تقليص المحتوى والمحاولة مجدداً.'
+      : 'The submitted data is too large or formatted incorrectly. Please adjust and try again.';
+  }
+
+  if (trimmed.startsWith('{')) {
+    return isAr
+      ? 'حدث خطأ أثناء الاتصال بقاعدة البيانات. يرجى المحاولة مرة أخرى.'
+      : 'A database connection error occurred. Please try again.';
+  }
+
+  return rawMessage || (isAr ? 'حدث خطأ غير متوقع، يرجى المحاولة مجدداً.' : 'An unexpected error occurred.');
 }
 
 async function fetchFirestoreRestAppearance(): Promise<AppAppearance | null> {
@@ -2328,16 +2400,267 @@ export async function downloadAppFromConfig(
   anchor.remove();
 }
 
-export async function checkIsAdmin(user: User | null): Promise<boolean> {
-  if (!user || !user.emailVerified) return false;
-  if ((user.email || '').trim().toLowerCase() === ROOT_ADMIN_EMAIL.toLowerCase()) return true;
+export const ADMIN_PERMISSION_SCOPES: readonly {
+  key: AdminPermissionScope;
+  labelAr: string;
+  labelEn: string;
+  descAr: string;
+  descEn: string;
+}[] = [
+  {
+    key: 'analytics',
+    labelAr: 'التحليلات والزيارات',
+    labelEn: 'Analytics & Visits',
+    descAr: 'عرض إحصائيات الزوار والدول والأجهزة',
+    descEn: 'View visitor, country, and device telemetry',
+  },
+  {
+    key: 'communications',
+    labelAr: 'الإشعارات والاستبيانات',
+    labelEn: 'Notifications & Surveys',
+    descAr: 'بث إشعارات التطبيق وإدارة الاستبيانات',
+    descEn: 'Broadcast notifications and manage surveys',
+  },
+  {
+    key: 'releases',
+    labelAr: 'التحديثات والإصدارات',
+    labelEn: 'Releases & Downloads',
+    descAr: 'إدارة التحديثات الإجبارية وروابط التحميل والـ APK',
+    descEn: 'Manage force updates, download links, and releases',
+  },
+  {
+    key: 'prayer',
+    labelAr: 'منبه وصوت الصلاة',
+    labelEn: 'Prayer Audio Sync',
+    descAr: 'التحكم بتوجيهات الأذان وملفات الصوت الموحدة',
+    descEn: 'Control prayer reminders and synced audio alerts',
+  },
+  {
+    key: 'ai',
+    labelAr: 'توجيهات AI ومساعد المشرف',
+    labelEn: 'AI & Copilot',
+    descAr: 'إعدادات رفيق نور ومساعد المشرف الذكي',
+    descEn: 'Configure Nour AI companion and admin copilot',
+  },
+  {
+    key: 'reciters',
+    labelAr: 'صور القراء',
+    labelEn: 'Reciter Portraits',
+    descAr: 'تحديث صور القراء والبحث التلقائي عنها',
+    descEn: 'Manage and auto-search reciter portraits',
+  },
+  {
+    key: 'appearance',
+    labelAr: 'المظهر والأيقونات والمنصات',
+    labelEn: 'Appearance & Icons',
+    descAr: 'الخلفية والأيقونات والمنصات الرسمية والطباعة',
+    descEn: 'Background, icons, official links, and stationery',
+  },
+  {
+    key: 'support',
+    labelAr: 'تذاكر الدعم المباشر',
+    labelEn: 'Support Desk',
+    descAr: 'عرض تذاكر المستخدمين والرد عليها (حساس للخصوصية)',
+    descEn: 'View and reply to user support tickets (PII access)',
+  },
+];
+
+export const FULL_ROOT_ADMIN_PERMISSIONS: AdminPermissionMap = {
+  appearance: true,
+  reciters: true,
+  prayer: true,
+  releases: true,
+  communications: true,
+  ai: true,
+  support: true,
+  analytics: true,
+};
+
+export const DEFAULT_LEGACY_COADMIN_PERMISSIONS: AdminPermissionMap = {
+  appearance: true,
+  reciters: true,
+  prayer: true,
+  releases: true,
+  communications: true,
+  ai: true,
+  support: false,
+  analytics: true,
+};
+
+export const ADMIN_ROLE_PRESETS: readonly {
+  id: AdminRolePreset;
+  labelAr: string;
+  labelEn: string;
+  permissions: AdminPermissionMap;
+}[] = [
+  {
+    id: 'full_ops',
+    labelAr: 'مشرف عمليات شامل (بدون تذاكر)',
+    labelEn: 'Full Ops (No Support PII)',
+    permissions: { ...DEFAULT_LEGACY_COADMIN_PERMISSIONS },
+  },
+  {
+    id: 'content_editor',
+    labelAr: 'محرر المظهر والقراء والإشعارات',
+    labelEn: 'Content & Appearance Editor',
+    permissions: {
+      appearance: true,
+      reciters: true,
+      prayer: false,
+      releases: false,
+      communications: true,
+      ai: false,
+      support: false,
+      analytics: true,
+    },
+  },
+  {
+    id: 'release_manager',
+    labelAr: 'مدير الإصدارات والصلاة',
+    labelEn: 'Release & Prayer Manager',
+    permissions: {
+      appearance: false,
+      reciters: false,
+      prayer: true,
+      releases: true,
+      communications: true,
+      ai: false,
+      support: false,
+      analytics: true,
+    },
+  },
+  {
+    id: 'support_agent',
+    labelAr: 'مختص الدعم والتذاكر',
+    labelEn: 'Support Agent',
+    permissions: {
+      appearance: false,
+      reciters: false,
+      prayer: false,
+      releases: false,
+      communications: false,
+      ai: false,
+      support: true,
+      analytics: false,
+    },
+  },
+  {
+    id: 'analyst',
+    labelAr: 'محلل إحصائيات فقط',
+    labelEn: 'Analytics Viewer',
+    permissions: {
+      appearance: false,
+      reciters: false,
+      prayer: false,
+      releases: false,
+      communications: false,
+      ai: false,
+      support: false,
+      analytics: true,
+    },
+  },
+];
+
+export function normalizeAdminPermissions(
+  raw?: Partial<Record<string, unknown>> | null,
+  fallbackIfMissing: AdminPermissionMap = DEFAULT_LEGACY_COADMIN_PERMISSIONS
+): AdminPermissionMap {
+  if (!raw || typeof raw !== 'object') {
+    return { ...fallbackIfMissing };
+  }
+  return {
+    appearance: Boolean(raw.appearance),
+    reciters: Boolean(raw.reciters),
+    prayer: Boolean(raw.prayer),
+    releases: Boolean(raw.releases),
+    communications: Boolean(raw.communications),
+    ai: Boolean(raw.ai),
+    support: Boolean(raw.support),
+    analytics: Boolean(raw.analytics),
+  };
+}
+
+export function getPresetAdminPermissions(preset: AdminRolePreset): AdminPermissionMap {
+  const found = ADMIN_ROLE_PRESETS.find((p) => p.id === preset);
+  return found ? { ...found.permissions } : { ...DEFAULT_LEGACY_COADMIN_PERMISSIONS };
+}
+
+function normalizeRolePreset(raw: unknown): AdminRolePreset {
+  if (
+    raw === 'full_ops' ||
+    raw === 'content_editor' ||
+    raw === 'release_manager' ||
+    raw === 'support_agent' ||
+    raw === 'analyst' ||
+    raw === 'custom'
+  ) {
+    return raw;
+  }
+  return 'full_ops';
+}
+
+export interface CurrentAdminAccessState {
+  isRootAdmin: boolean;
+  isActiveAdmin: boolean;
+  suspended: boolean;
+  rolePreset: AdminRolePreset;
+  permissions: AdminPermissionMap;
+}
+
+export async function fetchCurrentAdminRole(
+  user: User | null
+): Promise<CurrentAdminAccessState> {
+  const empty: CurrentAdminAccessState = {
+    isRootAdmin: false,
+    isActiveAdmin: false,
+    suspended: false,
+    rolePreset: 'custom',
+    permissions: {
+      appearance: false,
+      reciters: false,
+      prayer: false,
+      releases: false,
+      communications: false,
+      ai: false,
+      support: false,
+      analytics: false,
+    },
+  };
+  if (!user || !user.emailVerified) return empty;
+  if ((user.email || '').trim().toLowerCase() === ROOT_ADMIN_EMAIL.toLowerCase()) {
+    return {
+      isRootAdmin: true,
+      isActiveAdmin: true,
+      suspended: false,
+      rolePreset: 'full_ops',
+      permissions: { ...FULL_ROOT_ADMIN_PERMISSIONS },
+    };
+  }
   try {
     assertValidId(user.uid);
     const snap = await getDoc(doc(db, 'admins', user.uid));
-    return snap.exists();
+    if (!snap.exists()) return empty;
+    const data = snap.data() as Record<string, unknown>;
+    const suspended = data.suspended === true;
+    const permissions = normalizeAdminPermissions(
+      (data.permissions as Record<string, unknown> | undefined) ?? null,
+      DEFAULT_LEGACY_COADMIN_PERMISSIONS
+    );
+    return {
+      isRootAdmin: false,
+      isActiveAdmin: !suspended,
+      suspended,
+      rolePreset: normalizeRolePreset(data.rolePreset),
+      permissions: suspended ? empty.permissions : permissions,
+    };
   } catch {
-    return false;
+    return empty;
   }
+}
+
+export async function checkIsAdmin(user: User | null): Promise<boolean> {
+  const access = await fetchCurrentAdminRole(user);
+  return access.isActiveAdmin;
 }
 
 function inferRegionFallback(): { country: string; countryCode: string; city: string } {
@@ -2555,14 +2878,23 @@ export async function fetchAdminRoles(): Promise<AdminRoleRecord[]> {
   try {
     const snap = await getDocs(collection(db, 'admins'));
     return snap.docs.map((d) => {
-      const data = d.data();
+      const data = d.data() as Record<string, unknown>;
       const createdAt =
         data.createdAt instanceof Timestamp ? data.createdAt.toDate().toISOString() : new Date().toISOString();
+      const updatedAt =
+        data.updatedAt instanceof Timestamp ? data.updatedAt.toDate().toISOString() : undefined;
       return {
         uid: String(data.uid || d.id),
         email: String(data.email || ''),
         addedBy: String(data.addedBy || ''),
+        rolePreset: normalizeRolePreset(data.rolePreset),
+        permissions: normalizeAdminPermissions(
+          (data.permissions as Record<string, unknown> | undefined) ?? null,
+          DEFAULT_LEGACY_COADMIN_PERMISSIONS
+        ),
+        suspended: data.suspended === true,
         createdAt,
+        updatedAt,
       };
     });
   } catch (error) {
@@ -2570,7 +2902,14 @@ export async function fetchAdminRoles(): Promise<AdminRoleRecord[]> {
   }
 }
 
-export async function addAdminRole(uid: string, email: string): Promise<void> {
+export async function addAdminRole(
+  uid: string,
+  email: string,
+  options?: {
+    rolePreset?: AdminRolePreset;
+    permissions?: AdminPermissionMap;
+  }
+): Promise<void> {
   const currentUser = await ensureFreshVerifiedAuthToken();
   const cleanUid = uid.trim();
   const cleanEmail = email.trim().toLowerCase();
@@ -2578,16 +2917,48 @@ export async function addAdminRole(uid: string, email: string): Promise<void> {
   if (!cleanEmail || !cleanEmail.includes('@') || cleanEmail.length > 160) {
     throw new Error('Invalid email address');
   }
+  const preset = normalizeRolePreset(options?.rolePreset || 'full_ops');
+  const permissions = normalizeAdminPermissions(
+    options?.permissions ?? getPresetAdminPermissions(preset)
+  );
   const path = `admins/${cleanUid}`;
   try {
     await setDoc(doc(db, 'admins', cleanUid), {
       uid: cleanUid,
       email: cleanEmail,
       addedBy: currentUser.uid,
+      rolePreset: preset,
+      permissions,
+      suspended: false,
       createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateAdminRolePermissions(
+  uid: string,
+  input: {
+    rolePreset: AdminRolePreset;
+    permissions: AdminPermissionMap;
+    suspended: boolean;
+  }
+): Promise<void> {
+  await ensureFreshVerifiedAuthToken();
+  const cleanUid = uid.trim();
+  assertValidId(cleanUid);
+  const path = `admins/${cleanUid}`;
+  try {
+    await updateDoc(doc(db, 'admins', cleanUid), {
+      rolePreset: normalizeRolePreset(input.rolePreset),
+      permissions: normalizeAdminPermissions(input.permissions),
+      suspended: Boolean(input.suspended),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
   }
 }
 

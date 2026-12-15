@@ -7,7 +7,7 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { Capacitor } from '@capacitor/core';
 import { LocalNotifications } from '@capacitor/local-notifications';
 import { AnimatePresence } from 'motion/react';
-import { Bell, Check, CheckCheck, CheckCircle2, ClipboardList, Compass, Download, ExternalLink, HeartHandshake, Loader2, MailCheck, Megaphone, Menu, Moon, RefreshCw, Rocket, Share2, ShieldCheck, Smartphone, Sparkles, Square, Sun, Volume2, X } from 'lucide-react';
+import { Bell, Check, CheckCheck, CheckCircle2, ClipboardList, Compass, Download, ExternalLink, HeartHandshake, Loader2, LogIn, MailCheck, Megaphone, Menu, Moon, RefreshCw, Rocket, Share2, ShieldCheck, Smartphone, Sparkles, Square, Sun, Volume2, X } from 'lucide-react';
 import {
   AiConfig,
   AppAppearance,
@@ -54,6 +54,7 @@ import {
   fetchMemorizationItems,
   fetchSurveyById,
   fetchUserBookmarks,
+  formatFirestoreUiError,
   getAppLogoSizeClass,
   getCurrentUserAuthMethods,
   isAppDownloadAvailable,
@@ -323,7 +324,7 @@ function NourRoot() {
   useEffect(() => {
     themeRef.current = theme;
   }, [theme]);
-  const [stage, setStage] = useState<AuthStage>(() => (auth.currentUser ? 'app' : 'splash'));
+  const [stage, setStage] = useState<AuthStage>('app');
   const [showLaunchSplash, setShowLaunchSplash] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
     if (isAdminRoutePath(window.location.pathname, window.location.hash)) return false;
@@ -467,6 +468,12 @@ function NourRoot() {
   const [verifyCooldown, setVerifyCooldown] = useState(0);
   const [resendingVerify, setResendingVerify] = useState(false);
   const [checkingVerify, setCheckingVerify] = useState(false);
+  const [authPrompt, setAuthPrompt] = useState<{
+    titleAr: string;
+    titleEn: string;
+    descAr: string;
+    descEn: string;
+  } | null>(null);
 
   const initialUid =
     typeof window !== 'undefined' ? normalizeAccountId(localStorage.getItem(ACTIVE_UID_KEY)) : 'guest';
@@ -511,15 +518,38 @@ function NourRoot() {
     setFavoriteReciterIds(readUserScoped<number[]>(profile.uid, 'fav_reciters', []));
   }, [profile.uid]);
 
+  const isSignedInAccount = Boolean(auth.currentUser && !profile.isGuest);
+
+  const requireAuthForUsage = useCallback(
+    (titleAr: string, titleEn: string, descAr: string, descEn: string): boolean => {
+      if (auth.currentUser && !profile.isGuest) {
+        return true;
+      }
+      setAuthPrompt({ titleAr, titleEn, descAr, descEn });
+      return false;
+    },
+    [profile.isGuest]
+  );
+
   const handleToggleFavoriteReciter = useCallback(
     (reciterId: number) => {
+      if (
+        !requireAuthForUsage(
+          'حفظ القراء المفضلين',
+          'Save Favorite Reciters',
+          'القراءة والتفسير متاحان بدون حساب، بينما يتطلب حفظ القراء المفضلين تسجيل الدخول.',
+          'Reading and Tafsir are available without an account. Sign in to save favorite reciters.'
+        )
+      ) {
+        return;
+      }
       setFavoriteReciterIds((prev) => {
         const next = prev.includes(reciterId) ? prev.filter((id) => id !== reciterId) : [reciterId, ...prev];
         writeUserScoped(profile.uid, 'fav_reciters', next);
         return next;
       });
     },
-    [profile.uid]
+    [profile.uid, requireAuthForUsage]
   );
 
   // Sync HTML dir, lang, and .dark class
@@ -651,12 +681,7 @@ function NourRoot() {
       return next;
     });
     setActiveTab(tab);
-    if (auth.currentUser) {
-      setStage('app');
-    } else {
-      setAuthInitialMode('signup');
-      setStage('auth');
-    }
+    setStage('app');
     if (typeof window !== 'undefined') {
       const curNorm = normalizePathname(window.location.pathname);
       if (tab !== 'profile' && curNorm !== nextPath) {
@@ -1173,13 +1198,7 @@ function NourRoot() {
     try {
       await downloadAppFromConfig(appDownloadConfig, setDownloadAppProgress);
     } catch (err) {
-      setDownloadAppError(
-        err instanceof Error
-          ? err.message
-          : lang === 'ar'
-          ? 'تعذر تحميل ملف التطبيق حالياً.'
-          : 'Unable to download the app right now.'
-      );
+      setDownloadAppError(formatFirestoreUiError(err, lang));
     } finally {
       setDownloadingApp(false);
     }
@@ -1282,10 +1301,8 @@ function NourRoot() {
       if (!user && !auth.currentUser) {
         setIsAdminUser(false);
         let hadStaleUid = false;
-        let hasOnboarded = false;
         try {
           hadStaleUid = Boolean(localStorage.getItem(ACTIVE_UID_KEY));
-          hasOnboarded = localStorage.getItem('nour_onboarded') === '1';
           if (hadStaleUid) {
             localStorage.removeItem(ACTIVE_UID_KEY);
           }
@@ -1296,13 +1313,14 @@ function NourRoot() {
           setAccountBundle(loadAccountBundleFromLocal('guest', curLang, curTheme, true));
           setLastListened(readUserScoped<LastListenedInfo | null>('guest', 'last_listened', null));
         }
-        setStage((prev) => (prev === 'app' ? (hasOnboarded ? 'auth' : 'onboarding') : prev));
+        setStage((prev) => (prev === 'splash' ? 'app' : prev));
         return;
       }
 
       const activeUser = user || auth.currentUser;
       if (!activeUser) return;
 
+      setAuthPrompt(null);
       setGoogleRedirectError(null);
       void checkIsAdmin(activeUser).then(setIsAdminUser).catch(() => setIsAdminUser(false));
       try {
@@ -1326,9 +1344,9 @@ function NourRoot() {
 
         if (activeUser.emailVerified) {
           const [remoteBms, remoteMems, remoteFavs] = await Promise.all([
-            fetchUserBookmarks(activeUser.uid),
-            fetchMemorizationItems(activeUser.uid),
-            fetchFavoriteRadios(activeUser.uid),
+            fetchUserBookmarks(activeUser.uid).catch(() => localCached.bookmarks),
+            fetchMemorizationItems(activeUser.uid).catch(() => localCached.memorization),
+            fetchFavoriteRadios(activeUser.uid).catch(() => localCached.favoriteRadios),
           ]);
           bms = remoteBms;
           mems = remoteMems;
@@ -1723,6 +1741,16 @@ function NourRoot() {
   };
 
   const handlePlayTrack = async (track: AudioTrack) => {
+    if (
+      !requireAuthForUsage(
+        'تشغيل التلاوات والإذاعات',
+        'Play Recitations & Live Radio',
+        'قراءة المصحف والتفسير متاحة بدون حساب، بينما يتطلب الاستماع للتلاوات والإذاعات تسجيل الدخول.',
+        'Reading the Quran and Tafsir is open without an account. Sign in to listen to recitations and live radio.'
+      )
+    ) {
+      return;
+    }
     const token = ++playTokenRef.current;
     if (!audioRef.current) {
       audioRef.current = new Audio();
@@ -1873,6 +1901,17 @@ function NourRoot() {
   const handleTogglePlayPause = async () => {
     const audio = audioRef.current;
     if (!audio) return;
+    if (
+      !isPlaying &&
+      !requireAuthForUsage(
+        'تشغيل التلاوات والإذاعات',
+        'Resume Audio Playback',
+        'سجّل الدخول بحسابك للاستماع إلى التلاوات الصوتية.',
+        'Sign in to play Quran audio recitations.'
+      )
+    ) {
+      return;
+    }
     const token = ++playTokenRef.current;
     if (isPlaying) {
       await safePauseAudio();
@@ -2182,6 +2221,16 @@ function NourRoot() {
   }, [stage, activeTrack, lang]);
 
   const handlePlayFromVerse = async (verse: Verse) => {
+    if (
+      !requireAuthForUsage(
+        'تشغيل تلاوة الآية',
+        'Play Verse Recitation',
+        'قراءة الآيات والتفسير متاحة مجاناً بدون حساب، بينما يتطلب تشغيل الصوت تسجيل الدخول.',
+        'Reading verses and Tafsir is open without an account. Sign in to play verse audio.'
+      )
+    ) {
+      return;
+    }
     try {
       const recInfo = await resolveActiveAyahReciter();
       const url = await fetchAyahAudioUrl(verse.verse_key, recInfo.qdcId).catch(() =>
@@ -2211,6 +2260,16 @@ function NourRoot() {
   };
 
   const handleResumeLastListened = (info: LastListenedInfo) => {
+    if (
+      !requireAuthForUsage(
+        'متابعة الاستماع',
+        'Resume Listening',
+        'سجّل الدخول بحسابك لمتابعة الاستماع للتلاوات وحفظ سجل القراءة الصوتي.',
+        'Sign in to resume audio playback and sync listening history.'
+      )
+    ) {
+      return;
+    }
     void handlePlayTrack({
       id: info.trackId,
       type: info.type,
@@ -2229,6 +2288,16 @@ function NourRoot() {
   };
 
   const handlePlaySurahFromMushaf = async (surahId: number) => {
+    if (
+      !requireAuthForUsage(
+        'الاستماع للسورة كاملة',
+        'Listen to Full Surah',
+        'قراءة المصحف والتفسير متاحة بدون حساب، بينما يتطلب الاستماع الصوتي تسجيل الدخول.',
+        'Reading the Quran is open without an account. Sign in to listen to full Surah audio.'
+      )
+    ) {
+      return;
+    }
     try {
       const reciters = await fetchReciters(lang);
       const rec = reciters.find((r) => r.id === profile.defaultReciterId) || reciters[0];
@@ -2252,6 +2321,16 @@ function NourRoot() {
   };
 
   const handleDownloadSurahFromMushaf = async (surahId: number): Promise<string | null> => {
+    if (
+      !requireAuthForUsage(
+        'تنزيل السور للاستماع',
+        'Download Surah Audio',
+        'سجّل الدخول بحسابك لتنزيل السور بصيغة MP3 وحفظها على جهازك.',
+        'Sign in to download Surah audio files to your device.'
+      )
+    ) {
+      return null;
+    }
     try {
       const reciters = await fetchReciters(lang);
       const rec = reciters.find((r) => r.id === profile.defaultReciterId) || reciters[0];
@@ -2349,6 +2428,16 @@ function NourRoot() {
   };
 
   const handleSaveBookmark = (verse: Verse, highlightColor: HighlightColor, note: string) => {
+    if (
+      !requireAuthForUsage(
+        'حفظ العلامات والملاحظات',
+        'Save Bookmarks & Notes',
+        'القراءة والتفسير متاحان بدون حساب، بينما يتطلب حفظ العلامات والملاحظات على الآيات تسجيل الدخول.',
+        'Reading is open without an account. Sign in to save verse highlights, bookmarks, and notes.'
+      )
+    ) {
+      return;
+    }
     const surahNumber = Number(verse.verse_key.split(':')[0]);
     const nowIso = new Date().toISOString();
     const bm: VerseBookmark = {
@@ -2373,6 +2462,16 @@ function NourRoot() {
   };
 
   const handleRemoveBookmark = (verseKey: string) => {
+    if (
+      !requireAuthForUsage(
+        'تعديل العلامات المحفوظة',
+        'Manage Bookmarks',
+        'سجّل الدخول بحسابك لإدارة العلامات المرجعية وملاحظاتك.',
+        'Sign in to manage your saved bookmarks and notes.'
+      )
+    ) {
+      return;
+    }
     setAccountBundle((prev) => ({
       ...prev,
       bookmarks: prev.bookmarks.filter((b) => b.verseKey !== verseKey),
@@ -2383,6 +2482,16 @@ function NourRoot() {
   };
 
   const handleUpdateKhatma = (targetDays: number, logPages = 0) => {
+    if (
+      !requireAuthForUsage(
+        'متابعة خطة الختمة',
+        'Track Your Khatma',
+        'سجّل الدخول بحسابك لضبط خطة الختمة وحفظ صفحات وردك اليومي سحابياً.',
+        'Sign in to set up your Khatma goal and save daily reading progress.'
+      )
+    ) {
+      return;
+    }
     setAccountBundle((prev) => {
       const nextPage = Math.max(1, Math.min(604, prev.profile.khatmaCurrentPage + logPages));
       const next: UserProfile = {
@@ -2413,6 +2522,16 @@ function NourRoot() {
   };
 
   const handleSelectDefaultReciter = (reciterId: number) => {
+    if (
+      !requireAuthForUsage(
+        'تحديد القارئ الافتراضي',
+        'Select Default Reciter',
+        'سجّل الدخول بحسابك لحفظ قارئك المفضل واستخدامه في التلاوات.',
+        'Sign in to save your preferred default reciter.'
+      )
+    ) {
+      return;
+    }
     setAccountBundle((prev) => ({
       ...prev,
       profile: { ...prev.profile, defaultReciterId: reciterId },
@@ -2431,6 +2550,16 @@ function NourRoot() {
   };
 
   const handleAddMemorization = (surahNumber: number, startAyah: number, endAyah: number) => {
+    if (
+      !requireAuthForUsage(
+        'خطة الحفظ والمراجعة',
+        'Memorization Tracker',
+        'سجّل الدخول بحسابك لإضافة أوراد الحفظ وجدول المراجعة الذكية.',
+        'Sign in to create and track your Quran memorization plan.'
+      )
+    ) {
+      return;
+    }
     const now = new Date().toISOString();
     const item: MemorizationItem = {
       id: `mem_${surahNumber}_${startAyah}_${endAyah}`,
@@ -2455,6 +2584,16 @@ function NourRoot() {
   };
 
   const handleReviewMemorization = (item: MemorizationItem, rating: 'hard' | 'good' | 'easy') => {
+    if (
+      !requireAuthForUsage(
+        'تسجيل مراجعة الحفظ',
+        'Review Memorization',
+        'سجّل الدخول بحسابك لتحديث جدول مراجعة الحفظ الخاص بك.',
+        'Sign in to record your memorization reviews.'
+      )
+    ) {
+      return;
+    }
     const quality = rating === 'easy' ? 5 : rating === 'good' ? 4 : 2;
     const nextReps = quality < 3 ? 0 : item.repetitions + 1;
     const nextInterval =
@@ -2480,6 +2619,16 @@ function NourRoot() {
   };
 
   const handleToggleFavoriteRadio = (radio: RadioStation) => {
+    if (
+      !requireAuthForUsage(
+        'حفظ الإذاعات المفضلة',
+        'Save Favorite Radios',
+        'سجّل الدخول بحسابك لحفظ محطات إذاعة القرآن المفضلة لديك.',
+        'Sign in to save favorite Quran radio stations.'
+      )
+    ) {
+      return;
+    }
     const exists = favoriteRadios.some((f) => f.radioId === radio.id);
     if (exists) {
       setAccountBundle((prev) => ({
@@ -2534,9 +2683,9 @@ function NourRoot() {
         };
         const loaded = await loadOrCreateUserProfile(refreshed, defaultsWithLocalProgress);
         const [bms, mems, favs] = await Promise.all([
-          fetchUserBookmarks(refreshed.uid),
-          fetchMemorizationItems(refreshed.uid),
-          fetchFavoriteRadios(refreshed.uid),
+          fetchUserBookmarks(refreshed.uid).catch(() => []),
+          fetchMemorizationItems(refreshed.uid).catch(() => []),
+          fetchFavoriteRadios(refreshed.uid).catch(() => []),
         ]);
         setAccountBundle({
           profile: loaded,
@@ -2787,9 +2936,9 @@ function NourRoot() {
         weeklyPages: profile.weeklyPages,
       });
       const [remoteBms, remoteMems, remoteFavs] = await Promise.all([
-        fetchUserBookmarks(profile.uid),
-        fetchMemorizationItems(profile.uid),
-        fetchFavoriteRadios(profile.uid),
+        fetchUserBookmarks(profile.uid).catch(() => bookmarks),
+        fetchMemorizationItems(profile.uid).catch(() => memorization),
+        fetchFavoriteRadios(profile.uid).catch(() => favoriteRadios),
       ]);
       setAccountBundle((prev) => ({
         ...prev,
@@ -3023,14 +3172,10 @@ function NourRoot() {
           navIcons={navIcons}
           customIcons={customIcons}
           onFinish={() => setShowLaunchSplash(false)}
-          onEnterMushaf={
-            auth.currentUser
-              ? () => {
-                  setShowLaunchSplash(false);
-                  navigateToTab('quran', '/quran');
-                }
-              : undefined
-          }
+          onEnterMushaf={() => {
+            setShowLaunchSplash(false);
+            navigateToTab('quran', '/quran');
+          }}
         />
       )}
     </AnimatePresence>
@@ -3051,7 +3196,7 @@ function NourRoot() {
                   window.history.replaceState(null, '', '/');
                   applyRouteDocumentMeta('/', false, false);
                 }
-                setStage('auth');
+                setStage('app');
               }}
             />
           </Suspense>
@@ -3060,7 +3205,7 @@ function NourRoot() {
     );
   }
 
-  if (stage !== 'app' || !auth.currentUser) {
+  if (stage !== 'app') {
     return (
       <div className="relative min-h-screen bg-[#f7f3ea] dark:bg-[#0b1411] geometric-pattern">
         {launchSplashOverlay}
@@ -3069,7 +3214,7 @@ function NourRoot() {
         <div className="relative z-10">
           <Suspense fallback={routeSpinner}>
             <AuthFlow
-              stage={stage === 'app' ? 'auth' : stage}
+              stage={stage}
               lang={lang}
               theme={theme}
               logoScale={appearance.appLogoScale}
@@ -3081,6 +3226,14 @@ function NourRoot() {
               onToggleLang={toggleLanguage}
               onToggleTheme={toggleTheme}
               onChangeStage={setStage}
+              onContinueReadingWithoutAccount={() => {
+                try {
+                  localStorage.setItem('nour_onboarded', '1');
+                } catch {
+                  // ignore storage restrictions
+                }
+                navigateToTab('quran', '/quran');
+              }}
               onOpenPasswordResetPage={(prefillEmail) => {
                 setPendingAuthAction({ kind: 'resetPassword', email: prefillEmail });
               }}
@@ -3239,6 +3392,19 @@ function NourRoot() {
         </div>
 
         <div className="space-y-2.5">
+          {!isSignedInAccount && (
+            <button
+              type="button"
+              onClick={() => {
+                setAuthInitialMode('login');
+                setStage('auth');
+              }}
+              className="w-full min-h-[44px] px-3.5 rounded-full bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29] text-xs font-bold flex items-center justify-center gap-2 hover:opacity-95 shadow-sm transition-all"
+            >
+              <LogIn className="w-4 h-4 shrink-0" />
+              <span>{lang === 'ar' ? 'تسجيل الدخول / إنشاء حساب' : 'Sign In / Create Account'}</span>
+            </button>
+          )}
           {!Capacitor.isNativePlatform() && isAppDownloadAvailable(appDownloadConfig) && (
             <button
               type="button"
@@ -3366,18 +3532,32 @@ function NourRoot() {
               </span>
             )}
           </button>
-          <button
-            type="button"
-            onClick={() => navigateToTab('profile')}
-            aria-label={copy.navProfile}
-            className={`w-10 h-10 rounded-full border text-xs font-bold shadow-sm flex items-center justify-center transition-colors ${
-              activeTab === 'profile'
-                ? 'border-[#6C1530] bg-[#6C1530] text-white dark:bg-[#FFB2BF] dark:text-[#620C29] dark:border-[#FFB2BF]'
-                : 'border-white/90 dark:border-white/12 bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29]'
-            }`}
-          >
-            {(profile.displayName || 'ن').trim().charAt(0)}
-          </button>
+          {!isSignedInAccount ? (
+            <button
+              type="button"
+              onClick={() => {
+                setAuthInitialMode('login');
+                setStage('auth');
+              }}
+              className="min-h-[38px] px-3 rounded-full bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29] text-[11px] font-bold shadow-sm inline-flex items-center gap-1.5 hover:opacity-95 transition-opacity shrink-0"
+            >
+              <LogIn className="w-3.5 h-3.5 shrink-0" />
+              <span>{lang === 'ar' ? 'دخول' : 'Sign in'}</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => navigateToTab('profile')}
+              aria-label={copy.navProfile}
+              className={`w-10 h-10 rounded-full border text-xs font-bold shadow-sm flex items-center justify-center transition-colors ${
+                activeTab === 'profile'
+                  ? 'border-[#6C1530] bg-[#6C1530] text-white dark:bg-[#FFB2BF] dark:text-[#620C29] dark:border-[#FFB2BF]'
+                  : 'border-white/90 dark:border-white/12 bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29]'
+              }`}
+            >
+              {(profile.displayName || 'ن').trim().charAt(0)}
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setMoreDrawerOpen(true)}
@@ -4263,6 +4443,7 @@ function NourRoot() {
                     onPlayFromVerse={handlePlayFromVerse}
                     onPlaySurahFromMushaf={handlePlaySurahFromMushaf}
                     onDownloadSurahFromMushaf={handleDownloadSurahFromMushaf}
+                    onRequireAuthForUsage={requireAuthForUsage}
                   />
                 </div>
               )}
@@ -4300,6 +4481,7 @@ function NourRoot() {
                     onRetryAudio={() => activeTrack && void handlePlayTrack(activeTrack)}
                     onClearInitialReciter={() => setOpenReciterId(null)}
                     onClearInitialSubTab={() => setListenSubTab(null)}
+                    onRequireAuthForUsage={requireAuthForUsage}
                   />
                 </div>
               )}
@@ -4339,6 +4521,7 @@ function NourRoot() {
                       setOpenReciterId(recId);
                       navigateToTab('listen', '/recitations');
                     }}
+                    onRequireAuthForUsage={requireAuthForUsage}
                   />
                 </div>
               )}
@@ -4960,6 +5143,89 @@ function NourRoot() {
                   );
                 })
               )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {authPrompt && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="nour-auth-usage-gate-title"
+          className="fixed inset-0 z-[85] bg-black/50 dark:bg-black/70 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4"
+          onClick={() => setAuthPrompt(null)}
+        >
+          <div
+            className="w-full max-w-md rounded-t-[2rem] sm:rounded-3xl crystal-card border-t sm:border border-white/95 dark:border-white/12 p-6 pb-8 sm:pb-6 space-y-5 shadow-[0_24px_60px_-14px_rgba(108,21,48,0.28)]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="w-12 h-1.5 rounded-full bg-[#DBC0C3]/75 dark:bg-white/20 mx-auto sm:hidden" />
+
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <span className="w-11 h-11 rounded-2xl bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29] flex items-center justify-center shrink-0 shadow-sm">
+                  <ShieldCheck className="w-5 h-5" />
+                </span>
+                <div className="min-w-0">
+                  <h2
+                    id="nour-auth-usage-gate-title"
+                    className="text-base sm:text-lg font-bold text-[#6C1530] dark:text-[#FFB2BF]"
+                  >
+                    {lang === 'ar' ? authPrompt.titleAr : authPrompt.titleEn}
+                  </h2>
+                  <p className="text-[11px] font-semibold text-[#276866] dark:text-[#93D2CF]">
+                    {lang === 'ar' ? 'القراءة متاحة بدون حساب' : 'Free reading without an account'}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAuthPrompt(null)}
+                aria-label={lang === 'ar' ? 'إغلاق' : 'Close'}
+                className="w-9 h-9 rounded-full bg-[#F7F2F3] dark:bg-white/10 border border-[#DBC0C3]/40 dark:border-white/10 flex items-center justify-center shrink-0 hover:bg-[#F8DCDF]/60"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <p className="text-xs sm:text-sm text-[#554245] dark:text-[#DBC0C3] leading-relaxed">
+              {lang === 'ar' ? authPrompt.descAr : authPrompt.descEn}
+            </p>
+
+            <div className="flex flex-col gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthPrompt(null);
+                  setAuthInitialMode('login');
+                  setStage('auth');
+                }}
+                className="w-full min-h-[46px] px-5 rounded-full bg-[#6C1530] dark:bg-[#FFB2BF] text-white dark:text-[#620C29] text-sm font-bold flex items-center justify-center gap-2 shadow-[0_12px_28px_-6px_rgba(108,21,48,0.35)] hover:opacity-95 transition-opacity"
+              >
+                <LogIn className="w-4 h-4 shrink-0" />
+                <span>{lang === 'ar' ? 'تسجيل الدخول / حساب Google' : 'Sign In / Google Account'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthPrompt(null);
+                  setAuthInitialMode('signup');
+                  setStage('auth');
+                }}
+                className="w-full min-h-[44px] px-5 rounded-full bg-[#276866] dark:bg-[#93D2CF] text-white dark:text-[#003736] text-xs sm:text-sm font-bold flex items-center justify-center gap-2 hover:brightness-105 transition-all"
+              >
+                <span>{lang === 'ar' ? 'إنشاء حساب جديد مجاناً' : 'Create Free Account'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setAuthPrompt(null)}
+                className="w-full min-h-[40px] px-4 rounded-full border border-[#DBC0C3]/55 dark:border-white/15 text-xs font-semibold text-[#554245] dark:text-[#DBC0C3] hover:bg-[#F7F2F3] dark:hover:bg-white/8 transition-colors"
+              >
+                {lang === 'ar' ? 'متابعة القراءة فقط بدون حساب' : 'Continue Reading Only'}
+              </button>
             </div>
           </div>
         </div>

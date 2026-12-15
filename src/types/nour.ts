@@ -249,11 +249,35 @@ export interface VisitRecord {
   createdAt: string;
 }
 
+export type AdminPermissionScope =
+  | 'appearance'
+  | 'reciters'
+  | 'prayer'
+  | 'releases'
+  | 'communications'
+  | 'ai'
+  | 'support'
+  | 'analytics';
+
+export type AdminPermissionMap = Record<AdminPermissionScope, boolean>;
+
+export type AdminRolePreset =
+  | 'full_ops'
+  | 'content_editor'
+  | 'release_manager'
+  | 'support_agent'
+  | 'analyst'
+  | 'custom';
+
 export interface AdminRoleRecord {
   uid: string;
   email: string;
   addedBy: string;
+  rolePreset?: AdminRolePreset;
+  permissions?: AdminPermissionMap;
+  suspended?: boolean;
   createdAt: string;
+  updatedAt?: string;
 }
 
 export interface RegisteredUserSummary {

@@ -10,6 +10,7 @@ import {
 import {
   createSurveyAdmin,
   deleteSurveyAdmin,
+  formatFirestoreUiError,
   subscribeToAllSurveysAdmin,
   subscribeToSurveyResponsesAdmin,
   updateSurveyAdmin,
@@ -174,7 +175,7 @@ export const AdminSurveysPanel: React.FC<AdminSurveysPanelProps> = ({ lang, onPr
     } catch (err) {
       setNotice({
         type: 'err',
-        text: err instanceof Error ? err.message : 'Failed to generate survey with AI',
+        text: formatFirestoreUiError(err, lang),
       });
     } finally {
       setAiGenerating(false);
@@ -257,7 +258,7 @@ export const AdminSurveysPanel: React.FC<AdminSurveysPanelProps> = ({ lang, onPr
     } catch (err) {
       setNotice({
         type: 'err',
-        text: err instanceof Error ? err.message : 'Failed to save survey',
+        text: formatFirestoreUiError(err, lang),
       });
     } finally {
       setSaving(false);
@@ -313,7 +314,7 @@ export const AdminSurveysPanel: React.FC<AdminSurveysPanelProps> = ({ lang, onPr
     } catch (err) {
       setNotice({
         type: 'err',
-        text: err instanceof Error ? err.message : 'Failed to update survey',
+        text: formatFirestoreUiError(err, lang),
       });
     }
   };
@@ -332,7 +333,7 @@ export const AdminSurveysPanel: React.FC<AdminSurveysPanelProps> = ({ lang, onPr
     } catch (err) {
       setNotice({
         type: 'err',
-        text: err instanceof Error ? err.message : 'Failed to delete survey',
+        text: formatFirestoreUiError(err, lang),
       });
     }
   };

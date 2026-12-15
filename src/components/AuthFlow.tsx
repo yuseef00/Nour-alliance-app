@@ -41,6 +41,7 @@ interface AuthFlowProps {
   onChangeStage: (stage: AuthStage) => void;
   onOpenPrivacyPolicy?: () => void;
   onOpenPasswordResetPage?: (prefillEmail: string) => void;
+  onContinueReadingWithoutAccount?: () => void;
   logoScale?: AppLogoScale;
   navIcons?: NavIconsConfig;
   customIcons?: CustomIconRecord[];
@@ -58,6 +59,7 @@ export const AuthFlow: React.FC<AuthFlowProps> = ({
   onChangeStage,
   onOpenPrivacyPolicy,
   onOpenPasswordResetPage,
+  onContinueReadingWithoutAccount,
   logoScale,
   navIcons,
   customIcons,
@@ -426,6 +428,22 @@ export const AuthFlow: React.FC<AuthFlowProps> = ({
                 <span>{slideIdx < slides.length - 1 ? copy.next : copy.startNow}</span>
                 {isAr ? <ArrowLeft className="w-4 h-4" /> : <ArrowRight className="w-4 h-4" />}
               </button>
+              {onContinueReadingWithoutAccount && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    try {
+                      localStorage.setItem('nour_onboarded', '1');
+                    } catch {
+                      // ignore storage errors
+                    }
+                    onContinueReadingWithoutAccount();
+                  }}
+                  className="w-full min-h-[44px] px-5 rounded-full bg-[#F7F2F3] dark:bg-[#1C1B1C] border border-[#DBC0C3]/65 dark:border-white/15 text-[#276866] dark:text-[#93D2CF] font-semibold text-xs sm:text-sm hover:bg-[#AEEEEB]/30 dark:hover:bg-[#00504E]/35 transition-colors"
+                >
+                  {isAr ? 'قراءة القرآن بدون حساب (المصحف والتفسير)' : 'Read Quran Without an Account'}
+                </button>
+              )}
             </div>
           </div>
         ) : (
@@ -845,6 +863,16 @@ export const AuthFlow: React.FC<AuthFlowProps> = ({
                         : copy.continueWithGoogle}
                     </span>
                   </button>
+
+                  {onContinueReadingWithoutAccount && (
+                    <button
+                      type="button"
+                      onClick={onContinueReadingWithoutAccount}
+                      className="w-full min-h-[44px] py-2.5 px-5 rounded-full bg-[#AEEEEB]/30 dark:bg-[#00504E]/35 border border-[#276866]/25 dark:border-[#93D2CF]/25 text-[#276866] dark:text-[#93D2CF] text-xs sm:text-sm font-semibold hover:bg-[#AEEEEB]/45 dark:hover:bg-[#00504E]/50 transition-colors"
+                    >
+                      {isAr ? 'قراءة القرآن بدون حساب (المصحف والتفسير فقط)' : 'Read Quran Without an Account (Reading Only)'}
+                    </button>
+                  )}
                 </div>
               )}
             </div>

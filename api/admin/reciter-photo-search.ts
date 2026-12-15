@@ -127,7 +127,7 @@ export default async function handler(req: ReqLike, res: ServerResponse): Promis
       ? req.headers.authorization[0]
       : req.headers.authorization;
     const firebaseCfg = loadFirebaseConfig();
-    const authResult = await verifyAdminCallerFromBearer(rawAuth, firebaseCfg);
+    const authResult = await verifyAdminCallerFromBearer(rawAuth, firebaseCfg, 'reciters');
     if (!authResult.caller) {
       sendJson(res, authResult.status, { error: authResult.error || 'Unauthorized' });
       return;

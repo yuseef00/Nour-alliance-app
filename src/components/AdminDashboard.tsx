@@ -2,6 +2,9 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { User } from 'firebase/auth';
 import {
   AdminCopilotAdvice,
+  AdminPermissionMap,
+  AdminPermissionScope,
+  AdminRolePreset,
   AdminRoleRecord,
   AiConfig,
   AppAppearance,
@@ -34,17 +37,19 @@ import {
 } from '../types/nour';
 import {
   addAdminRole,
+  ADMIN_PERMISSION_SCOPES,
+  ADMIN_ROLE_PRESETS,
   AI_FONT_FAMILY_OPTIONS,
   AI_FONT_SCALE_OPTIONS,
   APP_LOGO_SCALE_OPTIONS,
   auth,
   BUILTIN_APP_ICON_KEYS,
-  checkIsAdmin,
   createAppNotificationAdmin,
   DEFAULT_AI_CONFIG,
   DEFAULT_APP_APPEARANCE,
   DEFAULT_APP_DOWNLOAD_CONFIG,
   DEFAULT_APP_UPDATE_CONFIG,
+  DEFAULT_LEGACY_COADMIN_PERMISSIONS,
   DEFAULT_NAV_ICONS,
   DEFAULT_OFFICIAL_PLATFORMS_CONFIG,
   DEFAULT_PRAYER_REMOTE_CONFIG,
@@ -53,9 +58,12 @@ import {
   deleteAppNotificationAdmin,
   deleteAppRelease,
   deleteCustomIcon,
+  fetchCurrentAdminRole,
+  FULL_ROOT_ADMIN_PERMISSIONS,
   getAiFontClass,
   getAiTextSizeClass,
   getAppLogoSizeClass,
+  getPresetAdminPermissions,
   ICON_HIDDEN_VALUE,
   isAppDownloadAvailable,
   normalizeAppLogoScale,
@@ -68,6 +76,7 @@ import {
   subscribeToAppReleases,
   subscribeToCustomIcons,
   subscribeToNavIcons,
+  updateAdminRolePermissions,
   updateAiConfig,
   updateAppNotificationAdmin,
   updateAppReleaseStatus,
@@ -190,6 +199,25 @@ export type AdminTab =
   | 'admins';
 type TimeframeFilter = 'today' | '7d' | 'all';
 type DeviceFilter = 'all' | 'mobile' | 'tablet' | 'desktop';
+
+const ADMIN_TAB_REQUIRED_SCOPE: Record<AdminTab, AdminPermissionScope | 'root'> = {
+  analytics: 'analytics',
+  copilot: 'ai',
+  notifications: 'communications',
+  aiAssistant: 'ai',
+  prayerSync: 'prayer',
+  surveys: 'communications',
+  updates: 'releases',
+  appDownload: 'releases',
+  officialPlatforms: 'appearance',
+  users: 'root',
+  reciters: 'reciters',
+  appearance: 'appearance',
+  navIcons: 'appearance',
+  stationery: 'appearance',
+  support: 'support',
+  admins: 'root',
+};
 
 const PRESET_BACKGROUNDS = [
   {
@@ -443,10 +471,31 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [usersSearch, setUsersSearch] = useState('');
   const [loadingUsers, setLoadingUsers] = useState(false);
 
-  // Co-Admins Management State
+  // Co-Admins Management State & Separated Scopes
   const [adminRoles, setAdminRoles] = useState<AdminRoleRecord[]>([]);
+  const [adminPermissions, setAdminPermissions] = useState<AdminPermissionMap>({
+    appearance: false,
+    reciters: false,
+    prayer: false,
+    releases: false,
+    communications: false,
+    ai: false,
+    support: false,
+    analytics: false,
+  });
   const [newAdminUid, setNewAdminUid] = useState('');
   const [newAdminEmail, setNewAdminEmail] = useState('');
+  const [newAdminPreset, setNewAdminPreset] = useState<AdminRolePreset>('full_ops');
+  const [newAdminPerms, setNewAdminPerms] = useState<AdminPermissionMap>(() => ({
+    ...DEFAULT_LEGACY_COADMIN_PERMISSIONS,
+  }));
+  const [editingAdminUid, setEditingAdminUid] = useState<string | null>(null);
+  const [editingAdminPreset, setEditingAdminPreset] = useState<AdminRolePreset>('custom');
+  const [editingAdminPerms, setEditingAdminPerms] = useState<AdminPermissionMap>(() => ({
+    ...DEFAULT_LEGACY_COADMIN_PERMISSIONS,
+  }));
+  const [editingAdminSuspended, setEditingAdminSuspended] = useState(false);
+  const [savingAdminEdit, setSavingAdminEdit] = useState(false);
   const [adminActionNotice, setAdminActionNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [savingAdminRole, setSavingAdminRole] = useState(false);
 
@@ -711,8 +760,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   const formatCandidateSourceLabel = (source: ReciterCandidateSource | undefined, uiLang: string) => {
     switch (source) {
-      case 'claude':
-        return uiLang === 'ar' ? 'كلود ويب' : 'Claude';
       case 'cloudflare':
         return 'Cloudflare AI';
       case 'google':
@@ -755,6 +802,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       (user.email || '').trim().toLowerCase() === ROOT_ADMIN_EMAIL.toLowerCase()
   );
 
+  const canAccessTab = useCallback(
+    (tabId: AdminTab): boolean => {
+      if (isRootAdmin) return true;
+      const req = ADMIN_TAB_REQUIRED_SCOPE[tabId];
+      if (req === 'root') return false;
+      return Boolean(adminPermissions[req]);
+    },
+    [isRootAdmin, adminPermissions]
+  );
+
   useEffect(() => {
     setDraftAppearance(currentAppearance);
     setCustomUrlInput(
@@ -792,12 +849,38 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     const unsub = subscribeToAuth(async (u) => {
       setUser(u);
       setCheckingAuth(true);
-      const allowed = await checkIsAdmin(u);
-      setIsAdmin(allowed);
+      const access = await fetchCurrentAdminRole(u);
+      setIsAdmin(access.isActiveAdmin);
+      setAdminPermissions(access.isRootAdmin ? { ...FULL_ROOT_ADMIN_PERMISSIONS } : access.permissions);
       setCheckingAuth(false);
     });
     return unsub;
   }, []);
+
+  useEffect(() => {
+    if (!isAdmin) return;
+    if (canAccessTab(activeTab)) return;
+    const allOrderedTabs: AdminTab[] = [
+      'analytics',
+      'notifications',
+      'surveys',
+      'updates',
+      'appDownload',
+      'prayerSync',
+      'support',
+      'aiAssistant',
+      'copilot',
+      'reciters',
+      'appearance',
+      'navIcons',
+      'officialPlatforms',
+      'stationery',
+    ];
+    const firstAllowed = allOrderedTabs.find((tab) => canAccessTab(tab));
+    if (firstAllowed) {
+      setActiveTab(firstAllowed);
+    }
+  }, [isAdmin, activeTab, canAccessTab]);
 
   useEffect(() => {
     if (!isAdmin) return;
@@ -813,17 +896,23 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   }, [isAdmin, customPortraits]);
 
   useEffect(() => {
-    if (!isAdmin) return;
+    if (!isAdmin || (!isRootAdmin && !adminPermissions.releases)) {
+      setAppReleases([]);
+      return;
+    }
     return subscribeToAppReleases(setAppReleases);
-  }, [isAdmin]);
+  }, [isAdmin, isRootAdmin, adminPermissions.releases]);
 
   useEffect(() => {
-    if (!isAdmin) return;
+    if (!isAdmin || (!isRootAdmin && !adminPermissions.communications)) {
+      setAppNotifications([]);
+      return;
+    }
     return subscribeToAllAppNotificationsAdmin(setAppNotifications);
-  }, [isAdmin]);
+  }, [isAdmin, isRootAdmin, adminPermissions.communications]);
 
   useEffect(() => {
-    if (!isAdmin || !isRootAdmin) {
+    if (!isAdmin || (!isRootAdmin && !adminPermissions.support)) {
       setSupportTickets([]);
       return;
     }
@@ -834,20 +923,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         return list[0]?.id || null;
       });
     });
-  }, [isAdmin, isRootAdmin]);
+  }, [isAdmin, isRootAdmin, adminPermissions.support]);
 
   useEffect(() => {
-    if (!isAdmin || !isRootAdmin || !selectedTicketId) {
+    if (!isAdmin || (!isRootAdmin && !adminPermissions.support) || !selectedTicketId) {
       setTicketMessages([]);
       return;
     }
     return subscribeToTicketMessages(selectedTicketId, (msgs) => {
       setTicketMessages(msgs);
     });
-  }, [isAdmin, isRootAdmin, selectedTicketId]);
+  }, [isAdmin, isRootAdmin, adminPermissions.support, selectedTicketId]);
 
   const loadAnalytics = useCallback(async () => {
-    if (!isAdmin) return;
+    if (!isAdmin || (!isRootAdmin && !adminPermissions.analytics)) return;
     setLoadingStats(true);
     setStatsError(null);
     try {
@@ -859,7 +948,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     } finally {
       setLoadingStats(false);
     }
-  }, [isAdmin]);
+  }, [isAdmin, isRootAdmin, adminPermissions.analytics]);
 
   const loadUsersAndAdmins = useCallback(async () => {
     if (!isAdmin || !isRootAdmin) return;
@@ -877,7 +966,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   }, [isAdmin, isRootAdmin]);
 
   const loadRecitersDirectory = useCallback(async () => {
-    if (!isAdmin) return;
+    if (!isAdmin || (!isRootAdmin && !adminPermissions.reciters)) return;
     setLoadingReciters(true);
     try {
       const list = await fetchReciters(lang);
@@ -887,7 +976,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     } finally {
       setLoadingReciters(false);
     }
-  }, [isAdmin, lang]);
+  }, [isAdmin, isRootAdmin, adminPermissions.reciters, lang]);
 
   useEffect(() => {
     if (isAdmin) {
@@ -1907,13 +1996,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     setAdminActionNotice(null);
     setSavingAdminRole(true);
     try {
-      await addAdminRole(newAdminUid, newAdminEmail);
+      await addAdminRole(newAdminUid, newAdminEmail, {
+        rolePreset: newAdminPreset,
+        permissions: newAdminPerms,
+      });
       setNewAdminUid('');
       setNewAdminEmail('');
+      setNewAdminPreset('full_ops');
+      setNewAdminPerms({ ...DEFAULT_LEGACY_COADMIN_PERMISSIONS });
       await loadUsersAndAdmins();
       setAdminActionNotice({
         type: 'ok',
-        text: lang === 'ar' ? 'تمت إضافة المشرف المساعد بنجاح.' : 'Co-admin added successfully.',
+        text: lang === 'ar' ? 'تمت إضافة المشرف المساعد بصلاحياته المخصصة.' : 'Co-admin added with scoped permissions.',
       });
     } catch (err) {
       setAdminActionNotice({
@@ -1925,11 +2019,91 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }
   };
 
+  const handleStartEditAdmin = (role: AdminRoleRecord) => {
+    setEditingAdminUid(role.uid);
+    setEditingAdminPreset(role.rolePreset || 'custom');
+    setEditingAdminPerms(
+      role.permissions ? { ...role.permissions } : { ...DEFAULT_LEGACY_COADMIN_PERMISSIONS }
+    );
+    setEditingAdminSuspended(Boolean(role.suspended));
+    setAdminActionNotice(null);
+  };
+
+  const handleSaveAdminEdit = async (uid: string) => {
+    setSavingAdminEdit(true);
+    setAdminActionNotice(null);
+    try {
+      await updateAdminRolePermissions(uid, {
+        rolePreset: editingAdminPreset,
+        permissions: editingAdminPerms,
+        suspended: editingAdminSuspended,
+      });
+      setAdminRoles((prev) =>
+        prev.map((r) =>
+          r.uid === uid
+            ? {
+                ...r,
+                rolePreset: editingAdminPreset,
+                permissions: { ...editingAdminPerms },
+                suspended: editingAdminSuspended,
+                updatedAt: new Date().toISOString(),
+              }
+            : r
+        )
+      );
+      setEditingAdminUid(null);
+      setAdminActionNotice({
+        type: 'ok',
+        text: lang === 'ar' ? 'تم تحديث صلاحيات المشرف وحفظها في القاعدة.' : 'Admin permissions updated.',
+      });
+    } catch (err) {
+      setAdminActionNotice({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Failed to update admin permissions',
+      });
+    } finally {
+      setSavingAdminEdit(false);
+    }
+  };
+
+  const handleToggleAdminSuspend = async (role: AdminRoleRecord) => {
+    setAdminActionNotice(null);
+    const nextSuspended = !role.suspended;
+    const perms = role.permissions ? { ...role.permissions } : { ...DEFAULT_LEGACY_COADMIN_PERMISSIONS };
+    const preset = role.rolePreset || 'full_ops';
+    try {
+      await updateAdminRolePermissions(role.uid, {
+        rolePreset: preset,
+        permissions: perms,
+        suspended: nextSuspended,
+      });
+      setAdminRoles((prev) =>
+        prev.map((r) => (r.uid === role.uid ? { ...r, suspended: nextSuspended } : r))
+      );
+      setAdminActionNotice({
+        type: 'ok',
+        text: nextSuspended
+          ? lang === 'ar'
+            ? 'تم تعليق صلاحية المشرف المساعد مؤقتاً.'
+            : 'Co-admin suspended.'
+          : lang === 'ar'
+          ? 'تم تفعيل حساب المشرف المساعد.'
+          : 'Co-admin reactivated.',
+      });
+    } catch (err) {
+      setAdminActionNotice({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Failed to toggle suspension',
+      });
+    }
+  };
+
   const handleRemoveAdmin = async (uid: string) => {
     setAdminActionNotice(null);
     try {
       await removeAdminRole(uid);
       setAdminRoles((prev) => prev.filter((a) => a.uid !== uid));
+      if (editingAdminUid === uid) setEditingAdminUid(null);
       setAdminActionNotice({
         type: 'ok',
         text: lang === 'ar' ? 'تمت إزالة صلاحية المشرف.' : 'Admin role removed.',
@@ -2086,8 +2260,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         },
         onBackendStatus: (status) => {
           const aiReady = Boolean(
-            status.aiWebSearchConfigured ??
-              (status.claudeConfigured || status.cloudflareConfigured)
+            status.aiWebSearchConfigured ?? status.cloudflareConfigured
           );
           if (!aiReady) {
             setGoogleSearchWarning(
@@ -2096,8 +2269,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   ? 'تم استهلاك حصة البحث الذكي مؤقتاً؛ يعمل البحث الآن مباشرة عبر دليل قراء القرآن (السبيل) وويكيبيديا وويكي بيانات.'
                   : 'AI search quota temporarily reached; searching directly via Assabile Quran Directory, Wikipedia & Wikidata.'
                 : lang === 'ar'
-                ? 'يعمل البحث الآن مباشرة عبر دليل قراء القرآن (السبيل) وويكيبيديا وويكي بيانات. ولتفعيل التوسع الذكي عبر Cloudflare Workers AI أضف CLOUDFLARE_ACCOUNT_ID و CLOUDFLARE_API_TOKEN في Settings > Secrets (أو ANTHROPIC_API_KEY لـ Claude).'
-                : 'Searching directly via Assabile Quran Directory, Wikipedia & Wikidata. To enable Cloudflare Workers AI expansion, add CLOUDFLARE_ACCOUNT_ID & CLOUDFLARE_API_TOKEN in Settings > Secrets (or ANTHROPIC_API_KEY for Claude).'
+                ? 'يعمل البحث الآن مباشرة عبر دليل قراء القرآن (السبيل) وويكيبيديا وويكي بيانات. ولتفعيل التوسع الذكي عبر Cloudflare Workers AI أضف CLOUDFLARE_ACCOUNT_ID و CLOUDFLARE_API_TOKEN في Settings > Secrets.'
+                : 'Searching directly via Assabile Quran Directory, Wikipedia & Wikidata. To enable Cloudflare Workers AI expansion, add CLOUDFLARE_ACCOUNT_ID & CLOUDFLARE_API_TOKEN in Settings > Secrets.'
             );
           }
         },
@@ -2212,7 +2385,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       );
       const aiReady = Boolean(
         backendStatus.aiWebSearchConfigured ??
-          (backendStatus.claudeConfigured || backendStatus.cloudflareConfigured || backendStatus.googleConfigured)
+          (backendStatus.cloudflareConfigured || backendStatus.googleConfigured)
       );
       if (!aiReady) {
         setGoogleSearchWarning(
@@ -2735,7 +2908,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   }
 
   // UNLOCKED ADMIN CONSOLE v2.0.0
-  const navGroups: Array<{
+  const rawNavGroups: Array<{
     groupAr: string;
     groupEn: string;
     items: Array<{ id: AdminTab; labelAr: string; labelEn: string; icon: string; badge?: number }>;
@@ -2788,11 +2961,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         { id: 'appearance', labelAr: 'الخلفية وحجم الشعار', labelEn: 'Appearance', icon: 'palette' },
         { id: 'navIcons', labelAr: 'الأيقونات والشعار', labelEn: 'Icons & Logo', icon: 'category' },
         { id: 'stationery', labelAr: 'قالب الورقة والطباعة', labelEn: 'Stationery', icon: 'description' },
-        { id: 'users', labelAr: 'المستخدمون', labelEn: 'Users', icon: 'group' },
+        ...(isRootAdmin ? [{ id: 'users' as const, labelAr: 'المستخدمون', labelEn: 'Users', icon: 'group' }] : []),
         ...(isRootAdmin ? [{ id: 'admins' as const, labelAr: 'إدارة المشرفين', labelEn: 'Admins', icon: 'admin_panel_settings' }] : []),
       ],
     },
   ];
+
+  const navGroups = rawNavGroups
+    .map((group) => ({
+      ...group,
+      items: group.items.filter((item) => canAccessTab(item.id)),
+    }))
+    .filter((group) => group.items.length > 0);
 
   const allTabsFlat = navGroups.flatMap((g) => g.items);
 
@@ -2846,14 +3026,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </div>
 
           <div className="flex items-center flex-wrap gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => setActiveTab('copilot')}
-              className="min-h-[42px] px-4 rounded-xl bg-[#6C1530] hover:bg-[#8A2D46] dark:bg-[#FFB2BF] dark:text-[#620C29] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 shadow-xs whitespace-nowrap transition-colors"
-            >
-              <span className="material-symbols-outlined text-[18px]" aria-hidden="true">auto_awesome</span>
-              <span>{lang === 'ar' ? 'مساعد AI' : 'AI Copilot'}</span>
-            </button>
+            {canAccessTab('copilot') && (
+              <button
+                type="button"
+                onClick={() => setActiveTab('copilot')}
+                className="min-h-[42px] px-4 rounded-xl bg-[#6C1530] hover:bg-[#8A2D46] dark:bg-[#FFB2BF] dark:text-[#620C29] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 shadow-xs whitespace-nowrap transition-colors"
+              >
+                <span className="material-symbols-outlined text-[18px]" aria-hidden="true">auto_awesome</span>
+                <span>{lang === 'ar' ? 'مساعد AI' : 'AI Copilot'}</span>
+              </button>
+            )}
 
             <button
               type="button"
@@ -4195,10 +4377,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       ? lang === 'ar'
                         ? 'المرحلة ١: المطابقة السريعة في الموسوعة...'
                         : 'Phase 1: Fast encyclopedia batch lookup...'
-                      : autoSearchProgress.phase === 'claude'
-                      ? lang === 'ar'
-                        ? 'المرحلة ٢: البحث عبر Claude Web ودليل السبيل عن القراء المتبقين...'
-                        : 'Phase 2: Claude Web Search & Assabile directory for remaining reciters...'
                       : autoSearchProgress.phase === 'cloudflare'
                       ? lang === 'ar'
                         ? 'المرحلة ٢: البحث عبر Cloudflare Workers AI ودليل السبيل عن القراء المتبقين...'
@@ -7567,11 +7745,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         {/* TAB: DIRECT SUPPORT TICKETS */}
         {activeTab === 'support' && (
           <div className="space-y-4">
-            {!isRootAdmin ? (
+            {!(isRootAdmin || adminPermissions.support) ? (
               <div className="rounded-3xl bg-white/85 dark:bg-[#1C1B1C]/86 backdrop-blur-xl border border-white/90 dark:border-white/12 shadow-[0_20px_50px_-12px_rgba(108,21,48,0.12)] p-8 text-center text-xs text-[#554245] dark:text-[#DBC0C3]">
                 {lang === 'ar'
-                  ? 'عرض والرد على تذاكر الدعم المباشر متاح لحساب المشرف الرئيسي فقط حفاظاً على خصوصية رسائل المستخدمين.'
-                  : 'Viewing and replying to user support tickets is restricted to the root administrator for user privacy.'}
+                  ? 'عرض والرد على تذاكر الدعم المباشر يتطلب صلاحية «تذاكر الدعم المباشر» لحماية خصوصية المستخدمين.'
+                  : 'Viewing and replying to user support tickets requires the Support Desk permission scope.'}
               </div>
             ) : (
               <>
@@ -7875,7 +8053,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </div>
         )}
 
-        {/* TAB 4: CO-ADMINS ACCESS CONTROL (ROOT ADMIN ONLY) */}
+        {/* TAB 4: CO-ADMINS ACCESS CONTROL & SEPARATED SCOPES (ROOT ADMIN ONLY) */}
         {activeTab === 'admins' && isRootAdmin && (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
             <div className="rounded-3xl bg-white/85 dark:bg-[#1C1B1C]/86 backdrop-blur-xl border border-white/90 dark:border-white/12 shadow-[0_20px_50px_-12px_rgba(108,21,48,0.12)] dark:shadow-[0_20px_50px_-12px_rgba(0,0,0,0.55)] p-5 sm:p-6 space-y-4">
@@ -7885,12 +8063,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </span>
                 <div className="min-w-0">
                   <h2 className="text-base font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">
-                    {lang === 'ar' ? 'إضافة مشرف مساعد' : 'Add Co-Admin'}
+                    {lang === 'ar' ? 'إضافة مشرف مساعد بصلاحيات منفصلة' : 'Add Scoped Co-Admin'}
                   </h2>
                   <p className="text-xs text-[#554245] dark:text-[#DBC0C3]">
                     {lang === 'ar'
-                      ? 'أدخل معرّف المستخدم (UID) وبريده لمنحه صلاحية إدارة الخلفية والزيارات.'
-                      : 'Enter user UID & email to grant co-admin access (or promote from Users tab).'}
+                      ? 'حدّد الدور الجاهز أو اختر الأقسام المسموحة لكل مشرف على حدة.'
+                      : 'Choose a role preset or toggle separated domain scopes individually.'}
                   </p>
                 </div>
               </div>
@@ -7938,6 +8116,74 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   />
                 </label>
 
+                <label className="block space-y-1.5">
+                  <span className="block text-xs font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">
+                    {lang === 'ar' ? 'قالب الصلاحية (Role Preset)' : 'Role Preset'}
+                  </span>
+                  <select
+                    value={newAdminPreset}
+                    onChange={(e) => {
+                      const nextPreset = e.target.value as AdminRolePreset;
+                      setNewAdminPreset(nextPreset);
+                      if (nextPreset !== 'custom') {
+                        setNewAdminPerms(getPresetAdminPermissions(nextPreset));
+                      }
+                    }}
+                    className="w-full min-h-[42px] px-4 rounded-xl bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/65 dark:border-white/15 text-xs font-bold text-[#1C1B1C] dark:text-[#E6E1E2] focus:outline-none focus:border-[#276866] dark:focus:border-[#93D2CF]"
+                  >
+                    {ADMIN_ROLE_PRESETS.map((preset) => (
+                      <option key={preset.id} value={preset.id}>
+                        {lang === 'ar' ? preset.labelAr : preset.labelEn}
+                      </option>
+                    ))}
+                    <option value="custom">
+                      {lang === 'ar' ? 'تخصيص يدوي للصلاحيات' : 'Custom Scopes'}
+                    </option>
+                  </select>
+                </label>
+
+                <div className="space-y-2 pt-1">
+                  <span className="block text-xs font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">
+                    {lang === 'ar' ? 'نطاقات الصلاحية المنفصلة:' : 'Separated Domain Scopes:'}
+                  </span>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {ADMIN_PERMISSION_SCOPES.map((scope) => {
+                      const checked = Boolean(newAdminPerms[scope.key]);
+                      return (
+                        <label
+                          key={scope.key}
+                          className={`p-2.5 rounded-xl border text-xs cursor-pointer transition-colors flex items-start gap-2 ${
+                            checked
+                              ? 'bg-[#AEEEEB]/30 dark:bg-[#00504E]/40 border-[#276866]/55 dark:border-[#93D2CF]/55'
+                              : 'bg-[#F7F2F3] dark:bg-[#201F20] border-[#DBC0C3]/55 dark:border-white/12'
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => {
+                              setNewAdminPreset('custom');
+                              setNewAdminPerms((prev) => ({
+                                ...prev,
+                                [scope.key]: !prev[scope.key],
+                              }));
+                            }}
+                            className="mt-0.5 rounded border-[#DBC0C3] text-[#276866] focus:ring-[#276866]"
+                          />
+                          <span className="min-w-0">
+                            <span className="block font-bold text-[#1C1B1C] dark:text-[#E6E1E2]">
+                              {lang === 'ar' ? scope.labelAr : scope.labelEn}
+                            </span>
+                            <span className="block text-[10px] text-[#554245] dark:text-[#DBC0C3] leading-snug">
+                              {lang === 'ar' ? scope.descAr : scope.descEn}
+                            </span>
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+
                 <button
                   type="submit"
                   disabled={savingAdminRole}
@@ -7971,7 +8217,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     {ROOT_ADMIN_EMAIL}
                   </p>
                   <p className="text-[11px] text-[#554245] dark:text-[#DBC0C3]">
-                    {lang === 'ar' ? 'المشرف الرئيسي الدائم' : 'Permanent Root Administrator'}
+                    {lang === 'ar' ? 'المشرف الرئيسي الدائم · جميع الصلاحيات (Tier 0)' : 'Permanent Root Administrator · Full Access'}
                   </p>
                 </div>
                 <span className="w-10 h-10 rounded-full bg-[#F8DCDF] dark:bg-[#8A2D46]/45 text-[#6C1530] dark:text-[#FFA8B9] inline-flex items-center justify-center shrink-0">
@@ -7984,30 +8230,172 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   {lang === 'ar' ? 'لا يوجد مشرفون مساعدون مضافون حالياً.' : 'No co-admins added yet.'}
                 </p>
               ) : (
-                <div className="space-y-2.5">
-                  {adminRoles.map((role) => (
-                    <div
-                      key={role.uid}
-                      className="rounded-2xl bg-[#F7F2F3] dark:bg-[#201F20] border border-[#DBC0C3]/55 dark:border-white/12 p-4 flex items-center justify-between gap-3 text-xs"
-                    >
-                      <div className="min-w-0">
-                        <p className="font-bold text-[#1C1B1C] dark:text-[#E6E1E2] truncate" dir="ltr">
-                          {role.email}
-                        </p>
-                        <p className="text-[11px] text-[#554245] dark:text-[#DBC0C3] font-mono truncate" dir="ltr">
-                          {role.uid}
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => void handleRemoveAdmin(role.uid)}
-                        className="w-10 h-10 rounded-full bg-[#FFDAD6] dark:bg-[#93000A]/45 text-[#93000A] dark:text-[#FFB4AB] hover:opacity-90 flex items-center justify-center shrink-0"
-                        aria-label="Remove co-admin"
+                <div className="space-y-3">
+                  {adminRoles.map((role) => {
+                    const isEditing = editingAdminUid === role.uid;
+                    const activeScopeLabels = ADMIN_PERMISSION_SCOPES.filter((s) =>
+                      role.permissions ? role.permissions[s.key] : DEFAULT_LEGACY_COADMIN_PERMISSIONS[s.key]
+                    );
+                    const presetMeta = ADMIN_ROLE_PRESETS.find((p) => p.id === role.rolePreset);
+                    return (
+                      <div
+                        key={role.uid}
+                        className={`rounded-2xl border p-4 space-y-3 text-xs ${
+                          role.suspended
+                            ? 'bg-[#FFDAD6]/35 dark:bg-[#93000A]/20 border-[#BA1A1A]/40'
+                            : 'bg-[#F7F2F3] dark:bg-[#201F20] border-[#DBC0C3]/55 dark:border-white/12'
+                        }`}
                       >
-                        <span className="material-symbols-outlined text-[18px]" aria-hidden="true">delete</span>
-                      </button>
-                    </div>
-                  ))}
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0 space-y-1">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <p className="font-bold text-[#1C1B1C] dark:text-[#E6E1E2] truncate" dir="ltr">
+                                {role.email}
+                              </p>
+                              <span
+                                className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
+                                  role.suspended
+                                    ? 'bg-[#FFDAD6] dark:bg-[#93000A]/55 text-[#93000A] dark:text-[#FFB4AB]'
+                                    : 'bg-[#AEEEEB] dark:bg-[#00504E] text-[#2E6E6C] dark:text-[#93D2CF]'
+                                }`}
+                              >
+                                {role.suspended
+                                  ? lang === 'ar'
+                                    ? 'موقوف مؤقتاً'
+                                    : 'Suspended'
+                                  : presetMeta
+                                  ? lang === 'ar'
+                                    ? presetMeta.labelAr
+                                    : presetMeta.labelEn
+                                  : lang === 'ar'
+                                  ? 'صلاحيات مخصصة'
+                                  : 'Custom Scopes'}
+                              </span>
+                            </div>
+                            <p className="text-[11px] text-[#554245] dark:text-[#DBC0C3] font-mono truncate" dir="ltr">
+                              {role.uid}
+                            </p>
+                          </div>
+
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                isEditing ? setEditingAdminUid(null) : handleStartEditAdmin(role)
+                              }
+                              className="h-9 px-3 rounded-xl bg-white dark:bg-[#141314] border border-[#DBC0C3]/65 dark:border-white/15 text-[#1C1B1C] dark:text-[#E6E1E2] text-[11px] font-bold hover:border-[#276866]"
+                            >
+                              {isEditing
+                                ? lang === 'ar'
+                                  ? 'إلغاء'
+                                  : 'Cancel'
+                                : lang === 'ar'
+                                ? 'الصلاحيات'
+                                : 'Scopes'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleToggleAdminSuspend(role)}
+                              title={role.suspended ? 'Reactivate' : 'Suspend'}
+                              className="w-9 h-9 rounded-xl bg-white dark:bg-[#141314] border border-[#DBC0C3]/65 dark:border-white/15 text-[#554245] dark:text-[#DBC0C3] hover:text-[#6C1530] flex items-center justify-center"
+                            >
+                              <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
+                                {role.suspended ? 'play_circle' : 'pause_circle'}
+                              </span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleRemoveAdmin(role.uid)}
+                              className="w-9 h-9 rounded-xl bg-[#FFDAD6] dark:bg-[#93000A]/45 text-[#93000A] dark:text-[#FFB4AB] hover:opacity-90 flex items-center justify-center"
+                              aria-label="Remove co-admin"
+                            >
+                              <span className="material-symbols-outlined text-[17px]" aria-hidden="true">delete</span>
+                            </button>
+                          </div>
+                        </div>
+
+                        {!isEditing && (
+                          <div className="flex flex-wrap gap-1.5">
+                            {activeScopeLabels.length === 0 ? (
+                              <span className="text-[11px] text-[#BA1A1A] dark:text-[#FFB4AB]">
+                                {lang === 'ar' ? 'لا توجد صلاحيات مفعلة' : 'No scopes enabled'}
+                              </span>
+                            ) : (
+                              activeScopeLabels.map((s) => (
+                                <span
+                                  key={s.key}
+                                  className="px-2 py-0.5 rounded-md bg-white/90 dark:bg-[#141314] border border-[#DBC0C3]/55 dark:border-white/12 text-[10px] font-bold text-[#1C1B1C] dark:text-[#E6E1E2]"
+                                >
+                                  {lang === 'ar' ? s.labelAr : s.labelEn}
+                                </span>
+                              ))
+                            )}
+                          </div>
+                        )}
+
+                        {isEditing && (
+                          <div className="pt-2 border-t border-[#DBC0C3]/45 dark:border-white/10 space-y-3">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                              {ADMIN_PERMISSION_SCOPES.map((scope) => {
+                                const checked = Boolean(editingAdminPerms[scope.key]);
+                                return (
+                                  <label
+                                    key={scope.key}
+                                    className="p-2 rounded-xl bg-white dark:bg-[#141314] border border-[#DBC0C3]/55 dark:border-white/12 flex items-center gap-2 cursor-pointer"
+                                  >
+                                    <input
+                                      type="checkbox"
+                                      checked={checked}
+                                      onChange={() => {
+                                        setEditingAdminPreset('custom');
+                                        setEditingAdminPerms((prev) => ({
+                                          ...prev,
+                                          [scope.key]: !prev[scope.key],
+                                        }));
+                                      }}
+                                      className="rounded border-[#DBC0C3] text-[#276866] focus:ring-[#276866]"
+                                    />
+                                    <span className="font-bold text-[11px] text-[#1C1B1C] dark:text-[#E6E1E2]">
+                                      {lang === 'ar' ? scope.labelAr : scope.labelEn}
+                                    </span>
+                                  </label>
+                                );
+                              })}
+                            </div>
+
+                            <label className="flex items-center gap-2 text-[11px] font-bold text-[#93000A] dark:text-[#FFB4AB] cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={editingAdminSuspended}
+                                onChange={(e) => setEditingAdminSuspended(e.target.checked)}
+                                className="rounded border-[#BA1A1A] text-[#BA1A1A] focus:ring-[#BA1A1A]"
+                              />
+                              <span>
+                                {lang === 'ar'
+                                  ? 'تعليق حساب المشرف مؤقتاً (يمنع أي قراءة أو كتابة إدارية)'
+                                  : 'Suspend co-admin account temporarily'}
+                              </span>
+                            </label>
+
+                            <button
+                              type="button"
+                              disabled={savingAdminEdit}
+                              onClick={() => void handleSaveAdminEdit(role.uid)}
+                              className="w-full min-h-[38px] rounded-xl bg-[#276866] hover:bg-[#1e5351] dark:bg-[#93D2CF] dark:text-[#003736] text-white text-xs font-bold disabled:opacity-60"
+                            >
+                              {savingAdminEdit
+                                ? lang === 'ar'
+                                  ? 'جاري الحفظ...'
+                                  : 'Saving...'
+                                : lang === 'ar'
+                                ? 'حفظ الصلاحيات المنفصلة'
+                                : 'Save Separated Scopes'}
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               )}
             </div>

@@ -10,6 +10,7 @@ import {
 } from '../types/nour';
 import {
   createSupportTicket,
+  formatFirestoreUiError,
   sendSupportMessage,
   subscribeToTicketMessages,
   subscribeToUserSupportTickets,
@@ -258,7 +259,7 @@ export const SupportTicketsPanel: React.FC<SupportTicketsPanelProps> = ({
     } catch (err) {
       setFormNotice({
         type: 'err',
-        text: err instanceof Error ? err.message : 'Unable to submit ticket',
+        text: formatFirestoreUiError(err, lang),
       });
     } finally {
       setSubmittingTicket(false);
@@ -283,7 +284,7 @@ export const SupportTicketsPanel: React.FC<SupportTicketsPanelProps> = ({
       });
       setReplyText('');
     } catch (err) {
-      setReplyError(err instanceof Error ? err.message : 'Failed to send reply');
+      setReplyError(formatFirestoreUiError(err, lang));
     } finally {
       setSendingReply(false);
     }

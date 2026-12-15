@@ -5,7 +5,6 @@ import { getCurrentFirebaseIdToken, sanitizeReciterPhotoUrl } from './firebase';
 const FALLBACK_PRODUCTION_API = 'https://nouralqran.vercel.app';
 
 export type ReciterCandidateSource =
-  | 'claude'
   | 'cloudflare'
   | 'google'
   | 'assabile'
@@ -34,15 +33,14 @@ export interface AutoSearchProgress {
   processed: number;
   total: number;
   foundCount: number;
-  phase: 'batch' | 'claude' | 'cloudflare' | 'google' | 'search';
+  phase: 'batch' | 'cloudflare' | 'google' | 'search';
 }
 
 export interface GoogleBackendStatus {
   googleConfigured: boolean;
-  claudeConfigured?: boolean;
   cloudflareConfigured?: boolean;
   aiWebSearchConfigured?: boolean;
-  activeEngine?: 'claude' | 'cloudflare' | 'google' | 'directory';
+  activeEngine?: 'cloudflare' | 'google' | 'directory';
   googleErrorCode?: 'auth' | 'quota' | 'upstream';
   warning?: string;
 }
@@ -461,10 +459,9 @@ async function searchWikimediaCommonsCandidates(
 
 interface GooglePhotoSearchApiResponse {
   googleConfigured?: boolean;
-  claudeConfigured?: boolean;
   cloudflareConfigured?: boolean;
   aiWebSearchConfigured?: boolean;
-  activeEngine?: 'claude' | 'cloudflare' | 'google' | 'directory';
+  activeEngine?: 'cloudflare' | 'google' | 'directory';
   googleErrorCode?: 'auth' | 'quota' | 'upstream';
   warning?: string;
   error?: string;
@@ -488,10 +485,9 @@ async function callGooglePhotoSearchApi(
 ): Promise<{
   ok: boolean;
   googleConfigured: boolean;
-  claudeConfigured: boolean;
   cloudflareConfigured: boolean;
   aiWebSearchConfigured: boolean;
-  activeEngine: 'claude' | 'cloudflare' | 'google' | 'directory';
+  activeEngine: 'cloudflare' | 'google' | 'directory';
   googleErrorCode?: 'auth' | 'quota' | 'upstream';
   warning?: string;
   resultsById: Map<number, AutoReciterCandidate[]>;
@@ -533,7 +529,6 @@ async function callGooglePhotoSearchApi(
       return {
         ok: false,
         googleConfigured: false,
-        claudeConfigured: false,
         cloudflareConfigured: false,
         aiWebSearchConfigured: false,
         activeEngine: 'directory',
@@ -548,7 +543,6 @@ async function callGooglePhotoSearchApi(
       for (const cand of entry.candidates || []) {
         if (!cand?.url || !isAcceptableCandidateImageUrl(cand.url)) continue;
         const src: ReciterCandidateSource =
-          cand.source === 'claude' ||
           cand.source === 'cloudflare' ||
           cand.source === 'google' ||
           cand.source === 'assabile' ||
@@ -557,10 +551,10 @@ async function callGooglePhotoSearchApi(
           cand.source === 'enwiki' ||
           cand.source === 'commons'
             ? cand.source
-            : 'google';
+            : 'cloudflare';
         const rawScore = typeof cand.score === 'number' && Number.isFinite(cand.score) ? cand.score : 75;
         const sourceBoost =
-          src === 'claude' || src === 'google'
+          src === 'google'
             ? 25
             : src === 'cloudflare' || src === 'assabile'
             ? 22
@@ -582,18 +576,16 @@ async function callGooglePhotoSearchApi(
       }
     }
 
-    const claudeReady = Boolean(payload.claudeConfigured);
     const cfReady = Boolean(payload.cloudflareConfigured);
     const googleReady = Boolean(payload.googleConfigured);
-    const aiReady = Boolean(payload.aiWebSearchConfigured ?? (claudeReady || cfReady || googleReady));
-    const activeEngine: 'claude' | 'cloudflare' | 'google' | 'directory' =
+    const aiReady = Boolean(payload.aiWebSearchConfigured ?? (cfReady || googleReady));
+    const activeEngine: 'cloudflare' | 'google' | 'directory' =
       payload.activeEngine ||
-      (claudeReady ? 'claude' : cfReady ? 'cloudflare' : googleReady ? 'google' : 'directory');
+      (cfReady ? 'cloudflare' : googleReady ? 'google' : 'directory');
 
     return {
       ok: true,
       googleConfigured: googleReady,
-      claudeConfigured: claudeReady,
       cloudflareConfigured: cfReady,
       aiWebSearchConfigured: aiReady,
       activeEngine,
@@ -606,7 +598,6 @@ async function callGooglePhotoSearchApi(
       return {
         ok: false,
         googleConfigured: false,
-        claudeConfigured: false,
         cloudflareConfigured: false,
         aiWebSearchConfigured: false,
         activeEngine: 'directory',
@@ -616,7 +607,6 @@ async function callGooglePhotoSearchApi(
     return {
       ok: false,
       googleConfigured: false,
-      claudeConfigured: false,
       cloudflareConfigured: false,
       aiWebSearchConfigured: false,
       activeEngine: 'directory',
@@ -676,7 +666,6 @@ export async function searchCandidatesForSingleReciter(
         candidates: merged.slice(0, 6),
         backendStatus: {
           googleConfigured: googleRes.googleConfigured,
-          claudeConfigured: googleRes.claudeConfigured,
           cloudflareConfigured: googleRes.cloudflareConfigured,
           aiWebSearchConfigured: googleRes.aiWebSearchConfigured,
           activeEngine: googleRes.activeEngine,
@@ -708,7 +697,6 @@ export async function searchCandidatesForSingleReciter(
       candidates: dedupeCandidates(fallback).slice(0, 6),
       backendStatus: {
         googleConfigured: googleRes.googleConfigured,
-        claudeConfigured: googleRes.claudeConfigured,
         cloudflareConfigured: googleRes.cloudflareConfigured,
         aiWebSearchConfigured: googleRes.aiWebSearchConfigured,
         activeEngine: googleRes.activeEngine,
@@ -738,7 +726,6 @@ export async function searchCandidatesForSingleReciter(
     candidates: merged.slice(0, 6),
     backendStatus: {
       googleConfigured: googleRes.googleConfigured,
-      claudeConfigured: googleRes.claudeConfigured,
       cloudflareConfigured: googleRes.cloudflareConfigured,
       aiWebSearchConfigured: googleRes.aiWebSearchConfigured,
       activeEngine: googleRes.activeEngine,
@@ -857,13 +844,13 @@ export async function autoSearchMissingReciterPhotos(
     }
   }
 
-  // Phase 2: Claude AI / Cloudflare Workers AI / Google Search + Assabile Verified Directory + Wikidata
+  // Phase 2: Cloudflare Workers AI + Assabile Verified Directory + Wikidata
   if (runDeepSearch && !signal?.aborted) {
     const remaining = reciters.filter((r) => !matchesById.has(r.id));
     const SERVER_CHUNK = 5;
     let backendNotified = false;
     let backendReachable = true;
-    let activeEngine: 'claude' | 'cloudflare' | 'google' | 'directory' = 'directory';
+    let activeEngine: 'cloudflare' | 'google' | 'directory' = 'directory';
 
     for (let idx = 0; idx < remaining.length; idx += SERVER_CHUNK) {
       if (signal?.aborted) break;
@@ -886,7 +873,6 @@ export async function autoSearchMissingReciterPhotos(
           backendNotified = true;
           onBackendStatus?.({
             googleConfigured: apiRes.ok && apiRes.googleConfigured,
-            claudeConfigured: apiRes.ok && apiRes.claudeConfigured,
             cloudflareConfigured: apiRes.ok && apiRes.cloudflareConfigured,
             aiWebSearchConfigured: apiRes.ok && apiRes.aiWebSearchConfigured,
             activeEngine: apiRes.activeEngine,
@@ -947,9 +933,7 @@ export async function autoSearchMissingReciterPhotos(
         total,
         foundCount: matchesById.size,
         phase:
-          activeEngine === 'claude'
-            ? 'claude'
-            : activeEngine === 'cloudflare'
+          activeEngine === 'cloudflare'
             ? 'cloudflare'
             : activeEngine === 'google'
             ? 'google'

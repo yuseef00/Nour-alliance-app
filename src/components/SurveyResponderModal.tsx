@@ -8,7 +8,7 @@ import {
   X,
 } from 'lucide-react';
 import { Language, SurveyAnswerItem, SurveyRecord } from '../types/nour';
-import { submitSurveyResponse } from '../services/firebase';
+import { formatFirestoreUiError, submitSurveyResponse } from '../services/firebase';
 
 const SPLASH_EMBLEM = '/assets/aistudio/1000510656_59c81d11.png';
 
@@ -120,13 +120,7 @@ export const SurveyResponderModal: React.FC<SurveyResponderModalProps> = ({
       setSubmittedDone(true);
       onSubmitted?.(survey.surveyId);
     } catch (err) {
-      setErrorMsg(
-        err instanceof Error
-          ? err.message
-          : lang === 'ar'
-          ? 'تعذر إرسال إجابتك حالياً، يرجى المحاولة مرة أخرى.'
-          : 'Unable to submit your response right now.'
-      );
+      setErrorMsg(formatFirestoreUiError(err, lang));
     } finally {
       setSubmitting(false);
     }

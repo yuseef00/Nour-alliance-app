@@ -4,7 +4,6 @@ import fs from 'fs';
 import path from 'path';
 import {
   executeBatchGoogleReciterSearch,
-  isClaudeSearchConfigured,
   isCloudflareSearchConfigured,
   sanitizeReciterSearchItems,
   verifyAdminCallerFromBearer,
@@ -819,7 +818,6 @@ async function startServer() {
 
   app.get('/api/health', (_req: Request, res: Response) => {
     const cfReady = Boolean(getCloudflareAiConfig());
-    const claudeSearchReady = isClaudeSearchConfigured();
     const cfSearchReady = isCloudflareSearchConfigured();
     const cfAdminReady = isCloudflareAdminConfigured();
     res.setHeader('Cache-Control', 'no-store');
@@ -830,13 +828,11 @@ async function startServer() {
         cloudflare: cfReady,
         cloudflareWorkersAiSearch: cfSearchReady,
         cloudflareAdminCopilot: cfAdminReady,
-        claudeWebSearch: claudeSearchReady,
         assabileDirectory: true,
       },
       aiConfigured: cfReady,
       adminCopilotConfigured: cfAdminReady,
       cloudflareSearchConfigured: cfSearchReady,
-      claudeWebSearchConfigured: claudeSearchReady,
     });
   });
 

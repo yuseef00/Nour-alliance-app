@@ -7,11 +7,22 @@ export interface ServerFirebaseConfig {
   firestoreDatabaseId: string;
 }
 
+export type AdminPermissionScope =
+  | 'appearance'
+  | 'reciters'
+  | 'prayer'
+  | 'releases'
+  | 'communications'
+  | 'ai'
+  | 'support'
+  | 'analytics';
+
 export interface VerifiedAdminCaller {
   uid: string;
   email: string;
   emailVerified: boolean;
   isRootAdmin: boolean;
+  permissions: Record<AdminPermissionScope, boolean>;
 }
 
 export interface ReciterSearchInputItem {
@@ -22,7 +33,6 @@ export interface ReciterSearchInputItem {
 }
 
 export type ServerCandidateSource =
-  | 'claude'
   | 'cloudflare'
   | 'google'
   | 'assabile'
@@ -47,10 +57,9 @@ export interface ServerReciterSearchResult {
 
 export interface BatchSearchExecutionResult {
   googleConfigured: boolean;
-  claudeConfigured: boolean;
   cloudflareConfigured: boolean;
   aiWebSearchConfigured: boolean;
-  activeEngine: 'claude' | 'cloudflare' | 'google' | 'directory';
+  activeEngine: 'cloudflare' | 'google' | 'directory';
   googleErrorCode?: 'auth' | 'quota' | 'upstream';
   results: ServerReciterSearchResult[];
   warning?: string;
@@ -202,17 +211,6 @@ const NEGATIVE_PERSON_KEYWORDS = [
   'album',
   'province',
 ];
-
-function resolveAnthropicApiKey(): string {
-  return (
-    (process.env.ANTHROPIC_API_KEY || '').trim() ||
-    (process.env.CLAUDE_API_KEY || '').trim()
-  );
-}
-
-export function isClaudeSearchConfigured(): boolean {
-  return Boolean(resolveAnthropicApiKey());
-}
 
 const DEFAULT_CF_SEARCH_MODEL = '@cf/google/gemma-4-26b-a4b-it';
 const FALLBACK_CF_SEARCH_MODEL = '@cf/meta/llama-3.1-8b-instruct';
@@ -787,173 +785,6 @@ interface AiWebSearchSuggestion {
   errorDetail?: string;
 }
 
-const CLAUDE_WEB_SEARCH_MODEL = 'claude-sonnet-4-20250514';
-
-async function runClaudeWebSearch(
-  apiKey: string,
-  input: ReciterSearchInputItem
-): Promise<AiWebSearchSuggestion> {
-  const cleanAr = cleanQueryText(input.nameAr);
-  const cleanEn = cleanQueryText(input.nameEn || '');
-  const manual = cleanQueryText(input.customQuery || '');
-
-  const queryLabel = manual
-    ? `"${manual}" قارئ قرآن`
-    : cleanEn
-    ? `"${cleanAr}" OR "${cleanEn}" قارئ القرآن الكريم`
-    : `"${cleanAr}" قارئ القرآن الكريم`;
-
-  const prompt = [
-    `Use web_search to find the real Muslim Quran reciter (قارئ القرآن): ${queryLabel}.`,
-    'Find official biographical pages, Islamic audio portal pages (Assabile, TVQuran, MP3Quran, Islamweb, Mawdoo3, Wikipedia AR/EN, Wikimedia Commons, or official YouTube channel), and any direct verified HTTPS portrait image URLs belonging specifically to THIS reciter.',
-    'STRICT RULE: Never invent or guess any URL. Include ONLY exact HTTPS URLs directly returned in web_search results.',
-    'Return ONLY a compact JSON object with keys:',
-    '{"wikiTitleAr":"exact Arabic Wikipedia title if found or empty string","wikiTitleEn":"exact English Wikipedia title if found or empty string","summary":"short 1-line bio in Arabic or English","pageUrls":["https://..."],"directImageUrls":["https://..."]}',
-  ].join('\n');
-
-  const pageUrls: string[] = [];
-  const directImageUrls: string[] = [];
-  let wikiTitleAr = '';
-  let wikiTitleEn = '';
-  let summary = '';
-
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 14_000);
-
-  try {
-    const res = await fetch('https://api.anthropic.com/v1/messages', {
-      method: 'POST',
-      headers: {
-        'x-api-key': apiKey,
-        'anthropic-version': '2023-06-01',
-        'content-type': 'application/json',
-      },
-      body: JSON.stringify({
-        model: CLAUDE_WEB_SEARCH_MODEL,
-        max_tokens: 700,
-        tools: [
-          {
-            type: 'web_search_20250305',
-            name: 'web_search',
-            max_uses: 3,
-          },
-        ],
-        messages: [{ role: 'user', content: prompt }],
-      }),
-      signal: controller.signal,
-    });
-
-    if (!res.ok) {
-      const errText = await res.text().catch(() => `HTTP ${res.status}`);
-      if (res.status === 401 || res.status === 403) {
-        return {
-          pageUrls: [],
-          directImageUrls: [],
-          errorKind: 'auth',
-          errorDetail: 'Claude API key (ANTHROPIC_API_KEY) is invalid or unauthorized.',
-        };
-      }
-      if (res.status === 429) {
-        return {
-          pageUrls: [],
-          directImageUrls: [],
-          errorKind: 'quota',
-          errorDetail: 'Claude API rate limit or quota reached temporarily.',
-        };
-      }
-      return {
-        pageUrls: [],
-        directImageUrls: [],
-        errorKind: 'upstream',
-        errorDetail: `Claude API HTTP ${res.status}: ${errText.slice(0, 120)}`,
-      };
-    }
-
-    const json = (await res.json().catch(() => null)) as {
-      content?: Array<{
-        type?: string;
-        text?: string;
-        citations?: Array<{ url?: string }>;
-        content?: Array<{ type?: string; url?: string }>;
-      }>;
-    } | null;
-
-    const textParts: string[] = [];
-    for (const block of json?.content || []) {
-      if (block.type === 'text' && typeof block.text === 'string') {
-        textParts.push(block.text);
-        for (const cit of block.citations || []) {
-          if (typeof cit?.url === 'string' && cit.url.startsWith('https://')) {
-            pageUrls.push(cit.url);
-          }
-        }
-      } else if (block.type === 'web_search_tool_result' && Array.isArray(block.content)) {
-        for (const item of block.content) {
-          if (typeof item?.url === 'string' && item.url.startsWith('https://')) {
-            pageUrls.push(item.url);
-          }
-        }
-      }
-    }
-
-    const rawText = textParts.join('\n').trim();
-    const jsonMatch = rawText.match(/\{[\s\S]*\}/);
-    if (jsonMatch) {
-      try {
-        const parsed = JSON.parse(jsonMatch[0]) as {
-          wikiTitleAr?: unknown;
-          wikiTitleEn?: unknown;
-          summary?: unknown;
-          pageUrls?: unknown;
-          directImageUrls?: unknown;
-        };
-        if (typeof parsed.wikiTitleAr === 'string') wikiTitleAr = parsed.wikiTitleAr.trim().slice(0, 120);
-        if (typeof parsed.wikiTitleEn === 'string') wikiTitleEn = parsed.wikiTitleEn.trim().slice(0, 120);
-        if (typeof parsed.summary === 'string') summary = parsed.summary.trim().slice(0, 200);
-        if (Array.isArray(parsed.pageUrls)) {
-          for (const u of parsed.pageUrls) {
-            if (typeof u === 'string' && u.startsWith('https://')) pageUrls.push(u);
-          }
-        }
-        if (Array.isArray(parsed.directImageUrls)) {
-          for (const u of parsed.directImageUrls) {
-            if (typeof u === 'string' && u.startsWith('https://')) directImageUrls.push(u);
-          }
-        }
-      } catch {
-        // Fallback to regex URL extraction below
-      }
-    }
-
-    const fallbackUrls = rawText.match(/https:\/\/[^\s"'<>)\]]+/g) || [];
-    for (const rawU of fallbackUrls) {
-      const cleanU = rawU.replace(/[.,;]+$/, '');
-      if (/\.(?:jpe?g|png|webp)(?:\?|$)/i.test(cleanU)) {
-        directImageUrls.push(cleanU);
-      } else {
-        pageUrls.push(cleanU);
-      }
-    }
-  } catch (err) {
-    return {
-      pageUrls: [],
-      directImageUrls: [],
-      errorKind: 'upstream',
-      errorDetail: err instanceof Error ? err.message.slice(0, 140) : 'Claude request error',
-    };
-  } finally {
-    clearTimeout(timer);
-  }
-
-  return {
-    wikiTitleAr,
-    wikiTitleEn,
-    summary,
-    pageUrls: Array.from(new Set(pageUrls)).slice(0, 10),
-    directImageUrls: Array.from(new Set(directImageUrls)).slice(0, 6),
-  };
-}
-
 async function runCloudflareWebSearchIfAvailable(
   cfCfg: CloudflareWorkersConfig,
   query: string
@@ -1484,7 +1315,7 @@ async function inspectGroundedPage(
   pageUrl: string,
   input: ReciterSearchInputItem,
   summaryFallback: string,
-  aiSource: 'claude' | 'cloudflare' | 'google' = 'google'
+  aiSource: 'cloudflare' | 'google' = 'cloudflare'
 ): Promise<ServerReciterCandidate[]> {
   const fetched = await safeExternalFetch(pageUrl, {
     method: 'GET',
@@ -1512,11 +1343,7 @@ async function inspectGroundedPage(
           title: cleanQueryText(input.customQuery || input.nameAr),
           description:
             summaryFallback ||
-            (aiSource === 'claude'
-              ? 'Claude Web Search'
-              : aiSource === 'cloudflare'
-              ? 'Cloudflare Workers AI'
-              : 'Google Search'),
+            (aiSource === 'cloudflare' ? 'Cloudflare Workers AI' : 'Google Search'),
           source: aiSource,
           score: 75,
           sourcePageUrl: finalUrl,
@@ -1548,13 +1375,11 @@ async function inspectGroundedPage(
       img.boost
     );
     if (score >= 42) {
-      let hostLabel =
-        aiSource === 'claude' ? 'Claude' : aiSource === 'cloudflare' ? 'Cloudflare' : 'Google';
+      let hostLabel = aiSource === 'cloudflare' ? 'Cloudflare' : 'Google';
       try {
         hostLabel = new URL(finalUrl).hostname.replace(/^www\./, '');
       } catch {
-        hostLabel =
-          aiSource === 'claude' ? 'Claude' : aiSource === 'cloudflare' ? 'Cloudflare' : 'Google';
+        hostLabel = aiSource === 'cloudflare' ? 'Cloudflare' : 'Google';
       }
       scored.push({
         url: img.url,
@@ -1572,23 +1397,20 @@ async function inspectGroundedPage(
 
 async function searchSingleReciterMultiSource(
   options: {
-    claudeKey: string;
     cloudflareCfg: CloudflareWorkersConfig | null;
   },
   input: ReciterSearchInputItem
 ): Promise<{
   candidates: ServerReciterCandidate[];
-  usedAiEngine?: 'claude' | 'cloudflare';
+  usedAiEngine?: 'cloudflare';
   errorKind?: 'auth' | 'quota' | 'upstream';
   errorDetail?: string;
 }> {
   const candidates: ServerReciterCandidate[] = [];
 
-  const aiSource: 'claude' | 'cloudflare' = options.claudeKey ? 'claude' : 'cloudflare';
+  const aiSource: 'cloudflare' = 'cloudflare';
 
-  const aiTask: Promise<AiWebSearchSuggestion> = options.claudeKey
-    ? runClaudeWebSearch(options.claudeKey, input)
-    : options.cloudflareCfg
+  const aiTask: Promise<AiWebSearchSuggestion> = options.cloudflareCfg
     ? runCloudflareWorkersAiSearch(options.cloudflareCfg, input)
     : Promise.resolve({ pageUrls: [], directImageUrls: [] });
 
@@ -1659,13 +1481,7 @@ async function searchSingleReciterMultiSource(
       candidates.push({
         url: directUrl,
         title: cleanQueryText(input.customQuery || input.nameAr),
-        description:
-          aiSuggestion.summary ||
-          (aiSource === 'claude'
-            ? 'Claude Web Search'
-            : aiSource === 'cloudflare'
-            ? 'Cloudflare Workers AI'
-            : 'Google Search'),
+        description: aiSuggestion.summary || 'Cloudflare Workers AI',
         source: aiSource,
         score: 78,
       });
@@ -1717,7 +1533,7 @@ async function searchSingleReciterMultiSource(
   return {
     candidates: finalVerified.sort((a, b) => b.score - a.score).slice(0, 6),
     usedAiEngine:
-      !aiSuggestion.errorKind && (options.claudeKey || options.cloudflareCfg)
+      !aiSuggestion.errorKind && options.cloudflareCfg
         ? aiSource
         : undefined,
     errorKind: aiSuggestion.errorKind,
@@ -1725,9 +1541,32 @@ async function searchSingleReciterMultiSource(
   };
 }
 
+const FULL_ADMIN_SCOPES: Record<AdminPermissionScope, boolean> = {
+  appearance: true,
+  reciters: true,
+  prayer: true,
+  releases: true,
+  communications: true,
+  ai: true,
+  support: true,
+  analytics: true,
+};
+
+const LEGACY_COADMIN_SCOPES: Record<AdminPermissionScope, boolean> = {
+  appearance: true,
+  reciters: true,
+  prayer: true,
+  releases: true,
+  communications: true,
+  ai: true,
+  support: false,
+  analytics: true,
+};
+
 export async function verifyAdminCallerFromBearer(
   authHeader: string | undefined,
-  firebaseCfg: ServerFirebaseConfig | null
+  firebaseCfg: ServerFirebaseConfig | null,
+  requiredScope?: AdminPermissionScope
 ): Promise<{ status: number; error?: string; caller?: VerifiedAdminCaller }> {
   if (!firebaseCfg) {
     return { status: 503, error: 'Firebase configuration missing on server' };
@@ -1779,11 +1618,12 @@ export async function verifyAdminCallerFromBearer(
         email,
         emailVerified: true,
         isRootAdmin: true,
+        permissions: { ...FULL_ADMIN_SCOPES },
       },
     };
   }
 
-  // Verify membership in Firestore /admins/{uid} using caller's ID token
+  // Verify membership & separated domain scopes in Firestore /admins/{uid} using caller's ID token
   const adminDocUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
     firebaseCfg.projectId
   )}/databases/${encodeURIComponent(
@@ -1795,6 +1635,34 @@ export async function verifyAdminCallerFromBearer(
       headers: { Authorization: `Bearer ${idToken}` },
     });
     if (adminRes.ok) {
+      const adminDocJson = (await adminRes.json().catch(() => null)) as {
+        fields?: {
+          suspended?: { booleanValue?: boolean };
+          permissions?: { mapValue?: { fields?: Record<string, { booleanValue?: boolean }> } };
+        };
+      } | null;
+      const fields = adminDocJson?.fields;
+      if (fields?.suspended?.booleanValue === true) {
+        return { status: 403, error: 'Co-admin account is suspended' };
+      }
+      const rawPerms = fields?.permissions?.mapValue?.fields;
+      const effectivePerms: Record<AdminPermissionScope, boolean> = rawPerms
+        ? {
+            appearance: rawPerms.appearance?.booleanValue === true,
+            reciters: rawPerms.reciters?.booleanValue === true,
+            prayer: rawPerms.prayer?.booleanValue === true,
+            releases: rawPerms.releases?.booleanValue === true,
+            communications: rawPerms.communications?.booleanValue === true,
+            ai: rawPerms.ai?.booleanValue === true,
+            support: rawPerms.support?.booleanValue === true,
+            analytics: rawPerms.analytics?.booleanValue === true,
+          }
+        : { ...LEGACY_COADMIN_SCOPES };
+
+      if (requiredScope && !effectivePerms[requiredScope]) {
+        return { status: 403, error: `Missing required admin scope: ${requiredScope}` };
+      }
+
       return {
         status: 200,
         caller: {
@@ -1802,6 +1670,7 @@ export async function verifyAdminCallerFromBearer(
           email,
           emailVerified: true,
           isRootAdmin: false,
+          permissions: effectivePerms,
         },
       };
     }
@@ -1832,10 +1701,8 @@ export function sanitizeReciterSearchItems(rawItems: unknown, maxItems: number):
 export async function executeBatchGoogleReciterSearch(
   items: ReciterSearchInputItem[]
 ): Promise<BatchSearchExecutionResult> {
-  const claudeKey = resolveAnthropicApiKey();
-  const cloudflareCfg = claudeKey ? null : resolveCloudflareConfig();
+  const cloudflareCfg = resolveCloudflareConfig();
 
-  let claudeConfigured = Boolean(claudeKey);
   let cloudflareConfigured = Boolean(cloudflareCfg);
   let googleErrorCode: 'auth' | 'quota' | 'upstream' | undefined;
   let warning: string | undefined;
@@ -1844,7 +1711,7 @@ export async function executeBatchGoogleReciterSearch(
   await getAssabileDirectory().catch(() => []);
 
   const results: ServerReciterSearchResult[] = [];
-  const CONCURRENCY = claudeConfigured || cloudflareConfigured ? 2 : 4;
+  const CONCURRENCY = cloudflareConfigured ? 2 : 4;
   let disableAiForRest = false;
 
   for (let i = 0; i < items.length; i += CONCURRENCY) {
@@ -1853,7 +1720,6 @@ export async function executeBatchGoogleReciterSearch(
       chunk.map(async (item) => {
         const res = await searchSingleReciterMultiSource(
           {
-            claudeKey: disableAiForRest ? '' : claudeKey,
             cloudflareCfg: disableAiForRest ? null : cloudflareCfg,
           },
           item
@@ -1862,7 +1728,6 @@ export async function executeBatchGoogleReciterSearch(
           googleErrorCode = res.errorKind;
           warning = res.errorDetail;
           if (res.errorKind === 'auth' || res.errorKind === 'quota') {
-            claudeConfigured = false;
             cloudflareConfigured = false;
             disableAiForRest = true;
           }
@@ -1876,17 +1741,14 @@ export async function executeBatchGoogleReciterSearch(
     results.push(...chunkResults);
   }
 
-  const activeEngine: 'claude' | 'cloudflare' | 'directory' = claudeConfigured
-    ? 'claude'
-    : cloudflareConfigured
+  const activeEngine: 'cloudflare' | 'directory' = cloudflareConfigured
     ? 'cloudflare'
     : 'directory';
 
   return {
     googleConfigured: false,
-    claudeConfigured,
     cloudflareConfigured,
-    aiWebSearchConfigured: claudeConfigured || cloudflareConfigured,
+    aiWebSearchConfigured: cloudflareConfigured,
     activeEngine,
     googleErrorCode,
     results,

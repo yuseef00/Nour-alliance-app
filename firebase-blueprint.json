@@ -349,7 +349,7 @@
     },
     "AdminUser": {
       "title": "AdminUser",
-      "description": "Authorized admin user record for locked /admin panel.",
+      "description": "Authorized co-admin user record with separated domain-level permission scopes managed exclusively by the root admin.",
       "type": "object",
       "properties": {
         "uid": {
@@ -367,7 +367,22 @@
           "maxLength": 128,
           "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
+        "rolePreset": {
+          "type": "string",
+          "enum": ["full_ops", "content_editor", "release_manager", "support_agent", "analyst", "custom"]
+        },
+        "permissions": {
+          "type": "object",
+          "description": "Separated boolean permission scopes: appearance, reciters, prayer, releases, communications, ai, support, analytics"
+        },
+        "suspended": {
+          "type": "boolean"
+        },
         "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
           "type": "string",
           "format": "date-time"
         }

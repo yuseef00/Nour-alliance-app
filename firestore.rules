@@ -1,51 +1,88 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Global default-deny safety net
+
+    // =========================================================================
+    // SECTION 0: GLOBAL DEFAULT-DENY SAFETY NET & PURE PARAMETERIZED PRIMITIVES
+    // Note: Zero references to global `request` or `resource` inside functions.
+    // =========================================================================
     match /{document=**} {
       allow read, write: if false;
-    }
-
-    function isSignedIn() {
-      return request.auth != null;
-    }
-
-    function isVerified() {
-      return isSignedIn() && request.auth.token.email_verified == true;
-    }
-
-    function isRootAdmin() {
-      return isVerified()
-        && (
-          request.auth.uid == 'dHp2afTTBfQqtrkVdNxaBedXdO82'
-          || (
-            'email' in request.auth.token
-            && request.auth.token.email is string
-            && request.auth.token.email.lower() == 'ywsfkrt300@gmail.com'
-          )
-        );
-    }
-
-    function isAdmin() {
-      return isRootAdmin()
-        || (isVerified() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
-    }
-
-    function isOwner(uid) {
-      return isSignedIn() && request.auth.uid == uid;
     }
 
     function isValidId(id) {
       return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
-    function incoming() {
-      return request.resource.data;
+    function isSignedIn(auth) {
+      return auth != null;
     }
 
-    function existing() {
-      return resource.data;
+    function isVerified(auth) {
+      return auth != null && auth.token.email_verified == true;
     }
+
+    function isOwner(auth, uid) {
+      return auth != null && auth.uid == uid;
+    }
+
+    function isVerifiedOwner(auth, uid) {
+      return auth != null && auth.token.email_verified == true && auth.uid == uid;
+    }
+
+    // =========================================================================
+    // SECTION 1: TIERED RBAC & SEPARATED ADMIN GOVERNANCE
+    // Tier 0 -> Root Administrator (permanent verified owner)
+    // Tier 1 -> Scoped Co-Admins (/admins/{uid} with isolated domain scopes)
+    // =========================================================================
+    function isRootAdmin(auth) {
+      return isVerified(auth)
+        && (
+          auth.uid == 'dHp2afTTBfQqtrkVdNxaBedXdO82'
+          || (
+            'email' in auth.token
+            && auth.token.email is string
+            && auth.token.email.lower() == 'ywsfkrt300@gmail.com'
+          )
+        );
+    }
+
+    function isAdmin(auth) {
+      return isRootAdmin(auth)
+        || (
+          isVerified(auth)
+          && exists(/databases/$(database)/documents/admins/$(auth.uid))
+          && (
+            !('suspended' in get(/databases/$(database)/documents/admins/$(auth.uid)).data)
+            || get(/databases/$(database)/documents/admins/$(auth.uid)).data.suspended == false
+          )
+        );
+    }
+
+    function hasAdminScope(auth, scope) {
+      return isRootAdmin(auth)
+        || (
+          isAdmin(auth)
+          && (
+            (
+              'permissions' in get(/databases/$(database)/documents/admins/$(auth.uid)).data
+              && get(/databases/$(database)/documents/admins/$(auth.uid)).data.permissions is map
+              && scope in get(/databases/$(database)/documents/admins/$(auth.uid)).data.permissions
+              && get(/databases/$(database)/documents/admins/$(auth.uid)).data.permissions[scope] == true
+            )
+            || (
+              !('permissions' in get(/databases/$(database)/documents/admins/$(auth.uid)).data)
+              && scope in ['analytics', 'appearance', 'reciters', 'prayer', 'releases', 'communications', 'ai']
+            )
+          )
+        );
+    }
+
+    // =========================================================================
+    // SECTION 2: VALIDATION HELPERS FOR USER / COMMUNITY / TELEMETRY PATHS
+    // Admin-managed paths rely strictly on isAdmin(auth) / hasAdminScope(auth, scope)
+    // without brittle schema or timestamp equality guards.
+    // =========================================================================
 
     function isValidUserProfile(data, uid) {
       return data.keys().hasAll(['uid', 'displayName', 'language', 'theme', 'streakDays', 'createdAt', 'updatedAt'])
@@ -69,7 +106,13 @@ service cloud.firestore {
         && (!data.keys().hasAny(['khatmaTargetDays']) || (data.khatmaTargetDays is int && data.khatmaTargetDays >= 1 && data.khatmaTargetDays <= 365))
         && (!data.keys().hasAny(['khatmaCurrentPage']) || (data.khatmaCurrentPage is int && data.khatmaCurrentPage >= 0 && data.khatmaCurrentPage <= 604))
         && (!data.keys().hasAny(['khatmaStartDate']) || (data.khatmaStartDate is string && data.khatmaStartDate.size() <= 32))
-        && (!data.keys().hasAny(['weeklyPages']) || (data.weeklyPages is list && data.weeklyPages.size() == 7 && data.weeklyPages[0] is int))
+        && (!data.keys().hasAny(['weeklyPages']) || (
+          data.weeklyPages is list
+          && data.weeklyPages.size() == 7
+          && data.weeklyPages[0] is int
+          && data.weeklyPages[0] >= 0
+          && data.weeklyPages[0] <= 10000
+        ))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -113,380 +156,6 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
-    function isValidAppAppearance(data) {
-      return data.keys().hasAll(['backgroundType', 'backgroundUrl', 'backgroundOpacity', 'backgroundBlur', 'updatedBy', 'updatedAt'])
-        && data.keys().hasOnly(['backgroundType', 'backgroundUrl', 'backgroundOpacity', 'backgroundBlur', 'appLogoScale', 'seasonalEffect', 'updatedBy', 'updatedAt'])
-        && data.backgroundType in ['default_mosque', 'preset', 'custom_url', 'custom_upload', 'none']
-        && data.backgroundUrl is string && data.backgroundUrl.size() <= 400000
-        && data.backgroundOpacity is number && data.backgroundOpacity >= 0.05 && data.backgroundOpacity <= 0.9
-        && data.backgroundBlur is int && data.backgroundBlur >= 0 && data.backgroundBlur <= 24
-        && (!data.keys().hasAny(['appLogoScale']) || data.appLogoScale in ['xs', 'sm', 'md', 'lg', 'xl', '2xl'])
-        && (!data.keys().hasAny(['seasonalEffect']) || data.seasonalEffect in ['none', 'winter_snow', 'ramadan', 'shaban', 'rajab', 'eid_adha', 'eid_fitr', 'syrian_national'])
-        && data.updatedBy is string && data.updatedBy == request.auth.uid && isValidId(data.updatedBy)
-        && data.updatedAt is timestamp;
-    }
-
-    function isValidAiConfig(data) {
-      return data.keys().hasAll([
-          'enabled', 'directivesAr', 'directivesEn', 'quickCommands',
-          'fontFamily', 'fontScale', 'updatedBy', 'updatedAt'
-        ])
-        && data.keys().hasOnly([
-          'enabled', 'directivesAr', 'directivesEn', 'quickCommands',
-          'fontFamily', 'fontScale', 'updatedBy', 'updatedAt'
-        ])
-        && data.enabled is bool
-        && data.directivesAr is string && data.directivesAr.size() <= 2500
-        && data.directivesEn is string && data.directivesEn.size() <= 2500
-        && data.quickCommands is list && data.quickCommands.size() <= 10
-        && (data.quickCommands.size() == 0 || (data.quickCommands[0] is string && data.quickCommands[0].size() >= 1 && data.quickCommands[0].size() <= 120))
-        && data.fontFamily in ['cairo', 'readex', 'naskh', 'amiri']
-        && data.fontScale in ['sm', 'md', 'lg', 'xl']
-        && data.updatedBy is string && data.updatedBy == request.auth.uid && isValidId(data.updatedBy)
-        && data.updatedAt is timestamp;
-    }
-
-    function isValidPlatformUrlField(val) {
-      return val is string && val.size() <= 500 && (val == '' || val.matches('^https://.*'));
-    }
-
-    function isValidPlatformIconField(val) {
-      return val is string
-        && val.size() <= 120000
-        && (
-          val == ''
-          || val.matches('^https://.*')
-          || val.matches('^data:image/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$')
-        );
-    }
-
-    function isValidOfficialPlatforms(data) {
-      return data.keys().hasAll([
-          'enabled',
-          'facebookUrl', 'telegramUrl', 'instagramUrl', 'tiktokUrl', 'whatsappUrl', 'chachatUrl',
-          'facebookHidden', 'telegramHidden', 'instagramHidden', 'tiktokHidden', 'whatsappHidden', 'chachatHidden',
-          'facebookIconUrl', 'telegramIconUrl', 'instagramIconUrl', 'tiktokIconUrl', 'whatsappIconUrl', 'chachatIconUrl',
-          'updatedBy', 'updatedAt'
-        ])
-        && data.keys().hasOnly([
-          'enabled',
-          'facebookUrl', 'telegramUrl', 'instagramUrl', 'tiktokUrl', 'whatsappUrl', 'chachatUrl',
-          'facebookHidden', 'telegramHidden', 'instagramHidden', 'tiktokHidden', 'whatsappHidden', 'chachatHidden',
-          'facebookIconUrl', 'telegramIconUrl', 'instagramIconUrl', 'tiktokIconUrl', 'whatsappIconUrl', 'chachatIconUrl',
-          'updatedBy', 'updatedAt'
-        ])
-        && data.enabled is bool
-        && isValidPlatformUrlField(data.facebookUrl)
-        && isValidPlatformUrlField(data.telegramUrl)
-        && isValidPlatformUrlField(data.instagramUrl)
-        && isValidPlatformUrlField(data.tiktokUrl)
-        && isValidPlatformUrlField(data.whatsappUrl)
-        && isValidPlatformUrlField(data.chachatUrl)
-        && data.facebookHidden is bool
-        && data.telegramHidden is bool
-        && data.instagramHidden is bool
-        && data.tiktokHidden is bool
-        && data.whatsappHidden is bool
-        && data.chachatHidden is bool
-        && isValidPlatformIconField(data.facebookIconUrl)
-        && isValidPlatformIconField(data.telegramIconUrl)
-        && isValidPlatformIconField(data.instagramIconUrl)
-        && isValidPlatformIconField(data.tiktokIconUrl)
-        && isValidPlatformIconField(data.whatsappIconUrl)
-        && isValidPlatformIconField(data.chachatIconUrl)
-        && data.updatedBy is string && data.updatedBy == request.auth.uid && isValidId(data.updatedBy)
-        && data.updatedAt is timestamp;
-    }
-
-    function isValidNavIcons(data) {
-      return data.keys().hasAll(['updatedBy', 'updatedAt'])
-        && data.keys().hasOnly([
-          'home', 'quran', 'listen', 'library', 'worship', 'profile',
-          'appLogo', 'tafsir', 'assistant', 'qibla', 'adhkar', 'radios',
-          'prayerTimes', 'downloads', 'appDownload',
-          'updatedBy', 'updatedAt'
-        ])
-        && (!data.keys().hasAny(['home']) || (data.home is string && data.home.size() <= 400000))
-        && (!data.keys().hasAny(['quran']) || (data.quran is string && data.quran.size() <= 400000))
-        && (!data.keys().hasAny(['listen']) || (data.listen is string && data.listen.size() <= 400000))
-        && (!data.keys().hasAny(['library']) || (data.library is string && data.library.size() <= 400000))
-        && (!data.keys().hasAny(['worship']) || (data.worship is string && data.worship.size() <= 400000))
-        && (!data.keys().hasAny(['profile']) || (data.profile is string && data.profile.size() <= 400000))
-        && (!data.keys().hasAny(['appLogo']) || (data.appLogo is string && data.appLogo.size() <= 400000))
-        && (!data.keys().hasAny(['tafsir']) || (data.tafsir is string && data.tafsir.size() <= 400000))
-        && (!data.keys().hasAny(['assistant']) || (data.assistant is string && data.assistant.size() <= 400000))
-        && (!data.keys().hasAny(['qibla']) || (data.qibla is string && data.qibla.size() <= 400000))
-        && (!data.keys().hasAny(['adhkar']) || (data.adhkar is string && data.adhkar.size() <= 400000))
-        && (!data.keys().hasAny(['radios']) || (data.radios is string && data.radios.size() <= 400000))
-        && (!data.keys().hasAny(['prayerTimes']) || (data.prayerTimes is string && data.prayerTimes.size() <= 400000))
-        && (!data.keys().hasAny(['downloads']) || (data.downloads is string && data.downloads.size() <= 400000))
-        && (!data.keys().hasAny(['appDownload']) || (data.appDownload is string && data.appDownload.size() <= 400000))
-        && data.updatedBy is string && data.updatedBy == request.auth.uid && isValidId(data.updatedBy)
-        && data.updatedAt is timestamp;
-    }
-
-    function isValidCustomIcon(data, iconId) {
-      return data.keys().hasAll(['iconId', 'targetKey', 'labelAr', 'labelEn', 'iconUrl', 'updatedBy', 'updatedAt'])
-        && data.keys().hasOnly(['iconId', 'targetKey', 'labelAr', 'labelEn', 'iconUrl', 'updatedBy', 'updatedAt'])
-        && data.iconId is string && data.iconId == iconId && isValidId(data.iconId)
-        && data.targetKey is string && data.targetKey.size() >= 1 && data.targetKey.size() <= 80 && data.targetKey.matches('^[a-zA-Z0-9_.:-]+$')
-        && data.labelAr is string && data.labelAr.size() >= 1 && data.labelAr.size() <= 80
-        && data.labelEn is string && data.labelEn.size() >= 1 && data.labelEn.size() <= 80
-        && data.iconUrl is string && data.iconUrl.size() >= 1 && data.iconUrl.size() <= 400000
-        && (
-          data.iconUrl == 'none'
-          || data.iconUrl.matches('^/.*')
-          || data.iconUrl.matches('^https://.*')
-          || data.iconUrl.matches('^data:image/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$')
-        )
-        && data.updatedBy is string && data.updatedBy == request.auth.uid && isValidId(data.updatedBy)
-        && data.updatedAt is timestamp;
-    }
-
-    function isValidAppUpdate(data) {
-      return data.keys().hasAll([
-          'enabled', 'forceUpdate', 'minVersion', 'latestVersion', 'minBuildNumber',
-          'titleAr', 'titleEn', 'messageAr', 'messageEn', 'updateUrl', 'updatedBy', 'updatedAt'
-        ])
-        && data.keys().hasOnly([
-          'enabled', 'forceUpdate', 'minVersion', 'latestVersion', 'minBuildNumber',
-          'titleAr', 'titleEn', 'messageAr', 'messageEn', 'updateUrl', 'updatedBy', 'updatedAt'
-        ])
-        && data.enabled is bool
-        && data.forceUpdate is bool
-        && data.minVersion is string && data.minVersion.size() >= 1 && data.minVersion.size() <= 32
-        && data.latestVersion is string && data.latestVersion.size() >= 1 && data.latestVersion.size() <= 32
-        && data.minBuildNumber is int && data.minBuildNumber >= 1 && data.minBuildNumber <= 1000000
-        && data.titleAr is string && data.titleAr.size() <= 120
-        && data.titleEn is string && data.titleEn.size() <= 120
-        && data.messageAr is string && data.messageAr.size() <= 1000
-        && data.messageEn is string && data.messageEn.size() <= 1000
-        && data.updateUrl is string && data.updateUrl.size() <= 1000
-        && (data.updateUrl == '' || data.updateUrl.matches('^https://.*'))
-        && data.updatedBy is string && data.updatedBy == request.auth.uid && isValidId(data.updatedBy)
-        && data.updatedAt is timestamp;
-    }
-
-    function isValidAppDownload(data) {
-      return data.keys().hasAll([
-          'enabled', 'sourceType', 'downloadUrl', 'packageId', 'fileName',
-          'fileSizeBytes', 'totalChunks', 'versionLabel', 'notesAr', 'notesEn',
-          'updatedBy', 'updatedAt'
-        ])
-        && data.keys().hasOnly([
-          'enabled', 'sourceType', 'downloadUrl', 'packageId', 'fileName',
-          'fileSizeBytes', 'totalChunks', 'versionLabel', 'notesAr', 'notesEn',
-          'updatedBy', 'updatedAt'
-        ])
-        && data.enabled is bool
-        && data.sourceType in ['link', 'file']
-        && data.downloadUrl is string && data.downloadUrl.size() <= 1000
-        && (data.downloadUrl == '' || data.downloadUrl.matches('^https://.*'))
-        && data.packageId is string && (data.packageId == '' || isValidId(data.packageId))
-        && data.fileName is string && data.fileName.size() <= 120
-        && data.fileSizeBytes is int && data.fileSizeBytes >= 0 && data.fileSizeBytes <= 65000000
-        && data.totalChunks is int && data.totalChunks >= 0 && data.totalChunks <= 150
-        && data.versionLabel is string && data.versionLabel.size() <= 32
-        && data.notesAr is string && data.notesAr.size() <= 500
-        && data.notesEn is string && data.notesEn.size() <= 500
-        && data.updatedBy is string && data.updatedBy == request.auth.uid && isValidId(data.updatedBy)
-        && data.updatedAt is timestamp;
-    }
-
-    function isValidPrayerSlotReminder(slot) {
-      return slot is map
-        && slot.keys().hasAll(['enabled', 'audioUrl', 'assetId', 'fileName', 'phraseAr'])
-        && slot.keys().hasOnly(['enabled', 'audioUrl', 'assetId', 'fileName', 'phraseAr'])
-        && slot.enabled is bool
-        && slot.audioUrl is string && slot.audioUrl.size() <= 1000
-        && (slot.audioUrl == '' || slot.audioUrl.matches('^https://.*'))
-        && slot.assetId is string && (slot.assetId == '' || isValidId(slot.assetId))
-        && slot.fileName is string && slot.fileName.size() <= 120
-        && slot.phraseAr is string && slot.phraseAr.size() <= 160;
-    }
-
-    function isValidPrayerConfig(data) {
-      return data.keys().hasAll([
-          'enabled', 'autoSyncEnabled', 'prepRemindersEnabled', 'prepMinutesFirst',
-          'prepMinutesSecond', 'prepVoiceEnabled', 'prepVoiceUrl', 'prepVoicePhraseAr',
-          'defaultSoundMode', 'announcementEnabled', 'announcementAr', 'announcementEn',
-          'customPrePrayerDuaAr', 'customPrePrayerDuaEn', 'configRevision', 'updatedBy', 'updatedAt'
-        ])
-        && data.keys().hasOnly([
-          'enabled', 'autoSyncEnabled', 'prepRemindersEnabled', 'prepMinutesFirst',
-          'prepMinutesSecond', 'prepVoiceEnabled', 'prepVoiceUrl', 'prepVoiceAssetId',
-          'prepVoiceFileName', 'prepVoicePhraseAr', 'defaultSoundMode',
-          'fajrAlarmEnabled', 'fajrAlarmUrl', 'fajrAlarmAssetId', 'fajrAlarmLabel',
-          'fajrAlarmFileName', 'prayerReminders',
-          'announcementEnabled', 'announcementAr', 'announcementEn',
-          'customPrePrayerDuaAr', 'customPrePrayerDuaEn', 'configRevision', 'updatedBy', 'updatedAt'
-        ])
-        && data.enabled is bool
-        && data.autoSyncEnabled is bool
-        && data.prepRemindersEnabled is bool
-        && data.prepMinutesFirst is int && data.prepMinutesFirst >= 5 && data.prepMinutesFirst <= 120
-        && data.prepMinutesSecond is int && data.prepMinutesSecond >= 1 && data.prepMinutesSecond <= 60
-        && data.prepVoiceEnabled is bool
-        && data.prepVoiceUrl is string && data.prepVoiceUrl.size() <= 1000
-        && (data.prepVoiceUrl == '' || data.prepVoiceUrl.matches('^https://.*'))
-        && (!data.keys().hasAny(['prepVoiceAssetId']) || (data.prepVoiceAssetId is string && (data.prepVoiceAssetId == '' || isValidId(data.prepVoiceAssetId))))
-        && (!data.keys().hasAny(['prepVoiceFileName']) || (data.prepVoiceFileName is string && data.prepVoiceFileName.size() <= 120))
-        && data.prepVoicePhraseAr is string && data.prepVoicePhraseAr.size() >= 1 && data.prepVoicePhraseAr.size() <= 160
-        && data.defaultSoundMode in ['athan_makkah', 'athan_madinah', 'athan_aqsa', 'athan_egypt', 'athan_fajr', 'chime', 'silent']
-        && (!data.keys().hasAny(['fajrAlarmEnabled']) || data.fajrAlarmEnabled is bool)
-        && (!data.keys().hasAny(['fajrAlarmUrl']) || (data.fajrAlarmUrl is string && data.fajrAlarmUrl.size() <= 1000 && (data.fajrAlarmUrl == '' || data.fajrAlarmUrl.matches('^https://.*'))))
-        && (!data.keys().hasAny(['fajrAlarmAssetId']) || (data.fajrAlarmAssetId is string && (data.fajrAlarmAssetId == '' || isValidId(data.fajrAlarmAssetId))))
-        && (!data.keys().hasAny(['fajrAlarmLabel']) || (data.fajrAlarmLabel is string && data.fajrAlarmLabel.size() <= 80))
-        && (!data.keys().hasAny(['fajrAlarmFileName']) || (data.fajrAlarmFileName is string && data.fajrAlarmFileName.size() <= 120))
-        && (!data.keys().hasAny(['prayerReminders']) || (
-          data.prayerReminders is map
-          && data.prayerReminders.keys().hasOnly(['fajr', 'dhuhr', 'jumuah', 'asr', 'maghrib', 'isha'])
-          && (!data.prayerReminders.keys().hasAny(['fajr']) || isValidPrayerSlotReminder(data.prayerReminders.fajr))
-          && (!data.prayerReminders.keys().hasAny(['dhuhr']) || isValidPrayerSlotReminder(data.prayerReminders.dhuhr))
-          && (!data.prayerReminders.keys().hasAny(['jumuah']) || isValidPrayerSlotReminder(data.prayerReminders.jumuah))
-          && (!data.prayerReminders.keys().hasAny(['asr']) || isValidPrayerSlotReminder(data.prayerReminders.asr))
-          && (!data.prayerReminders.keys().hasAny(['maghrib']) || isValidPrayerSlotReminder(data.prayerReminders.maghrib))
-          && (!data.prayerReminders.keys().hasAny(['isha']) || isValidPrayerSlotReminder(data.prayerReminders.isha))
-        ))
-        && data.announcementEnabled is bool
-        && data.announcementAr is string && data.announcementAr.size() <= 500
-        && data.announcementEn is string && data.announcementEn.size() <= 500
-        && data.customPrePrayerDuaAr is string && data.customPrePrayerDuaAr.size() <= 300
-        && data.customPrePrayerDuaEn is string && data.customPrePrayerDuaEn.size() <= 300
-        && data.configRevision is int && data.configRevision >= 1 && data.configRevision <= 1000000
-        && data.updatedBy is string && data.updatedBy == request.auth.uid && isValidId(data.updatedBy)
-        && data.updatedAt is timestamp;
-    }
-
-    function isValidPrayerAudioAsset(data, assetId) {
-      return data.keys().hasAll([
-          'assetId', 'slotKey', 'fileName', 'mimeType', 'fileSizeBytes',
-          'totalChunks', 'inlineBase64', 'uploadedBy', 'createdAt'
-        ])
-        && data.keys().hasOnly([
-          'assetId', 'slotKey', 'fileName', 'mimeType', 'fileSizeBytes',
-          'totalChunks', 'inlineBase64', 'uploadedBy', 'createdAt'
-        ])
-        && data.assetId is string && data.assetId == assetId && isValidId(data.assetId)
-        && data.slotKey in ['prep_voice', 'fajr_alarm', 'reminder_fajr', 'reminder_dhuhr', 'reminder_jumuah', 'reminder_asr', 'reminder_maghrib', 'reminder_isha']
-        && data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 120
-        && data.mimeType is string && data.mimeType.size() >= 1 && data.mimeType.size() <= 120
-        && data.fileSizeBytes is int && data.fileSizeBytes >= 1 && data.fileSizeBytes <= 5000000
-        && data.totalChunks is int && data.totalChunks >= 1 && data.totalChunks <= 12
-        && data.inlineBase64 is string && data.inlineBase64.size() <= 550000
-        && (data.totalChunks > 1 || data.inlineBase64.size() >= 1)
-        && data.uploadedBy is string && data.uploadedBy == request.auth.uid && isValidId(data.uploadedBy)
-        && data.createdAt is timestamp;
-    }
-
-    function isValidPrayerAudioChunk(data, assetId, chunkId) {
-      return data.keys().hasAll(['assetId', 'chunkId', 'chunkIndex', 'dataBase64', 'uploadedBy', 'createdAt'])
-        && data.keys().hasOnly(['assetId', 'chunkId', 'chunkIndex', 'dataBase64', 'uploadedBy', 'createdAt'])
-        && data.assetId is string && data.assetId == assetId && isValidId(data.assetId)
-        && data.chunkId is string && data.chunkId == chunkId && chunkId.matches('^chunk_[0-9]{1,2}$')
-        && data.chunkIndex is int && data.chunkIndex >= 0 && data.chunkIndex <= 11
-        && data.dataBase64 is string && data.dataBase64.size() >= 1 && data.dataBase64.size() <= 750000
-        && data.uploadedBy is string && data.uploadedBy == request.auth.uid && isValidId(data.uploadedBy)
-        && data.createdAt is timestamp;
-    }
-
-    function isValidAppRelease(data, releaseId) {
-      return data.keys().hasAll([
-          'releaseId', 'version', 'buildNumber', 'channel', 'rolloutMode', 'sourceType',
-          'downloadUrl', 'packageId', 'fileName', 'fileSizeBytes', 'notesAr', 'notesEn',
-          'status', 'createdBy', 'createdAt', 'updatedAt'
-        ])
-        && data.keys().hasOnly([
-          'releaseId', 'version', 'buildNumber', 'channel', 'rolloutMode', 'sourceType',
-          'downloadUrl', 'packageId', 'fileName', 'fileSizeBytes', 'notesAr', 'notesEn',
-          'status', 'createdBy', 'createdAt', 'updatedAt'
-        ])
-        && data.releaseId is string && data.releaseId == releaseId && isValidId(data.releaseId)
-        && data.version is string && data.version.size() >= 1 && data.version.size() <= 32
-        && data.buildNumber is int && data.buildNumber >= 1 && data.buildNumber <= 1000000
-        && data.channel in ['stable', 'beta', 'hotfix']
-        && data.rolloutMode in ['optional', 'force', 'silent']
-        && data.sourceType in ['file', 'link', 'web']
-        && data.downloadUrl is string && data.downloadUrl.size() <= 1000
-        && (data.downloadUrl == '' || data.downloadUrl.matches('^https://.*') || data.downloadUrl == '/download')
-        && data.packageId is string && (data.packageId == '' || isValidId(data.packageId))
-        && data.fileName is string && data.fileName.size() <= 120
-        && data.fileSizeBytes is int && data.fileSizeBytes >= 0 && data.fileSizeBytes <= 65000000
-        && data.notesAr is string && data.notesAr.size() <= 1000
-        && data.notesEn is string && data.notesEn.size() <= 1000
-        && data.status in ['published', 'archived']
-        && data.createdBy is string && isValidId(data.createdBy)
-        && data.createdAt is timestamp
-        && data.updatedAt is timestamp;
-    }
-
-    function isValidAppPackageMeta(data, packageId) {
-      return data.keys().hasAll([
-          'packageId', 'fileName', 'mimeType', 'fileSizeBytes', 'chunkSizeBytes',
-          'totalChunks', 'versionLabel', 'uploadedBy', 'createdAt'
-        ])
-        && data.keys().hasOnly([
-          'packageId', 'fileName', 'mimeType', 'fileSizeBytes', 'chunkSizeBytes',
-          'totalChunks', 'versionLabel', 'uploadedBy', 'createdAt'
-        ])
-        && data.packageId is string && data.packageId == packageId && isValidId(data.packageId)
-        && data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 120
-        && data.mimeType is string && data.mimeType.size() >= 1 && data.mimeType.size() <= 120
-        && data.fileSizeBytes is int && data.fileSizeBytes >= 1 && data.fileSizeBytes <= 65000000
-        && data.chunkSizeBytes is int && data.chunkSizeBytes >= 1024 && data.chunkSizeBytes <= 600000
-        && data.totalChunks is int && data.totalChunks >= 1 && data.totalChunks <= 150
-        && data.versionLabel is string && data.versionLabel.size() <= 32
-        && data.uploadedBy is string && data.uploadedBy == request.auth.uid && isValidId(data.uploadedBy)
-        && data.createdAt is timestamp;
-    }
-
-    function isValidAppPackageChunk(data, packageId, chunkId) {
-      return data.keys().hasAll(['packageId', 'chunkId', 'chunkIndex', 'dataBase64', 'uploadedBy', 'createdAt'])
-        && data.keys().hasOnly(['packageId', 'chunkId', 'chunkIndex', 'dataBase64', 'uploadedBy', 'createdAt'])
-        && data.packageId is string && data.packageId == packageId && isValidId(data.packageId)
-        && data.chunkId is string && data.chunkId == chunkId && chunkId.matches('^chunk_[0-9]{1,3}$')
-        && data.chunkIndex is int && data.chunkIndex >= 0 && data.chunkIndex <= 149
-        && data.dataBase64 is string && data.dataBase64.size() >= 1 && data.dataBase64.size() <= 800000
-        && data.uploadedBy is string && data.uploadedBy == request.auth.uid && isValidId(data.uploadedBy)
-        && data.createdAt is timestamp;
-    }
-
-    function isValidReciterPortrait(data, reciterId) {
-      return data.keys().hasAll(['reciterId', 'photoUrl', 'updatedBy', 'updatedAt'])
-        && data.keys().hasOnly(['reciterId', 'photoUrl', 'updatedBy', 'updatedAt'])
-        && reciterId.matches('^[0-9]{1,8}$')
-        && data.reciterId is int && data.reciterId >= 1 && data.reciterId <= 100000
-        && string(data.reciterId) == reciterId
-        && data.photoUrl is string && data.photoUrl.size() >= 8 && data.photoUrl.size() <= 180000
-        && (data.photoUrl.matches('^https://.*') || data.photoUrl.matches('^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$'))
-        && data.updatedBy is string && data.updatedBy == request.auth.uid && isValidId(data.updatedBy)
-        && data.updatedAt is timestamp;
-    }
-
-    function isValidVisitRecord(data, visitId) {
-      return data.keys().hasAll(['visitId', 'country', 'countryCode', 'city', 'deviceType', 'language', 'path', 'createdAt'])
-        && data.keys().hasOnly(['visitId', 'country', 'countryCode', 'city', 'deviceType', 'language', 'path', 'appVersion', 'buildNumber', 'createdAt'])
-        && data.visitId is string && data.visitId == visitId && isValidId(data.visitId)
-        && data.country is string && data.country.size() >= 1 && data.country.size() <= 80
-        && data.countryCode is string && data.countryCode.size() >= 2 && data.countryCode.size() <= 8
-        && data.city is string && data.city.size() <= 80
-        && data.deviceType in ['mobile', 'tablet', 'desktop']
-        && data.language in ['ar', 'en']
-        && data.path is string && data.path.size() >= 1 && data.path.size() <= 120
-        && (!data.keys().hasAny(['appVersion']) || (data.appVersion is string && data.appVersion.size() >= 1 && data.appVersion.size() <= 32))
-        && (!data.keys().hasAny(['buildNumber']) || (data.buildNumber is int && data.buildNumber >= 1 && data.buildNumber <= 1000000))
-        && data.createdAt is timestamp;
-    }
-
-    function isValidAdminUser(data, uid) {
-      return data.keys().hasAll(['uid', 'email', 'addedBy', 'createdAt'])
-        && data.keys().hasOnly(['uid', 'email', 'addedBy', 'createdAt'])
-        && data.uid is string && data.uid == uid && isValidId(data.uid)
-        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
-        && data.addedBy is string && data.addedBy == request.auth.uid && isValidId(data.addedBy)
-        && data.createdAt is timestamp;
-    }
-
     function isValidAiQuota(data, uid, dateKey) {
       return data.keys().hasAll(['uid', 'dateKey', 'pointsUsed', 'updatedAt'])
         && data.keys().hasOnly(['uid', 'dateKey', 'pointsUsed', 'cycleLimit', 'firstBonusDone', 'updatedAt'])
@@ -499,7 +168,32 @@ service cloud.firestore {
           (data.keys().hasAny(['cycleLimit']) && data.pointsUsed <= data.cycleLimit)
           || (!data.keys().hasAny(['cycleLimit']) && data.pointsUsed <= 10)
         )
+        && (!data.keys().hasAny(['firstBonusDone']) || data.firstBonusDone == false || !data.keys().hasAny(['cycleLimit']) || data.cycleLimit == 10)
         && data.updatedAt is timestamp;
+    }
+
+    function isValidSurveyResponse(data, surveyId, responseId) {
+      return data.keys().hasAll([
+          'responseId', 'surveyId', 'respondentUid', 'respondentName',
+          'answers', 'source', 'language', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'responseId', 'surveyId', 'respondentUid', 'respondentName',
+          'answers', 'source', 'language', 'createdAt'
+        ])
+        && data.responseId is string && data.responseId == responseId && isValidId(data.responseId)
+        && data.surveyId is string && data.surveyId == surveyId && isValidId(data.surveyId)
+        && data.respondentUid is string && isValidId(data.respondentUid)
+        && data.respondentName is string && data.respondentName.size() <= 80
+        && data.answers is list && data.answers.size() >= 1 && data.answers.size() <= 15
+        && data.answers[0] is map
+        && data.answers[0].keys().hasAll(['questionId', 'answerText'])
+        && data.answers[0].keys().hasOnly(['questionId', 'answerText'])
+        && data.answers[0].questionId is string && isValidId(data.answers[0].questionId)
+        && data.answers[0].answerText is string && data.answers[0].answerText.size() <= 2000
+        && data.source in ['app', 'link']
+        && data.language in ['ar', 'en']
+        && data.createdAt is timestamp;
     }
 
     function isValidSupportTicket(data, ticketId) {
@@ -530,472 +224,330 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
-    function isValidSupportMessage(data, ticketId, messageId) {
+    function isValidSupportMessage(data, authUid, ticketId, messageId) {
       return data.keys().hasAll(['id', 'ticketId', 'ticketOwnerUid', 'senderUid', 'senderName', 'senderRole', 'text', 'createdAt'])
         && data.keys().hasOnly(['id', 'ticketId', 'ticketOwnerUid', 'senderUid', 'senderName', 'senderRole', 'text', 'createdAt'])
         && data.id is string && data.id == messageId && isValidId(data.id)
         && data.ticketId is string && data.ticketId == ticketId && isValidId(data.ticketId)
         && data.ticketOwnerUid is string && isValidId(data.ticketOwnerUid)
-        && data.senderUid is string && data.senderUid == request.auth.uid && isValidId(data.senderUid)
+        && data.senderUid is string && data.senderUid == authUid && isValidId(data.senderUid)
         && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 80
         && data.senderRole in ['user', 'admin']
         && data.text is string && data.text.size() >= 1 && data.text.size() <= 3000
         && data.createdAt is timestamp;
     }
 
-    function isValidSurvey(data, surveyId) {
-      return data.keys().hasAll([
-          'surveyId', 'titleAr', 'titleEn', 'descriptionAr', 'descriptionEn',
-          'status', 'notifyInApp', 'questions', 'createdBy', 'createdAt', 'updatedAt'
-        ])
-        && data.keys().hasOnly([
-          'surveyId', 'titleAr', 'titleEn', 'descriptionAr', 'descriptionEn',
-          'status', 'notifyInApp', 'questions', 'createdBy', 'createdAt', 'updatedAt'
-        ])
-        && data.surveyId is string && data.surveyId == surveyId && isValidId(data.surveyId)
-        && data.titleAr is string && data.titleAr.size() >= 1 && data.titleAr.size() <= 160
-        && data.titleEn is string && data.titleEn.size() <= 160
-        && data.descriptionAr is string && data.descriptionAr.size() <= 1500
-        && data.descriptionEn is string && data.descriptionEn.size() <= 1500
-        && data.status in ['active', 'closed']
-        && data.notifyInApp is bool
-        && data.questions is list && data.questions.size() >= 1 && data.questions.size() <= 15
-        && data.questions[0] is map
-        && data.questions[0].keys().hasAll(['id', 'type', 'promptAr', 'promptEn', 'required', 'options'])
-        && data.questions[0].keys().hasOnly(['id', 'type', 'promptAr', 'promptEn', 'required', 'options'])
-        && data.questions[0].id is string && isValidId(data.questions[0].id)
-        && data.questions[0].type in ['single', 'multiple', 'rating', 'text']
-        && data.questions[0].promptAr is string && data.questions[0].promptAr.size() >= 1 && data.questions[0].promptAr.size() <= 300
-        && data.questions[0].promptEn is string && data.questions[0].promptEn.size() <= 300
-        && data.questions[0].required is bool
-        && data.questions[0].options is list && data.questions[0].options.size() <= 10
-        && data.createdBy is string && isValidId(data.createdBy)
-        && data.createdAt is timestamp
-        && data.updatedAt is timestamp;
-    }
-
-    function isValidSurveyResponse(data, surveyId, responseId) {
-      return data.keys().hasAll([
-          'responseId', 'surveyId', 'respondentUid', 'respondentName',
-          'answers', 'source', 'language', 'createdAt'
-        ])
-        && data.keys().hasOnly([
-          'responseId', 'surveyId', 'respondentUid', 'respondentName',
-          'answers', 'source', 'language', 'createdAt'
-        ])
-        && data.responseId is string && data.responseId == responseId && isValidId(data.responseId)
-        && data.surveyId is string && data.surveyId == surveyId && isValidId(data.surveyId)
-        && data.respondentUid is string && isValidId(data.respondentUid)
-        && data.respondentName is string && data.respondentName.size() <= 80
-        && data.answers is list && data.answers.size() >= 1 && data.answers.size() <= 15
-        && data.answers[0] is map
-        && data.answers[0].keys().hasAll(['questionId', 'answerText'])
-        && data.answers[0].keys().hasOnly(['questionId', 'answerText'])
-        && data.answers[0].questionId is string && isValidId(data.answers[0].questionId)
-        && data.answers[0].answerText is string && data.answers[0].answerText.size() <= 2000
-        && data.source in ['app', 'link']
+    function isValidVisitRecord(data, visitId) {
+      return data.keys().hasAll(['visitId', 'country', 'countryCode', 'city', 'deviceType', 'language', 'path', 'createdAt'])
+        && data.keys().hasOnly(['visitId', 'country', 'countryCode', 'city', 'deviceType', 'language', 'path', 'appVersion', 'buildNumber', 'createdAt'])
+        && data.visitId is string && data.visitId == visitId && isValidId(data.visitId)
+        && data.country is string && data.country.size() >= 1 && data.country.size() <= 80
+        && data.countryCode is string && data.countryCode.size() >= 2 && data.countryCode.size() <= 8
+        && data.city is string && data.city.size() <= 80
+        && data.deviceType in ['mobile', 'tablet', 'desktop']
         && data.language in ['ar', 'en']
+        && data.path is string && data.path.size() >= 1 && data.path.size() <= 120
+        && (!data.keys().hasAny(['appVersion']) || (data.appVersion is string && data.appVersion.size() >= 1 && data.appVersion.size() <= 32))
+        && (!data.keys().hasAny(['buildNumber']) || (data.buildNumber is int && data.buildNumber >= 1 && data.buildNumber <= 1000000))
         && data.createdAt is timestamp;
     }
 
-    function isValidAppNotification(data, notificationId) {
-      return data.keys().hasAll([
-          'notificationId', 'titleAr', 'titleEn', 'bodyAr', 'bodyEn',
-          'category', 'targetRoute', 'actionUrl', 'status', 'sendPush',
-          'createdBy', 'createdAt', 'updatedAt'
-        ])
-        && data.keys().hasOnly([
-          'notificationId', 'titleAr', 'titleEn', 'bodyAr', 'bodyEn',
-          'category', 'targetRoute', 'actionUrl', 'status', 'sendPush',
-          'createdBy', 'createdAt', 'updatedAt'
-        ])
-        && data.notificationId is string && data.notificationId == notificationId && isValidId(data.notificationId)
-        && data.titleAr is string && data.titleAr.size() >= 1 && data.titleAr.size() <= 140
-        && data.titleEn is string && data.titleEn.size() <= 140
-        && data.bodyAr is string && data.bodyAr.size() >= 1 && data.bodyAr.size() <= 1000
-        && data.bodyEn is string && data.bodyEn.size() <= 1000
-        && data.category in ['announcement', 'update', 'reminder', 'maintenance']
-        && data.targetRoute in ['', '/', '/quran', '/tafsir', '/recitations', '/library', '/adhkar', '/prayer-times', '/profile']
-        && data.actionUrl is string && data.actionUrl.size() <= 1000
-        && (data.actionUrl == '' || data.actionUrl.matches('^https://.*'))
-        && data.status in ['active', 'archived']
-        && data.sendPush is bool
-        && data.createdBy is string && isValidId(data.createdBy)
-        && data.createdAt is timestamp
-        && data.updatedAt is timestamp;
+    // =========================================================================
+    // SECTION 3: SEPARATED SECURITY DOMAINS (MATCH BLOCKS)
+    // =========================================================================
+
+    // -------------------------------------------------------------------------
+    // DOMAIN 1: GOVERNANCE & SCOPED ADMIN REGISTRY (/admins)
+    // Strictly controlled by verified Tier 0 Root Admin.
+    // -------------------------------------------------------------------------
+    match /admins/{uid} {
+      allow get: if isValidId(uid) && (isOwner(request.auth, uid) || isRootAdmin(request.auth));
+      allow list: if isRootAdmin(request.auth);
+      allow create, update, delete: if isValidId(uid) && isRootAdmin(request.auth);
     }
 
+    // -------------------------------------------------------------------------
+    // DOMAIN 2: USER IDENTITY, PII ISOLATION & PERSONAL LEDGER (/users)
+    // Co-admins cannot access or mutate user PII; root admin has read/cleanup only.
+    // -------------------------------------------------------------------------
     match /users/{uid} {
-      allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
-      allow list: if isRootAdmin();
+      allow get: if isValidId(uid) && (isOwner(request.auth, uid) || isRootAdmin(request.auth));
+      allow list: if isRootAdmin(request.auth);
       allow create: if isValidId(uid)
-        && isVerified()
-        && isOwner(uid)
-        && isValidUserProfile(incoming(), uid)
-        
-        ;
+        && isVerifiedOwner(request.auth, uid)
+        && isValidUserProfile(request.resource.data, uid);
       allow update: if isValidId(uid)
-        && isVerified()
-        && (isOwner(uid) || isAdmin())
-        && isValidUserProfile(incoming(), uid)
-        && incoming().uid == existing().uid
-        && incoming().createdAt == existing().createdAt
-        
-        && incoming().diff(existing()).affectedKeys().hasOnly([
+        && isVerifiedOwner(request.auth, uid)
+        && isValidUserProfile(request.resource.data, uid)
+        && request.resource.data.uid == resource.data.uid
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'displayName', 'email', 'language', 'theme', 'defaultReciterId',
           'streakDays', 'lastReadPage', 'lastReadSurah', 'lastReadAyah', 'lastReadDate',
           'khatmaTargetDays', 'khatmaCurrentPage', 'khatmaStartDate', 'weeklyPages',
           'updatedAt'
         ]);
-      allow delete: if isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow delete: if isValidId(uid) && (isOwner(request.auth, uid) || isRootAdmin(request.auth));
 
       match /bookmarks/{bookmarkId} {
-        allow get: if isValidId(uid) && isValidId(bookmarkId) && isOwner(uid);
-        allow list: if isValidId(uid) && isOwner(uid) && resource.data.uid == request.auth.uid;
+        allow get: if isValidId(uid) && isValidId(bookmarkId) && isOwner(request.auth, uid);
+        allow list: if isValidId(uid) && isOwner(request.auth, uid) && resource.data.uid == request.auth.uid;
         allow create: if isValidId(uid) && isValidId(bookmarkId)
-          && isVerified()
-          && isOwner(uid)
-          && exists(/databases/$(database)/documents/users/$(uid))
-          && isValidVerseBookmark(incoming(), uid)
-          
-          ;
+          && isVerifiedOwner(request.auth, uid)
+          && isValidVerseBookmark(request.resource.data, uid);
         allow update: if isValidId(uid) && isValidId(bookmarkId)
-          && isVerified()
-          && isOwner(uid)
-          && exists(/databases/$(database)/documents/users/$(uid))
-          && isValidVerseBookmark(incoming(), uid)
-          && incoming().uid == existing().uid
-          && incoming().verseKey == existing().verseKey
-          && incoming().createdAt == existing().createdAt
-          
-          && incoming().diff(existing()).affectedKeys().hasOnly(['highlightColor', 'note', 'updatedAt']);
-        allow delete: if isValidId(uid) && isValidId(bookmarkId) && isOwner(uid);
+          && isVerifiedOwner(request.auth, uid)
+          && isValidVerseBookmark(request.resource.data, uid)
+          && request.resource.data.uid == resource.data.uid
+          && request.resource.data.verseKey == resource.data.verseKey
+          && request.resource.data.createdAt == resource.data.createdAt
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['highlightColor', 'note', 'updatedAt']);
+        allow delete: if isValidId(uid) && isValidId(bookmarkId) && isOwner(request.auth, uid);
       }
 
       match /memorization/{itemId} {
-        allow get: if isValidId(uid) && isValidId(itemId) && isOwner(uid);
-        allow list: if isValidId(uid) && isOwner(uid) && resource.data.uid == request.auth.uid;
+        allow get: if isValidId(uid) && isValidId(itemId) && isOwner(request.auth, uid);
+        allow list: if isValidId(uid) && isOwner(request.auth, uid) && resource.data.uid == request.auth.uid;
         allow create: if isValidId(uid) && isValidId(itemId)
-          && isVerified()
-          && isOwner(uid)
-          && exists(/databases/$(database)/documents/users/$(uid))
-          && isValidMemorizationItem(incoming(), uid)
-          
-          ;
+          && isVerifiedOwner(request.auth, uid)
+          && isValidMemorizationItem(request.resource.data, uid);
         allow update: if isValidId(uid) && isValidId(itemId)
-          && isVerified()
-          && isOwner(uid)
-          && exists(/databases/$(database)/documents/users/$(uid))
-          && isValidMemorizationItem(incoming(), uid)
-          && incoming().uid == existing().uid
-          && incoming().createdAt == existing().createdAt
-          
-          && incoming().diff(existing()).affectedKeys().hasOnly(['repetitions', 'easeFactor', 'intervalDays', 'nextReviewDate', 'updatedAt']);
-        allow delete: if isValidId(uid) && isValidId(itemId) && isOwner(uid);
+          && isVerifiedOwner(request.auth, uid)
+          && isValidMemorizationItem(request.resource.data, uid)
+          && request.resource.data.uid == resource.data.uid
+          && request.resource.data.createdAt == resource.data.createdAt
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['repetitions', 'easeFactor', 'intervalDays', 'nextReviewDate', 'updatedAt']);
+        allow delete: if isValidId(uid) && isValidId(itemId) && isOwner(request.auth, uid);
       }
 
       match /favoriteRadios/{radioId} {
-        allow get: if isValidId(uid) && isValidId(radioId) && isOwner(uid);
-        allow list: if isValidId(uid) && isOwner(uid) && resource.data.uid == request.auth.uid;
+        allow get: if isValidId(uid) && isValidId(radioId) && isOwner(request.auth, uid);
+        allow list: if isValidId(uid) && isOwner(request.auth, uid) && resource.data.uid == request.auth.uid;
         allow create: if isValidId(uid) && isValidId(radioId)
-          && isVerified()
-          && isOwner(uid)
-          && exists(/databases/$(database)/documents/users/$(uid))
-          && isValidFavoriteRadio(incoming(), uid)
-          ;
-        allow update: if isAdmin();
-        allow delete: if isValidId(uid) && isValidId(radioId) && isOwner(uid);
+          && isVerifiedOwner(request.auth, uid)
+          && isValidFavoriteRadio(request.resource.data, uid);
+        allow update: if false;
+        allow delete: if isValidId(uid) && isValidId(radioId) && isOwner(request.auth, uid);
       }
 
       match /aiQuota/{dateKey} {
-        allow get: if isValidId(uid) && isValidId(dateKey) && isOwner(uid);
-        allow list: if isValidId(uid) && isOwner(uid) && resource.data.uid == request.auth.uid;
+        allow get: if isValidId(uid) && isValidId(dateKey) && (isOwner(request.auth, uid) || isRootAdmin(request.auth));
+        allow list: if isValidId(uid) && ((isOwner(request.auth, uid) && resource.data.uid == request.auth.uid) || isRootAdmin(request.auth));
         allow create: if isValidId(uid) && isValidId(dateKey)
-          && isVerified()
-          && isOwner(uid)
-          && exists(/databases/$(database)/documents/users/$(uid))
-          && isValidAiQuota(incoming(), uid, dateKey)
-          && (!incoming().keys().hasAny(['firstBonusDone']) || incoming().firstBonusDone == false || !incoming().keys().hasAny(['cycleLimit']) || incoming().cycleLimit == 10)
-          ;
+          && isVerifiedOwner(request.auth, uid)
+          && isValidAiQuota(request.resource.data, uid, dateKey);
         allow update: if isValidId(uid) && isValidId(dateKey)
-          && isVerified()
-          && isOwner(uid)
-          && exists(/databases/$(database)/documents/users/$(uid))
-          && isValidAiQuota(incoming(), uid, dateKey)
-          && incoming().uid == existing().uid
-          && incoming().dateKey == existing().dateKey
+          && isVerifiedOwner(request.auth, uid)
+          && isValidAiQuota(request.resource.data, uid, dateKey)
+          && request.resource.data.uid == resource.data.uid
+          && request.resource.data.dateKey == resource.data.dateKey
           && (
-            incoming().pointsUsed >= existing().pointsUsed
-            || request.time >= existing().updatedAt + duration.value(17, 'h')
+            request.resource.data.pointsUsed >= resource.data.pointsUsed
+            || request.time >= resource.data.updatedAt + duration.value(17, 'h')
           )
-          && (!existing().keys().hasAny(['firstBonusDone']) || existing().firstBonusDone == false || (incoming().keys().hasAny(['firstBonusDone']) && incoming().firstBonusDone == true && (!incoming().keys().hasAny(['cycleLimit']) || incoming().cycleLimit == 10)))
-          && (existing().keys().hasAny(['cycleLimit']) || !incoming().keys().hasAny(['cycleLimit']) || incoming().cycleLimit == 10)
-          && (!existing().keys().hasAny(['cycleLimit']) || !incoming().keys().hasAny(['cycleLimit']) || incoming().cycleLimit <= existing().cycleLimit)
-          
-          && incoming().diff(existing()).affectedKeys().hasOnly(['pointsUsed', 'cycleLimit', 'firstBonusDone', 'updatedAt']);
+          && (
+            !resource.data.keys().hasAny(['firstBonusDone'])
+            || resource.data.firstBonusDone == false
+            || (request.resource.data.keys().hasAny(['firstBonusDone']) && request.resource.data.firstBonusDone == true)
+          )
+          && (resource.data.keys().hasAny(['cycleLimit']) || !request.resource.data.keys().hasAny(['cycleLimit']) || request.resource.data.cycleLimit == 10)
+          && (!resource.data.keys().hasAny(['cycleLimit']) || !request.resource.data.keys().hasAny(['cycleLimit']) || request.resource.data.cycleLimit <= resource.data.cycleLimit)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['pointsUsed', 'cycleLimit', 'firstBonusDone', 'updatedAt']);
         allow delete: if false;
       }
     }
 
+    // -------------------------------------------------------------------------
+    // DOMAIN 3: PUBLIC APP CONFIG & VISUAL ASSETS (SEPARATED ADMIN SCOPES)
+    // Simple admin-gated writes with no brittle schema or timestamp guards.
+    // -------------------------------------------------------------------------
     match /appConfig/{configId} {
-      allow read: if isValidId(configId);
+      allow get: if isValidId(configId);
+      allow list: if false;
       allow create, update: if isValidId(configId)
-        && isAdmin()
-        
         && (
-          (configId == 'appearance' && isValidAppAppearance(incoming()))
-          || (configId == 'appUpdate' && isValidAppUpdate(incoming()))
-          || (configId == 'navIcons' && isValidNavIcons(incoming()))
-          || (configId == 'appDownload' && isValidAppDownload(incoming()))
-          || (configId == 'prayerConfig')
-          || (configId == 'aiConfig' && isValidAiConfig(incoming()))
-          || (configId == 'officialPlatforms' && isValidOfficialPlatforms(incoming()))
+          (configId in ['appearance', 'navIcons', 'officialPlatforms'] && hasAdminScope(request.auth, 'appearance'))
+          || (configId in ['appUpdate', 'appDownload'] && hasAdminScope(request.auth, 'releases'))
+          || (configId == 'prayerConfig' && hasAdminScope(request.auth, 'prayer'))
+          || (configId == 'aiConfig' && hasAdminScope(request.auth, 'ai'))
+          || isRootAdmin(request.auth)
         );
       allow delete: if false;
     }
 
+    match /customIcons/{iconId} {
+      allow get: if isValidId(iconId);
+      allow list: if resource.data.iconId is string;
+      allow create, update, delete: if isValidId(iconId) && hasAdminScope(request.auth, 'appearance');
+    }
+
+    match /reciterPortraits/{reciterId} {
+      allow get: if isValidId(reciterId);
+      allow list: if resource.data.reciterId is int && resource.data.reciterId >= 1;
+      allow create, update, delete: if isValidId(reciterId) && hasAdminScope(request.auth, 'reciters');
+    }
+
+    // -------------------------------------------------------------------------
+    // DOMAIN 4: APP RELEASES, INSTALLER PACKAGES & PRAYER AUDIO ASSETS
+    // Isolated strictly to 'releases' and 'prayer' admin scopes.
+    // -------------------------------------------------------------------------
     match /appReleases/{releaseId} {
-      allow get: if isValidId(releaseId);
-      allow list: if resource.data.releaseId is string;
-      allow create: if isValidId(releaseId)
-        && isAdmin()
-        && isValidAppRelease(incoming(), releaseId)
-        && incoming().createdBy == request.auth.uid
-        
-        ;
-      allow update: if isValidId(releaseId)
-        && isAdmin()
-        && isValidAppRelease(incoming(), releaseId)
-        && incoming().releaseId == existing().releaseId
-        && incoming().createdBy == existing().createdBy
-        && incoming().createdAt == existing().createdAt
-        ;
-      allow delete: if isValidId(releaseId) && isAdmin();
+      allow get: if isValidId(releaseId) && hasAdminScope(request.auth, 'releases');
+      allow list: if hasAdminScope(request.auth, 'releases');
+      allow create, update, delete: if isValidId(releaseId) && hasAdminScope(request.auth, 'releases');
     }
 
     match /appPackages/{packageId} {
       allow get: if isValidId(packageId);
       allow list: if false;
-      allow create: if isValidId(packageId)
-        && isAdmin()
-        && isValidAppPackageMeta(incoming(), packageId)
-        ;
-      allow update: if isAdmin();
-      allow delete: if isValidId(packageId) && isAdmin();
+      allow create, update, delete: if isValidId(packageId) && hasAdminScope(request.auth, 'releases');
 
       match /chunks/{chunkId} {
         allow get: if isValidId(packageId) && isValidId(chunkId) && chunkId.matches('^chunk_[0-9]{1,3}$');
         allow list: if false;
-        allow create: if isValidId(packageId)
-          && isValidId(chunkId)
-          && isAdmin()
-          && isValidAppPackageChunk(incoming(), packageId, chunkId)
-          
-          && exists(/databases/$(database)/documents/appPackages/$(packageId))
-          && get(/databases/$(database)/documents/appPackages/$(packageId)).data.uploadedBy == request.auth.uid;
-        allow update: if isAdmin();
-        allow delete: if isValidId(packageId) && isValidId(chunkId) && isAdmin();
+        allow create, update, delete: if isValidId(packageId) && isValidId(chunkId)
+          && chunkId.matches('^chunk_[0-9]{1,3}$')
+          && hasAdminScope(request.auth, 'releases')
+          && exists(/databases/$(database)/documents/appPackages/$(packageId));
       }
     }
 
     match /prayerAudioAssets/{assetId} {
       allow get: if isValidId(assetId);
       allow list: if false;
-      allow create: if isValidId(assetId)
-        && isAdmin()
-        
-        ;
-      allow update: if isAdmin();
-      allow delete: if isValidId(assetId) && isAdmin();
+      allow create, update, delete: if isValidId(assetId) && hasAdminScope(request.auth, 'prayer');
 
       match /chunks/{chunkId} {
         allow get: if isValidId(assetId) && isValidId(chunkId) && chunkId.matches('^chunk_[0-9]{1,2}$');
         allow list: if false;
-        allow create: if isValidId(assetId)
-          && isValidId(chunkId)
-          && isAdmin()
-          
-          
-          && exists(/databases/$(database)/documents/prayerAudioAssets/$(assetId))
-          && get(/databases/$(database)/documents/prayerAudioAssets/$(assetId)).data.uploadedBy == request.auth.uid;
-        allow update: if isAdmin();
-        allow delete: if isValidId(assetId) && isValidId(chunkId) && isAdmin();
+        allow create, update, delete: if isValidId(assetId) && isValidId(chunkId)
+          && chunkId.matches('^chunk_[0-9]{1,2}$')
+          && hasAdminScope(request.auth, 'prayer')
+          && exists(/databases/$(database)/documents/prayerAudioAssets/$(assetId));
       }
     }
 
-    match /reciterPortraits/{reciterId} {
-      allow get: if isValidId(reciterId);
-      allow list: if resource.data.reciterId >= 1;
-      allow create: if isValidId(reciterId)
-        && isAdmin()
-        && isValidReciterPortrait(incoming(), reciterId)
-        ;
-      allow update: if isValidId(reciterId)
-        && isAdmin()
-        && isValidReciterPortrait(incoming(), reciterId)
-        && incoming().reciterId == existing().reciterId
-        
-        && incoming().diff(existing()).affectedKeys().hasOnly(['photoUrl', 'updatedBy', 'updatedAt']);
-      allow delete: if isValidId(reciterId) && isAdmin();
+    // -------------------------------------------------------------------------
+    // DOMAIN 5: BROADCAST NOTIFICATIONS, COMMUNITY SURVEYS & LIVE SUPPORT
+    // Separated 'communications' vs 'support' scopes; PII protected.
+    // -------------------------------------------------------------------------
+    match /appNotifications/{notificationId} {
+      allow get: if isValidId(notificationId)
+        && ((resource != null && resource.data.status == 'active') || hasAdminScope(request.auth, 'communications'));
+      allow list: if resource.data.status == 'active' || hasAdminScope(request.auth, 'communications');
+      allow create, update, delete: if isValidId(notificationId) && hasAdminScope(request.auth, 'communications');
     }
 
-    match /customIcons/{iconId} {
-      allow get: if isValidId(iconId);
-      allow list: if resource.data.iconId is string;
-      allow create: if isValidId(iconId)
-        && isAdmin()
-        && isValidCustomIcon(incoming(), iconId)
-        ;
-      allow update: if isValidId(iconId)
-        && isAdmin()
-        && isValidCustomIcon(incoming(), iconId)
-        && incoming().iconId == existing().iconId
-        
-        && incoming().diff(existing()).affectedKeys().hasOnly(['targetKey', 'labelAr', 'labelEn', 'iconUrl', 'updatedBy', 'updatedAt']);
-      allow delete: if isValidId(iconId) && isAdmin();
-    }
+    match /surveys/{surveyId} {
+      allow get: if isValidId(surveyId);
+      allow list: if (resource.data.status == 'active' && resource.data.notifyInApp == true) || hasAdminScope(request.auth, 'communications');
+      allow create, update, delete: if isValidId(surveyId) && hasAdminScope(request.auth, 'communications');
 
-    match /visits/{visitId} {
-      allow get: if isValidId(visitId) && isAdmin();
-      allow list: if isAdmin();
-      allow create: if isValidId(visitId)
-        && isValidVisitRecord(incoming(), visitId)
-        ;
-      allow update: if isAdmin();
-      allow delete: if isValidId(visitId) && isAdmin();
-    }
-
-    match /admins/{uid} {
-      allow get: if isValidId(uid) && (isOwner(uid) || isRootAdmin());
-      allow list: if isRootAdmin();
-      allow create: if isValidId(uid)
-        && isRootAdmin()
-        && isValidAdminUser(incoming(), uid)
-        ;
-      allow update: if isAdmin();
-      allow delete: if isValidId(uid) && isRootAdmin();
+      match /responses/{responseId} {
+        allow get: if isValidId(surveyId) && isValidId(responseId)
+          && (
+            (isSignedIn(request.auth) && resource != null && resource.data.respondentUid == request.auth.uid)
+            || hasAdminScope(request.auth, 'communications')
+          );
+        allow list: if (isSignedIn(request.auth) && resource.data.respondentUid == request.auth.uid)
+          || hasAdminScope(request.auth, 'communications');
+        allow create: if isValidId(surveyId) && isValidId(responseId)
+          && isValidSurveyResponse(request.resource.data, surveyId, responseId)
+          && (
+            (!isSignedIn(request.auth) && request.resource.data.respondentUid == 'guest')
+            || (isSignedIn(request.auth) && (request.resource.data.respondentUid == request.auth.uid || request.resource.data.respondentUid == 'guest'))
+          )
+          && exists(/databases/$(database)/documents/surveys/$(surveyId))
+          && get(/databases/$(database)/documents/surveys/$(surveyId)).data.status == 'active';
+        allow update: if false;
+        allow delete: if isValidId(surveyId) && isValidId(responseId) && isRootAdmin(request.auth);
+      }
     }
 
     match /supportTickets/{ticketId} {
-      allow get: if isValidId(ticketId) && (isOwner(resource.data.uid) || isAdmin());
-      allow list: if isRootAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid);
-      allow create: if isValidId(ticketId)
-        && isVerified()
-        && isOwner(incoming().uid)
-        && isValidSupportTicket(incoming(), ticketId)
-        && incoming().keys().hasAny(['ticketNumber'])
-        && incoming().ticketNumber.matches('^NOUR-[0-9]{4,8}$')
-        && incoming().status == 'open'
-        && incoming().lastSenderRole == 'user'
-        && !incoming().keys().hasAny(['closedBy'])
-        
-        ;
-      allow update: if isValidId(ticketId)
-        && isVerified()
-        && isValidSupportTicket(incoming(), ticketId)
-        && incoming().id == existing().id
-        && (!existing().keys().hasAny(['ticketNumber']) || incoming().ticketNumber == existing().ticketNumber)
-        && incoming().uid == existing().uid
-        && incoming().category == existing().category
-        && incoming().title == existing().title
-        && incoming().description == existing().description
-        && incoming().wordCount == existing().wordCount
-        && incoming().createdAt == existing().createdAt
-        
+      allow get: if isValidId(ticketId)
+        && isSignedIn(request.auth)
         && (
-          (isOwner(existing().uid)
-            && existing().status != 'closed'
-            && incoming().status == existing().status
-            && incoming().lastSenderRole == 'user'
-            && incoming().diff(existing()).affectedKeys().hasOnly(['lastMessagePreview', 'lastSenderRole', 'updatedAt']))
-          || (isAdmin()
-            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'lastMessagePreview', 'lastSenderRole', 'closedBy', 'updatedAt']))
+          (resource != null && isOwner(request.auth, resource.data.uid))
+          || hasAdminScope(request.auth, 'support')
         );
-      allow delete: if isValidId(ticketId) && isAdmin();
+      allow list: if (isSignedIn(request.auth) && resource.data.uid == request.auth.uid) || hasAdminScope(request.auth, 'support');
+      allow create: if isValidId(ticketId)
+        && isVerified(request.auth)
+        && isValidSupportTicket(request.resource.data, ticketId)
+        && isOwner(request.auth, request.resource.data.uid)
+        && request.resource.data.keys().hasAny(['ticketNumber'])
+        && request.resource.data.ticketNumber.matches('^NOUR-[0-9A-Z]{4,10}$')
+        && request.resource.data.status == 'open'
+        && request.resource.data.lastSenderRole == 'user'
+        && !request.resource.data.keys().hasAny(['closedBy']);
+      allow update: if isValidId(ticketId)
+        && isVerified(request.auth)
+        && isValidSupportTicket(request.resource.data, ticketId)
+        && request.resource.data.id == resource.data.id
+        && (!resource.data.keys().hasAny(['ticketNumber']) || request.resource.data.ticketNumber == resource.data.ticketNumber)
+        && request.resource.data.uid == resource.data.uid
+        && request.resource.data.category == resource.data.category
+        && request.resource.data.title == resource.data.title
+        && request.resource.data.description == resource.data.description
+        && request.resource.data.wordCount == resource.data.wordCount
+        && request.resource.data.createdAt == resource.data.createdAt
+        && (
+          (
+            isOwner(request.auth, resource.data.uid)
+            && resource.data.status != 'closed'
+            && request.resource.data.status == resource.data.status
+            && request.resource.data.lastSenderRole == 'user'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastMessagePreview', 'lastSenderRole', 'updatedAt'])
+          )
+          || (
+            hasAdminScope(request.auth, 'support')
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'lastMessagePreview', 'lastSenderRole', 'closedBy', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(ticketId) && isRootAdmin(request.auth);
 
       match /messages/{messageId} {
-        allow get: if isValidId(ticketId) && isValidId(messageId) && (isOwner(resource.data.ticketOwnerUid) || isAdmin());
-        allow list: if isValidId(ticketId) && (isRootAdmin() || (isSignedIn() && resource.data.ticketOwnerUid == request.auth.uid));
-        allow create: if isValidId(ticketId)
-          && isValidId(messageId)
-          && isVerified()
+        allow get: if isValidId(ticketId) && isValidId(messageId)
+          && isSignedIn(request.auth)
+          && (
+            (resource != null && isOwner(request.auth, resource.data.ticketOwnerUid))
+            || hasAdminScope(request.auth, 'support')
+          );
+        allow list: if isValidId(ticketId)
+          && ((isSignedIn(request.auth) && resource.data.ticketOwnerUid == request.auth.uid) || hasAdminScope(request.auth, 'support'));
+        allow create: if isValidId(ticketId) && isValidId(messageId)
+          && isVerified(request.auth)
+          && isValidSupportMessage(request.resource.data, request.auth.uid, ticketId, messageId)
           && exists(/databases/$(database)/documents/supportTickets/$(ticketId))
           && get(/databases/$(database)/documents/supportTickets/$(ticketId)).data.status != 'closed'
-          && isValidSupportMessage(incoming(), ticketId, messageId)
-          
           && (
-            (incoming().senderRole == 'user'
-              && isOwner(incoming().ticketOwnerUid)
-              && get(/databases/$(database)/documents/supportTickets/$(ticketId)).data.uid == request.auth.uid)
-            || (incoming().senderRole == 'admin'
-              && isAdmin()
-              && incoming().ticketOwnerUid == get(/databases/$(database)/documents/supportTickets/$(ticketId)).data.uid)
+            (
+              request.resource.data.senderRole == 'user'
+              && isOwner(request.auth, request.resource.data.ticketOwnerUid)
+              && get(/databases/$(database)/documents/supportTickets/$(ticketId)).data.uid == request.auth.uid
+            )
+            || (
+              request.resource.data.senderRole == 'admin'
+              && hasAdminScope(request.auth, 'support')
+              && request.resource.data.ticketOwnerUid == get(/databases/$(database)/documents/supportTickets/$(ticketId)).data.uid
+            )
           );
         allow update, delete: if false;
       }
     }
 
-    match /surveys/{surveyId} {
-      allow get: if isValidId(surveyId);
-      allow list: if isAdmin() || (resource.data.status == 'active' && resource.data.notifyInApp == true);
-      allow create: if isValidId(surveyId)
-        && isAdmin()
-        && isValidSurvey(incoming(), surveyId)
-        && incoming().createdBy == request.auth.uid
-        
-        ;
-      allow update: if isValidId(surveyId)
-        && isAdmin()
-        && isValidSurvey(incoming(), surveyId)
-        && incoming().surveyId == existing().surveyId
-        && incoming().createdBy == existing().createdBy
-        && incoming().createdAt == existing().createdAt
-        
-        && incoming().diff(existing()).affectedKeys().hasOnly([
-          'titleAr', 'titleEn', 'descriptionAr', 'descriptionEn',
-          'status', 'notifyInApp', 'questions', 'updatedAt'
-        ]);
-      allow delete: if isValidId(surveyId) && isAdmin();
-
-      match /responses/{responseId} {
-        allow get: if isValidId(surveyId) && isValidId(responseId) && (isAdmin() || (isSignedIn() && resource.data.respondentUid == request.auth.uid));
-        allow list: if isAdmin() || (isSignedIn() && resource.data.respondentUid == request.auth.uid);
-        allow create: if isValidId(surveyId)
-          && isValidId(responseId)
-          && isValidSurveyResponse(incoming(), surveyId, responseId)
-          
-          && (
-            (!isSignedIn() && incoming().respondentUid == 'guest')
-            || (isSignedIn() && incoming().respondentUid == request.auth.uid)
-          )
-          && exists(/databases/$(database)/documents/surveys/$(surveyId))
-          && get(/databases/$(database)/documents/surveys/$(surveyId)).data.status == 'active';
-        allow update: if isAdmin();
-        allow delete: if isValidId(surveyId) && isValidId(responseId) && isAdmin();
-      }
-    }
-
-    match /appNotifications/{notificationId} {
-      allow get: if isValidId(notificationId) && (isAdmin() || resource == null || resource.data.status == 'active');
-      allow list: if isAdmin() || resource.data.status == 'active';
-      allow create: if isValidId(notificationId)
-        && isAdmin()
-        && isValidAppNotification(incoming(), notificationId)
-        && incoming().createdBy == request.auth.uid
-        
-        ;
-      allow update: if isValidId(notificationId)
-        && isAdmin()
-        && isValidAppNotification(incoming(), notificationId)
-        && incoming().notificationId == existing().notificationId
-        && incoming().createdBy == existing().createdBy
-        && incoming().createdAt == existing().createdAt
-        
-        && incoming().diff(existing()).affectedKeys().hasOnly([
-          'titleAr', 'titleEn', 'bodyAr', 'bodyEn',
-          'category', 'targetRoute', 'actionUrl', 'status', 'sendPush', 'updatedAt'
-        ]);
-      allow delete: if isValidId(notificationId) && isAdmin();
+    // -------------------------------------------------------------------------
+    // DOMAIN 6: TELEMETRY & ANALYTICS (/visits)
+    // Write-only intake; Analytics read scope; Root Admin-only deletion.
+    // -------------------------------------------------------------------------
+    match /visits/{visitId} {
+      allow get: if isValidId(visitId) && hasAdminScope(request.auth, 'analytics');
+      allow list: if hasAdminScope(request.auth, 'analytics');
+      allow create: if isValidId(visitId)
+        && isValidVisitRecord(request.resource.data, visitId);
+      allow update: if false;
+      allow delete: if isValidId(visitId) && isRootAdmin(request.auth);
     }
   }
 }
